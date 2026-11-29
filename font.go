@@ -1,7 +1,7 @@
 package main
 
 import (
-	_ "embed"
+	"embed"
 	"log"
 	"slices"
 	"sync"
@@ -13,6 +13,12 @@ import (
 // terminalFont is the terminal's family: JetBrains Mono with Nerd Font
 // icons, embedded so panes look the same on a Mac that never installed it.
 const terminalFont = "JetBrains Mono Nerd Font Mono"
+
+// helixFont is the other embedded family, Helix Mono: JetBrains Mono's
+// measurements in HelixDB's cut, without the Nerd Font icons. It is
+// offered in the pickers rather than drawn by default, so a pane that
+// needs the icons keeps them.
+const helixFont = "Helix Mono"
 
 // The terminal's text size, and the range the picker offers.
 const (
@@ -82,7 +88,7 @@ var (
 	allFamilies  []string
 )
 
-// loadFamilies sorts what the font pickers offer: the embedded family
+// loadFamilies sorts what the font pickers offer: the embedded families
 // first, then the system's, all of them once and the monospaced also on
 // their own for the terminal, which needs one.
 func loadFamilies() {
@@ -144,6 +150,31 @@ func registerTerminalFont() {
 	for _, data := range [][]byte{fontRegular, fontBold, fontItalic, fontBoldItalic} {
 		if err := ui.RegisterFont(data, terminalFont); err != nil {
 			log.Printf("gexi: terminal font: %v", err)
+		}
+	}
+}
+
+//go:embed resources/fonts/HelixMono-*.ttf
+var helixFontFiles embed.FS
+
+// registerHelixFont adds every embedded Helix Mono face under helixFont:
+// the six weights and their italics, so the chrome's 300 to 600 and the
+// terminal's 400 each draw a real cut. A face that fails leaves the family
+// with the rest.
+func registerHelixFont() {
+	entries, err := helixFontFiles.ReadDir("resources/fonts")
+	if err != nil {
+		log.Printf("gexi: helix font: %v", err)
+		return
+	}
+	for _, e := range entries {
+		data, err := helixFontFiles.ReadFile("resources/fonts/" + e.Name())
+		if err != nil {
+			log.Printf("gexi: helix font %s: %v", e.Name(), err)
+			continue
+		}
+		if err := ui.RegisterFont(data, helixFont); err != nil {
+			log.Printf("gexi: helix font %s: %v", e.Name(), err)
 		}
 	}
 }

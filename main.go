@@ -65,9 +65,10 @@ func main() {
 	// instead of flashing the system's. "" follows the system.
 	mygo.Theme.SetSource(appearanceSource(w.settings.Appearance))
 
-	// Panes are built after the window is ready; the font has to be in
+	// Panes are built after the window is ready; the fonts have to be in
 	// Core Text before the first terminal measures a cell.
 	registerTerminalFont()
+	registerHelixFont()
 
 	// Restored panes carry the --settings path saved last run; make sure the
 	// file is there before any of them try to launch. The user's own settings
