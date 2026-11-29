@@ -269,6 +269,10 @@ type workspace struct {
 	gitInfo map[string]gitSummary
 	gitBusy map[string]bool
 	gitGen  map[string]int
+	// appActive says the app is the active one. The git poll reads the tree
+	// slowly while it is not, and at once when it comes back: a window
+	// nobody is in has no branch pill to keep current.
+	appActive atomic.Bool
 
 	// prHosts caches, per folder, whether its origin is a GitHub host gexi
 	// can open pull requests on: the worktree and PR controls drive gh, so a
@@ -415,6 +419,7 @@ func newWorkspace() *workspace {
 	// only it is reachable through the relay.
 	w.relayProvisioned = builtinRelayURL != ""
 	w.relayHost = builtinRelayEnabled()
+	w.appActive.Store(true)
 	return w
 }
 
@@ -1541,6 +1546,14 @@ func (w *workspace) onMain(fn func()) {
 	w.win.Update(func() {})
 }
 
+// onMainQuiet is onMain without the redraw, for a poll that mostly moves
+// bookkeeping nobody sees. Its callback asks for a frame itself when it
+// changes something on screen; asking every tick would rebuild the whole
+// window a couple of times a second for nothing.
+func (w *workspace) onMainQuiet(fn func()) {
+	mygo.RunOnMain(fn)
+}
+
 func loginShell() string {
 	if s := os.Getenv("SHELL"); s != "" {
 		return s
@@ -1624,7 +1637,9 @@ func (w *workspace) startAgentMonitor() {
 				group int
 			}
 			var jobs []job
-			w.onMain(func() {
+			// This pass only moves the scan's own bookkeeping: nothing it
+			// touches is on screen, so it asks for no frame.
+			w.onMainQuiet(func() {
 				// Quitting closes the windows first, so every agent looks
 				// gone while the layout is still to be saved. Forgetting the
 				// resume here is what emptied the panes on an update restart.
@@ -1662,7 +1677,7 @@ func (w *workspace) startAgentMonitor() {
 				}
 				perchBusy[i], perchPrompts[i] = perchTurnState(j.p.dir())
 			}
-			w.onMain(func() {
+			w.onMainQuiet(func() {
 				if w.quitting {
 					return
 				}
@@ -1678,6 +1693,7 @@ func (w *workspace) startAgentMonitor() {
 					}
 				}
 				if changed {
+					w.invalidate()
 					w.scheduleSave()
 				}
 				// A hidden window whose last agent ended can nap again.

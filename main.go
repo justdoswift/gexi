@@ -174,6 +174,11 @@ func main() {
 
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { w.quitting = true })
 	mygo.App.OnWindowAllClosed(func() {})
+	// The git poll slows while the app is in the background and reads the
+	// tree again the moment it comes forward, so the branch pill is never
+	// stale under the hand.
+	mygo.App.OnDidBecomeActive(w.appBecameActive)
+	mygo.App.OnDidResignActive(func() { w.appActive.Store(false) })
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows && win != nil {
 			win.Show()

@@ -73,7 +73,7 @@ func TestGitChangesAndDiff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changes, summary, err := gitSnapshot(dir)
+	changes, summary, err := gitSnapshot(dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}

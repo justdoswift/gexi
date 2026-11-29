@@ -171,9 +171,14 @@ type gitSummary struct {
 
 // gitSnapshot reads the status once for both the drawer's list and the
 // header's pill: the branch and the changes come from one call, and the
-// line counts, which status does not carry, from a second.
-func gitSnapshot(dir string) ([]changedFile, gitSummary, error) {
-	out, err := gitOutput(dir, "status", "--porcelain=v1", "-z", "-b", "--untracked-files=all")
+// line counts, which status does not carry, from a second. allUntracked
+// names every untracked file, which the list shows and a pill does not.
+func gitSnapshot(dir string, allUntracked bool) ([]changedFile, gitSummary, error) {
+	untracked := "--untracked-files=normal"
+	if allUntracked {
+		untracked = "--untracked-files=all"
+	}
+	out, err := gitOutput(dir, "status", "--porcelain=v1", "-z", "-b", untracked)
 	if err != nil {
 		return nil, gitSummary{}, err
 	}

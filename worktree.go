@@ -2359,7 +2359,9 @@ func (w *workspace) startWorktreeMonitor() {
 			var refreshes []*pane
 			var reopens []reopen
 			now := time.Now()
-			w.onMain(func() {
+			// This pass only picks what to probe and moves the probe clocks;
+			// what it finds on screen asks for its own frame where it lands.
+			w.onMainQuiet(func() {
 				if w.quitting {
 					return
 				}

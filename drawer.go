@@ -428,16 +428,20 @@ func (w *workspace) refreshGitDir(dir string) {
 	w.gitBusy[dir] = true
 	w.gitGen[dir]++
 	gen := w.gitGen[dir]
+	// Naming every untracked file is what the drawer's list shows; a branch
+	// pill only has to know the tree is dirty, and a folder of untracked
+	// files is one record instead of thousands.
+	d := &w.drawer
+	full := d.open && d.tab == drawerTabChanges && d.dir == dir && d.file == nil
 	go func() {
-		files, summary, err := gitSnapshot(dir)
-		w.onMain(func() {
+		files, summary, err := gitSnapshot(dir, full)
+		w.onMainQuiet(func() {
 			if w.gitGen[dir] != gen {
 				return
 			}
 			delete(w.gitBusy, dir)
 			changed := w.gitInfo[dir] != summary
 			w.gitInfo[dir] = summary
-			d := &w.drawer
 			showing := d.open && d.tab == drawerTabChanges && d.dir == dir && d.file == nil
 			if showing {
 				if err != nil {
@@ -479,7 +483,7 @@ func (w *workspace) refreshBranch() {
 	gen := d.branchGen
 	go func() {
 		files, mb, err := gitBranchChanges(dir, base)
-		w.onMain(func() {
+		w.onMainQuiet(func() {
 			if d.branchGen != gen {
 				return
 			}
@@ -529,15 +533,36 @@ func (w *workspace) startGitMonitor() {
 	go func() {
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
+		tick := 0
 		for range ticker.C {
 			if w.win == nil {
 				continue
 			}
-			w.onMain(func() {
+			tick++
+			// Nobody is looking at a background app, and a git read is a
+			// process of its own: one every ten seconds keeps the pill
+			// close enough, and appBecameActive reads it the moment the
+			// app comes forward, so it is never stale when it matters.
+			if !w.appActive.Load() && tick%5 != 0 {
+				continue
+			}
+			w.onMainQuiet(func() {
 				w.refreshGit()
 			})
 		}
 	}()
+}
+
+// appBecameActive reads the tree the slow background poll skipped, so the
+// branch pill is right the moment the app is back in front.
+func (w *workspace) appBecameActive() {
+	w.appActive.Store(true)
+	if w.win == nil {
+		return
+	}
+	w.onMainQuiet(func() {
+		w.refreshGit()
+	})
 }
 
 // openChange shows a change's diff over the list.

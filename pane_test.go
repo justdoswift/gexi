@@ -123,18 +123,18 @@ func TestPTYLogOffsets(t *testing.T) {
 	c.out = nil
 	c.outBytes = 0
 	c.outStart = 0
-	c.outEnd = 0
+	c.outEnd.Store(0)
 	big := make([]byte, paneOutputLog/2+1)
 	for i := 0; i < 3; i++ {
 		c.log(big)
 	}
-	if c.outStart == 0 || c.outStart >= c.outEnd {
-		t.Fatalf("log did not let go: start %d, end %d", c.outStart, c.outEnd)
+	if end := c.outEnd.Load(); c.outStart == 0 || c.outStart >= end {
+		t.Fatalf("log did not let go: start %d, end %d", c.outStart, end)
 	}
 	if _, ok := c.outputSince(0); ok {
 		t.Fatal("an offset the log let go of reads as kept")
 	}
-	if got, ok := c.outputSince(c.outEnd - 10); !ok || len(got) != 10 {
+	if got, ok := c.outputSince(c.outEnd.Load() - 10); !ok || len(got) != 10 {
 		t.Fatalf("the tail: %d bytes, %v", len(got), ok)
 	}
 }

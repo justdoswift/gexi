@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -42,11 +43,15 @@ type ptyConn struct {
 	// busy says the last chunk read may not have reached the terminal yet.
 	// logUntil is when the log stops being kept, pushed on by every look a
 	// mirror takes: no mirror, no log.
+	//
+	// outEnd is atomic on its own: the view reads the count every frame, and
+	// waiting on the log's lock for it would put the UI thread behind the
+	// bytes the program is writing.
 	cutMu    sync.Mutex
 	out      [][]byte
 	outBytes int
 	outStart int64
-	outEnd   int64
+	outEnd   atomic.Int64
 	busy     bool
 	logUntil time.Time
 
@@ -92,11 +97,11 @@ func (c *ptyConn) Read(p []byte) (int, error) {
 // paneOutputLog, and of the whole log while no mirror reads it. cutMu is
 // held.
 func (c *ptyConn) log(b []byte) {
-	c.outEnd += int64(len(b))
+	c.outEnd.Add(int64(len(b)))
 	if !time.Now().Before(c.logUntil) {
 		// Nothing reads it, so it is worth nothing: letting it go here is
 		// what keeps a pane nobody watches to the size of its screen.
-		c.out, c.outBytes, c.outStart = nil, 0, c.outEnd
+		c.out, c.outBytes, c.outStart = nil, 0, c.outEnd.Load()
 		c.wake()
 		return
 	}
@@ -133,7 +138,7 @@ func (c *ptyConn) snapshot(term *terminal.Terminal) (int64, []byte) {
 			c.cutMu.Unlock()
 			continue
 		}
-		off := c.outEnd
+		off := c.outEnd.Load()
 		snap := term.Snapshot()
 		c.cutMu.Unlock()
 		return off, snap
@@ -171,11 +176,10 @@ func (c *ptyConn) wake() {
 }
 
 // outputTotal is how many bytes the program has written so far: unchanged
-// between two looks means it has gone quiet.
+// between two looks means it has gone quiet. It takes no lock, so the view
+// can ask every frame without waiting behind a write.
 func (c *ptyConn) outputTotal() int64 {
-	c.cutMu.Lock()
-	defer c.cutMu.Unlock()
-	return c.outEnd
+	return c.outEnd.Load()
 }
 
 // outputState is outputTotal with the busy flag: bytes counted but not yet
@@ -185,7 +189,7 @@ func (c *ptyConn) outputTotal() int64 {
 func (c *ptyConn) outputState() (int64, bool) {
 	c.cutMu.Lock()
 	defer c.cutMu.Unlock()
-	return c.outEnd, c.busy
+	return c.outEnd.Load(), c.busy
 }
 
 // outputSince returns the output logged from offset on, and false when the
@@ -193,7 +197,7 @@ func (c *ptyConn) outputState() (int64, bool) {
 func (c *ptyConn) outputSince(offset int64) ([]byte, bool) {
 	c.cutMu.Lock()
 	defer c.cutMu.Unlock()
-	if offset < c.outStart || offset > c.outEnd {
+	if end := c.outEnd.Load(); offset < c.outStart || offset > end {
 		return nil, false
 	}
 	skip := offset - c.outStart
