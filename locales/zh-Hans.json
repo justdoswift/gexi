@@ -422,5 +422,13 @@
   "permissionsWorking": "等待中…",
   "permissionsRestartHint": "屏幕录制需要重启 gexi 后才生效。",
   "remoteViaRelay": "将通过 {host} 连接。",
-  "remoteCodeOnlyHint": "输入另一台 Mac 或手机上显示的 6 位配对码。"
+  "remoteCodeOnlyHint": "输入另一台 Mac 或手机上显示的 6 位配对码。",
+  "settingsUsageIsland": "用量岛",
+  "settingsUsageIslandDetail": "在菜单栏上方的黑色面板里显示套餐用量。",
+  "islandUsage": "用量",
+  "islandUpdating": "更新中…",
+  "islandUpdated": "{when}更新",
+  "islandRefresh": "刷新",
+  "islandNoUsage": "暂无用量数据",
+  "islandResets": "{when}重置"
 }

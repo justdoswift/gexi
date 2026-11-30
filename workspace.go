@@ -161,6 +161,7 @@ type workspace struct {
 
 	win         *mygo.Window
 	settingsWin *mygo.Window
+	island      *island
 	// keepRunning holds off App Nap while the window is hidden and an agent
 	// is still working; releaseKeepRunning gives it back.
 	keepRunning func()
@@ -237,7 +238,7 @@ type workspace struct {
 
 	// archivedDeleteOpen asks before one archived session is deleted;
 	// archivedDeleteID names it.
-	archivedDeleteID   string
+	archivedDeleteID string
 
 	// closeOpen is the alert asking whether a pane whose agent is running
 	// should end or go on in the background; closeTarget is its pane.

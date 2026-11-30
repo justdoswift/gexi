@@ -431,5 +431,13 @@
   "permissionsWorking": "Waiting…",
   "permissionsRestartHint": "Screen Recording takes effect after gexi starts again.",
   "remoteViaRelay": "Connecting through {host}.",
-  "remoteCodeOnlyHint": "Enter the 6-digit code shown on the other Mac or phone."
+  "remoteCodeOnlyHint": "Enter the 6-digit code shown on the other Mac or phone.",
+  "settingsUsageIsland": "Usage island",
+  "settingsUsageIslandDetail": "Show coding plan usage in the black panel above the menu bar.",
+  "islandUsage": "Usage",
+  "islandUpdating": "Updating…",
+  "islandUpdated": "Updated {when}",
+  "islandRefresh": "Refresh",
+  "islandNoUsage": "No usage data",
+  "islandResets": "resets {when}"
 }

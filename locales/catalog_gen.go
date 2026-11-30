@@ -4323,3 +4323,83 @@ func RemoteCodeOnlyHint() string { return In(i18n.Locale()).RemoteCodeOnlyHint()
 func (msgs Messages) RemoteCodeOnlyHint() string {
 	return Catalog.Format(msgs.locale, "remoteCodeOnlyHint", nil)
 }
+
+// SettingsUsageIsland says "Usage island"
+// in the language the app shows.
+func SettingsUsageIsland() string { return In(i18n.Locale()).SettingsUsageIsland() }
+
+// SettingsUsageIsland says "Usage island"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageIsland() string {
+	return Catalog.Format(msgs.locale, "settingsUsageIsland", nil)
+}
+
+// SettingsUsageIslandDetail says "Show coding plan usage in the black panel above the menu bar."
+// in the language the app shows.
+func SettingsUsageIslandDetail() string { return In(i18n.Locale()).SettingsUsageIslandDetail() }
+
+// SettingsUsageIslandDetail says "Show coding plan usage in the black panel above the menu bar."
+// in the language of msgs.
+func (msgs Messages) SettingsUsageIslandDetail() string {
+	return Catalog.Format(msgs.locale, "settingsUsageIslandDetail", nil)
+}
+
+// IslandUsage says "Usage"
+// in the language the app shows.
+func IslandUsage() string { return In(i18n.Locale()).IslandUsage() }
+
+// IslandUsage says "Usage"
+// in the language of msgs.
+func (msgs Messages) IslandUsage() string {
+	return Catalog.Format(msgs.locale, "islandUsage", nil)
+}
+
+// IslandUpdating says "Updating…"
+// in the language the app shows.
+func IslandUpdating() string { return In(i18n.Locale()).IslandUpdating() }
+
+// IslandUpdating says "Updating…"
+// in the language of msgs.
+func (msgs Messages) IslandUpdating() string {
+	return Catalog.Format(msgs.locale, "islandUpdating", nil)
+}
+
+// IslandUpdated says "Updated {when}"
+// in the language the app shows.
+func IslandUpdated(when string) string { return In(i18n.Locale()).IslandUpdated(when) }
+
+// IslandUpdated says "Updated {when}"
+// in the language of msgs.
+func (msgs Messages) IslandUpdated(when string) string {
+	return Catalog.Format(msgs.locale, "islandUpdated", map[string]any{"when": when})
+}
+
+// IslandRefresh says "Refresh"
+// in the language the app shows.
+func IslandRefresh() string { return In(i18n.Locale()).IslandRefresh() }
+
+// IslandRefresh says "Refresh"
+// in the language of msgs.
+func (msgs Messages) IslandRefresh() string {
+	return Catalog.Format(msgs.locale, "islandRefresh", nil)
+}
+
+// IslandNoUsage says "No usage data"
+// in the language the app shows.
+func IslandNoUsage() string { return In(i18n.Locale()).IslandNoUsage() }
+
+// IslandNoUsage says "No usage data"
+// in the language of msgs.
+func (msgs Messages) IslandNoUsage() string {
+	return Catalog.Format(msgs.locale, "islandNoUsage", nil)
+}
+
+// IslandResets says "resets {when}"
+// in the language the app shows.
+func IslandResets(when string) string { return In(i18n.Locale()).IslandResets(when) }
+
+// IslandResets says "resets {when}"
+// in the language of msgs.
+func (msgs Messages) IslandResets(when string) string {
+	return Catalog.Format(msgs.locale, "islandResets", map[string]any{"when": when})
+}
