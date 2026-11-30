@@ -4433,3 +4433,33 @@ func IslandResets(when string) string { return In(i18n.Locale()).IslandResets(wh
 func (msgs Messages) IslandResets(when string) string {
 	return Catalog.Format(msgs.locale, "islandResets", map[string]any{"when": when})
 }
+
+// IslandRemaining says "left {value}"
+// in the language the app shows.
+func IslandRemaining(value string) string { return In(i18n.Locale()).IslandRemaining(value) }
+
+// IslandRemaining says "left {value}"
+// in the language of msgs.
+func (msgs Messages) IslandRemaining(value string) string {
+	return Catalog.Format(msgs.locale, "islandRemaining", map[string]any{"value": value})
+}
+
+// IslandOverPace says "over {value}"
+// in the language the app shows.
+func IslandOverPace(value string) string { return In(i18n.Locale()).IslandOverPace(value) }
+
+// IslandOverPace says "over {value}"
+// in the language of msgs.
+func (msgs Messages) IslandOverPace(value string) string {
+	return Catalog.Format(msgs.locale, "islandOverPace", map[string]any{"value": value})
+}
+
+// IslandOnPace says "on pace"
+// in the language the app shows.
+func IslandOnPace() string { return In(i18n.Locale()).IslandOnPace() }
+
+// IslandOnPace says "on pace"
+// in the language of msgs.
+func (msgs Messages) IslandOnPace() string {
+	return Catalog.Format(msgs.locale, "islandOnPace", nil)
+}

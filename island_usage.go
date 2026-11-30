@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 // The usage island shows the quotas of the coding plans gexi is set up with.
@@ -24,9 +26,12 @@ import (
 
 // usageWindow is one quota window of a provider: a percentage used, and when
 // it resets. A dollar window also carries what was used of its allowance.
+// StartsAt is the period's start for a budget window (a month), so the island
+// can compare the spend with the time elapsed; a rolling window leaves it zero.
 type usageWindow struct {
 	Label    string
 	Used     float64 // percent, 0..100
+	StartsAt time.Time
 	ResetsAt time.Time
 	HasMoney bool
 	UsedUSD  float64
@@ -49,12 +54,66 @@ type usageProvider struct {
 func (p usageProvider) worst() (usageWindow, bool) {
 	var worst usageWindow
 	found := false
+	worstPace := 0.0
 	for _, w := range p.Windows {
-		if !found || w.Used > worst.Used {
-			worst, found = w, true
+		pace, _ := w.pace()
+		if !found || pace < worstPace {
+			worst, worstPace, found = w, pace, true
 		}
 	}
 	return worst, found
+}
+
+// pace is how far ahead of or behind the window's even burn the plan is: the
+// share of the limit that should be used by now, minus what is used. Positive
+// means room to spare, negative means over pace. A rolling window with no
+// start is measured against its whole limit, so its pace is its headroom.
+func (w usageWindow) pace() (value float64, over bool) {
+	limit := 100.0
+	used := w.Used
+	if w.HasMoney {
+		limit = w.LimitUSD
+		used = w.UsedUSD
+	}
+	ideal := limit
+	if !w.StartsAt.IsZero() && !w.ResetsAt.IsZero() {
+		if span := w.ResetsAt.Sub(w.StartsAt); span > 0 {
+			elapsed := time.Since(w.StartsAt).Seconds() / span.Seconds()
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			if elapsed > 1 {
+				elapsed = 1
+			}
+			ideal = limit * elapsed
+		}
+	}
+	value = ideal - used
+	return value, value < 0
+}
+
+// paceText is the window's room to spare or its overage against an even burn,
+// or that it is on pace.
+func paceText(w usageWindow) string {
+	value, over := w.pace()
+	tolerance := 1.0 // one percent
+	if w.HasMoney {
+		tolerance = w.LimitUSD * 0.01
+	}
+	if value > -tolerance && value < tolerance {
+		return locales.IslandOnPace()
+	}
+	if value < 0 {
+		value = -value
+	}
+	text := fmt.Sprintf("%.0f%%", value)
+	if w.HasMoney {
+		text = fmt.Sprintf("$%.2f", value)
+	}
+	if over {
+		return locales.IslandOverPace(text)
+	}
+	return locales.IslandRemaining(text)
 }
 
 // usageStore fetches the providers off the UI thread and keeps the last
@@ -203,11 +262,15 @@ func fetchOpenCodeUsage() usageProvider {
 		if m.Status == "" && m.Percent == 0 && m.ResetsAt == "" {
 			return
 		}
-		p.Windows = append(p.Windows, usageWindow{
+		w := usageWindow{
 			Label:    label,
-			Used:     clampPercent(m.Percent),
+			Used:     nonNegative(m.Percent),
 			ResetsAt: parseUsageTime(m.ResetsAt),
-		})
+		}
+		if label == "Month" && !w.ResetsAt.IsZero() {
+			w.StartsAt = w.ResetsAt.AddDate(0, -1, 0)
+		}
+		p.Windows = append(p.Windows, w)
 	}
 	add("5h", resp.Usage.Rolling)
 	add("7d", resp.Usage.Weekly)
@@ -289,14 +352,14 @@ func fetchOllamaUsage() usageProvider {
 			if inc.Session != nil {
 				p.Windows = append(p.Windows, usageWindow{
 					Label:    "5h",
-					Used:     clampPercent(100 - inc.Session.Remaining),
+					Used:     nonNegative(100 - inc.Session.Remaining),
 					ResetsAt: parseUsageTime(inc.Session.ResetsAt),
 				})
 			}
 			if inc.Weekly != nil {
 				p.Windows = append(p.Windows, usageWindow{
 					Label:    "7d",
-					Used:     clampPercent(100 - inc.Weekly.Remaining),
+					Used:     nonNegative(100 - inc.Weekly.Remaining),
 					ResetsAt: parseUsageTime(inc.Weekly.ResetsAt),
 				})
 			}
@@ -307,13 +370,14 @@ func fetchOllamaUsage() usageProvider {
 			}
 			w := usageWindow{
 				Label:    "Month",
-				Used:     clampPercent(used / inc.AllowanceUSD * 100),
+				Used:     nonNegative(used / inc.AllowanceUSD * 100),
 				HasMoney: true,
 				UsedUSD:  used,
 				LimitUSD: inc.AllowanceUSD,
 			}
 			if inc.Period != nil {
 				w.ResetsAt = parseUsageTime(inc.Period.Until)
+				w.StartsAt = parseUsageTime(inc.Period.From)
 			}
 			p.Windows = append(p.Windows, w)
 		}
@@ -415,14 +479,18 @@ func fetchVercelUsage() usageProvider {
 			if used < 0 {
 				used = 0
 			}
-			p.Windows = append(p.Windows, usageWindow{
+			w := usageWindow{
 				Label:    "Token Pass",
-				Used:     clampPercent(used / vercelTokenPassUSD * 100),
+				Used:     nonNegative(used / vercelTokenPassUSD * 100),
 				HasMoney: true,
 				UsedUSD:  used,
 				LimitUSD: vercelTokenPassUSD,
 				ResetsAt: parseUsageTime(tp.ResetsAt),
-			})
+			}
+			if !w.ResetsAt.IsZero() {
+				w.StartsAt = w.ResetsAt.AddDate(0, -1, 0)
+			}
+			p.Windows = append(p.Windows, w)
 		}
 	}
 	if balance, err := strconv.ParseFloat(resp.Balance, 64); err == nil && balance > 0 {
@@ -490,7 +558,7 @@ func fetchOpenKodoUsage() usageProvider {
 		return p
 	}
 	p.Plan = resp.Plan
-	add := func(label string, used, limit float64, resets time.Time) {
+	add := func(label string, used, limit float64, starts, resets time.Time) {
 		if limit <= 0 {
 			return
 		}
@@ -499,16 +567,22 @@ func fetchOpenKodoUsage() usageProvider {
 		}
 		p.Windows = append(p.Windows, usageWindow{
 			Label:    label,
-			Used:     clampPercent(used / limit * 100),
+			Used:     nonNegative(used / limit * 100),
+			StartsAt: starts,
+			ResetsAt: resets,
 			HasMoney: true,
 			UsedUSD:  used,
 			LimitUSD: limit,
-			ResetsAt: resets,
 		})
 	}
-	add("5h", resp.Cost5h/1e6, resp.Per5h/1e6, rollingReset(resp.Oldest5h, 5*time.Hour))
-	add("7d", resp.Cost7d/1e6, resp.PerWeek/1e6, rollingReset(resp.Oldest7d, 7*24*time.Hour))
-	add("Month", (resp.Included-resp.Remaining)/1e6, resp.Included/1e6, parseUsageTime(resp.PeriodEnd))
+	monthEnd := parseUsageTime(resp.PeriodEnd)
+	var monthStart time.Time
+	if !monthEnd.IsZero() {
+		monthStart = monthEnd.AddDate(0, -1, 0)
+	}
+	add("5h", resp.Cost5h/1e6, resp.Per5h/1e6, time.Time{}, rollingReset(resp.Oldest5h, 5*time.Hour))
+	add("7d", resp.Cost7d/1e6, resp.PerWeek/1e6, time.Time{}, rollingReset(resp.Oldest7d, 7*24*time.Hour))
+	add("Month", (resp.Included-resp.Remaining)/1e6, resp.Included/1e6, monthStart, monthEnd)
 	if len(p.Windows) == 0 {
 		p.Err = "no usage windows"
 	}
@@ -537,12 +611,9 @@ func openKodoAPIKey() (string, error) {
 	return "", fmt.Errorf("OpenKodo is not signed in")
 }
 
-func clampPercent(v float64) float64 {
+func nonNegative(v float64) float64 {
 	if v < 0 {
 		return 0
-	}
-	if v > 100 {
-		return 100
 	}
 	return v
 }

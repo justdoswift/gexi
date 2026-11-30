@@ -2,9 +2,13 @@ package main
 
 import (
 	"image/color"
+	"math"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 func TestStaticProviderPicksOneWithUsage(t *testing.T) {
@@ -27,6 +31,36 @@ func TestStaticProviderPicksOneWithUsage(t *testing.T) {
 	}
 	if got := staticProvider(nil, ""); got != nil {
 		t.Fatalf("staticProvider(nil) = %+v, want nil", got)
+	}
+}
+
+// TestUsageWindowPace keeps the even-burn comparison honest: a window at 40%
+// used halfway through its month has 10% of room, one at 60% is 10% over, and
+// a rolling window is measured against its whole limit.
+func TestUsageWindowPace(t *testing.T) {
+	start := time.Now().Add(-15 * 24 * time.Hour)
+	end := time.Now().Add(15 * 24 * time.Hour)
+	cases := []struct {
+		name string
+		w    usageWindow
+		want float64
+		over bool
+	}{
+		{"rolling headroom", usageWindow{Used: 93}, 7, false},
+		{"percent under", usageWindow{Used: 40, StartsAt: start, ResetsAt: end}, 10, false},
+		{"percent over", usageWindow{Used: 60, StartsAt: start, ResetsAt: end}, -10, true},
+		{"money under", usageWindow{HasMoney: true, UsedUSD: 20, LimitUSD: 60, StartsAt: start, ResetsAt: end}, 10, false},
+		{"money over", usageWindow{HasMoney: true, UsedUSD: 40, LimitUSD: 60, StartsAt: start, ResetsAt: end}, -10, true},
+	}
+	for _, c := range cases {
+		got, over := c.w.pace()
+		if over != c.over || math.Abs(got-c.want) > 0.2 {
+			t.Fatalf("%s: pace = %v, %v; want %v, %v", c.name, got, over, c.want, c.over)
+		}
+	}
+	onPace := usageWindow{Used: 50, StartsAt: start, ResetsAt: end}
+	if got := paceText(onPace); got != locales.IslandOnPace() {
+		t.Fatalf("paceText(on pace) = %q, want %q", got, locales.IslandOnPace())
 	}
 }
 

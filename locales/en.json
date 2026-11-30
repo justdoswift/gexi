@@ -442,5 +442,8 @@
   "islandUpdated": "Updated {when}",
   "islandRefresh": "Refresh",
   "islandNoUsage": "No usage data",
-  "islandResets": "resets {when}"
+  "islandResets": "resets {when}",
+  "islandRemaining": "left {value}",
+  "islandOverPace": "over {value}",
+  "islandOnPace": "on pace"
 }

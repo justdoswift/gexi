@@ -428,10 +428,14 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 		}
 	}
 	var best *usageProvider
-	used := -1.0
+	bestPace := 0.0
+	found := false
 	for i := range ps {
-		if w, ok := ps[i].worst(); ok && w.Used > used {
-			best, used = &ps[i], w.Used
+		if w, ok := ps[i].worst(); ok {
+			pace, _ := w.pace()
+			if !found || pace < bestPace {
+				best, bestPace, found = &ps[i], pace, true
+			}
 		}
 	}
 	if best != nil {
@@ -465,23 +469,31 @@ func staticReset(c *ui.Context, p *usageProvider) {
 }
 
 // staticSummary draws the resting band: the provider's mark, name and its
-// fullest window. The band leaves room only for a few words.
+// fullest window on one line, and how its burn compares with the elapsed
+// period on the next. The band leaves room only for a few words.
 func staticSummary(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		ui.Spacer(c).Fill()
 		return
 	}
-	ui.Row(c).Fill().Clip().AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
-		ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4)
-		if w, ok := p.worst(); ok {
-			ui.Text(c, formatPercent(w.Used)).FontSize(10.5).FontWeight(600).
-				TextColor(severityColor(w.Used)).PaddingStart(4)
-		} else if p.Balance != "" {
-			ui.Text(c, p.Balance).FontSize(10.5).FontWeight(600).
-				TextColor(islandWhite(0.8)).PaddingStart(4)
-		} else {
-			ui.Text(c, "—").FontSize(10.5).TextColor(islandWhite(0.4)).PaddingStart(4)
+	w, has := p.worst()
+	ui.Column(c).Fill().Clip().Justify(ui.Center).Gap(1).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
+			ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4)
+			if has {
+				ui.Text(c, formatPercent(w.Used)).FontSize(10.5).FontWeight(600).
+					TextColor(severityColor(w.Used)).PaddingStart(4)
+			} else if p.Balance != "" {
+				ui.Text(c, p.Balance).FontSize(10.5).FontWeight(600).
+					TextColor(islandWhite(0.8)).PaddingStart(4)
+			} else {
+				ui.Text(c, "—").FontSize(10.5).TextColor(islandWhite(0.4)).PaddingStart(4)
+			}
+		})
+		if has {
+			ui.Text(c, paceText(w)).FontSize(9).FontWeight(600).
+				TextColor(paceColor(w)).SingleLine()
 		}
 	})
 }
@@ -524,7 +536,7 @@ func providerBlock(c *ui.Context, p usageProvider) {
 			}
 			ui.Spacer(c).Fill()
 			if w, ok := p.worst(); ok {
-				ui.Text(c, formatPercent(w.Used)).FontSize(12).FontWeight(600).TextColor(severityColor(w.Used))
+				ui.Text(c, paceText(w)).FontSize(12).FontWeight(600).TextColor(paceColor(w))
 			}
 		})
 		ui.Row(c).PaddingStart(34).Height(16).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -553,15 +565,22 @@ func usageWindowView(c *ui.Context, w usageWindow) {
 		ui.Text(c, w.Label).FontSize(9.5).TextColor(islandWhite(0.35))
 		ui.Row(c).Width(34).Height(3).Radius(2).Background(islandWhite(0.13)).Children(func() {
 			fill := float32(34 * w.Used / 100)
+			if fill > 34 {
+				fill = 34
+			}
 			if fill < 1 && w.Used > 0 {
 				fill = 1
 			}
 			ui.Row(c).Width(fill).Height(3).Radius(2).Background(severityColor(w.Used))
 		})
-		if w.HasMoney {
-			ui.Text(c, fmt.Sprintf("$%.2f / $%.0f", w.UsedUSD, w.LimitUSD)).FontSize(9.5).TextColor(islandWhite(0.8))
-		} else {
-			ui.Text(c, formatPercent(w.Used)).FontSize(10).TextColor(islandWhite(0.8))
+		_, over := w.pace()
+		size := float32(9.5)
+		if !w.HasMoney {
+			size = 10
+		}
+		el := ui.Text(c, paceText(w)).FontSize(size).TextColor(paceColor(w))
+		if over {
+			el = el.FontWeight(600)
 		}
 	})
 }
@@ -587,6 +606,23 @@ func severityColor(used float64) ui.Color {
 		return ui.RGBA(245, 184, 75, 1)
 	}
 	return ui.RGBA(76, 217, 123, 1)
+}
+
+// paceColor marks the burn: green with room to spare, red over pace, and a
+// quiet grey when the spend is even with the time elapsed.
+func paceColor(w usageWindow) ui.Color {
+	value, over := w.pace()
+	if over {
+		return severityColor(100)
+	}
+	tolerance := 1.0 // one percent
+	if w.HasMoney {
+		tolerance = w.LimitUSD * 0.01
+	}
+	if value > -tolerance && value < tolerance {
+		return islandWhite(0.6)
+	}
+	return severityColor(0)
 }
 
 func formatPercent(p float64) string {
