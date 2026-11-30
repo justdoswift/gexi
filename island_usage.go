@@ -64,18 +64,13 @@ func (p usageProvider) worst() (usageWindow, bool) {
 	return worst, found
 }
 
-// pace is how far ahead of or behind the window's even burn the plan is: the
-// share of the limit that should be used by now, minus what is used. Positive
-// means room to spare, negative means over pace. A rolling window with no
-// start is measured against its whole limit, so its pace is its headroom.
+// pace is how far ahead of or behind the window's even burn the plan is, in
+// percentage points of the limit: the share that should be used by now minus
+// the share used. Positive means room to spare, negative means over pace. A
+// rolling window with no start is measured against its whole limit, so its
+// pace is its headroom.
 func (w usageWindow) pace() (value float64, over bool) {
-	limit := 100.0
-	used := w.Used
-	if w.HasMoney {
-		limit = w.LimitUSD
-		used = w.UsedUSD
-	}
-	ideal := limit
+	ideal := 100.0
 	if !w.StartsAt.IsZero() && !w.ResetsAt.IsZero() {
 		if span := w.ResetsAt.Sub(w.StartsAt); span > 0 {
 			elapsed := time.Since(w.StartsAt).Seconds() / span.Seconds()
@@ -85,31 +80,24 @@ func (w usageWindow) pace() (value float64, over bool) {
 			if elapsed > 1 {
 				elapsed = 1
 			}
-			ideal = limit * elapsed
+			ideal = 100 * elapsed
 		}
 	}
-	value = ideal - used
+	value = ideal - w.Used
 	return value, value < 0
 }
 
 // paceText is the window's room to spare or its overage against an even burn,
-// or that it is on pace.
+// as a percentage of the limit, or that it is on pace.
 func paceText(w usageWindow) string {
 	value, over := w.pace()
-	tolerance := 1.0 // one percent
-	if w.HasMoney {
-		tolerance = w.LimitUSD * 0.01
-	}
-	if value > -tolerance && value < tolerance {
+	if value > -1 && value < 1 {
 		return locales.IslandOnPace()
 	}
 	if value < 0 {
 		value = -value
 	}
 	text := fmt.Sprintf("%.0f%%", value)
-	if w.HasMoney {
-		text = fmt.Sprintf("$%.2f", value)
-	}
 	if over {
 		return locales.IslandOverPace(text)
 	}

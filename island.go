@@ -615,11 +615,7 @@ func paceColor(w usageWindow) ui.Color {
 	if over {
 		return severityColor(100)
 	}
-	tolerance := 1.0 // one percent
-	if w.HasMoney {
-		tolerance = w.LimitUSD * 0.01
-	}
-	if value > -tolerance && value < tolerance {
+	if value > -1 && value < 1 {
 		return islandWhite(0.6)
 	}
 	return severityColor(0)

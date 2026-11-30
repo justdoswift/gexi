@@ -49,8 +49,8 @@ func TestUsageWindowPace(t *testing.T) {
 		{"rolling headroom", usageWindow{Used: 93}, 7, false},
 		{"percent under", usageWindow{Used: 40, StartsAt: start, ResetsAt: end}, 10, false},
 		{"percent over", usageWindow{Used: 60, StartsAt: start, ResetsAt: end}, -10, true},
-		{"money under", usageWindow{HasMoney: true, UsedUSD: 20, LimitUSD: 60, StartsAt: start, ResetsAt: end}, 10, false},
-		{"money over", usageWindow{HasMoney: true, UsedUSD: 40, LimitUSD: 60, StartsAt: start, ResetsAt: end}, -10, true},
+		{"money under", usageWindow{HasMoney: true, Used: 33.33, UsedUSD: 20, LimitUSD: 60, StartsAt: start, ResetsAt: end}, 16.67, false},
+		{"money over", usageWindow{HasMoney: true, Used: 66.67, UsedUSD: 40, LimitUSD: 60, StartsAt: start, ResetsAt: end}, -16.67, true},
 	}
 	for _, c := range cases {
 		got, over := c.w.pace()
