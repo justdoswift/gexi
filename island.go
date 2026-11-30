@@ -97,7 +97,9 @@ func newIsland(w *workspace) *island {
 		i.mu.Lock()
 		closed := i.closed
 		i.mu.Unlock()
-		if closed {
+		// A quit closes every window; the island must not turn that into a
+		// collapse and cancel the quit.
+		if closed || i.w.quitting {
 			return
 		}
 		e.PreventDefault()
