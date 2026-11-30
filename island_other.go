@@ -14,3 +14,7 @@ func nativeNotch() notchInfo { return notchInfo{} }
 func nativeIslandStyle(uintptr) {}
 
 func nativeIslandPlace(uintptr, int, int, int, int, int) {}
+
+func nativeIslandClickThrough(uintptr, bool) {}
+
+func nativeMouse() (x, yFromTop float64, ok bool) { return 0, 0, false }

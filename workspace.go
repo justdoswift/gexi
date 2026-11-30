@@ -191,9 +191,13 @@ type workspace struct {
 	// the same Seen pair.
 	terminalScrollbackChoice string
 	terminalScrollbackSeen   string
-	quitting                 bool
-	saveTimer                *time.Timer
-	lastNotify               map[string]time.Time
+	// islandProviderChoice is the settings page's static-provider picker,
+	// with the same Seen pair.
+	islandProviderChoice string
+	islandProviderSeen   string
+	quitting             bool
+	saveTimer            *time.Timer
+	lastNotify           map[string]time.Time
 
 	collapsed   map[string]bool
 	searchQuery string

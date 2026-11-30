@@ -726,6 +726,16 @@ func (msgs Messages) SettingsGeneral() string {
 	return Catalog.Format(msgs.locale, "settingsGeneral", nil)
 }
 
+// SettingsUsage says "Usage"
+// in the language the app shows.
+func SettingsUsage() string { return In(i18n.Locale()).SettingsUsage() }
+
+// SettingsUsage says "Usage"
+// in the language of msgs.
+func (msgs Messages) SettingsUsage() string {
+	return Catalog.Format(msgs.locale, "settingsUsage", nil)
+}
+
 // SettingsGeneralSessions says "Sessions"
 // in the language the app shows.
 func SettingsGeneralSessions() string { return In(i18n.Locale()).SettingsGeneralSessions() }
@@ -4342,6 +4352,26 @@ func SettingsUsageIslandDetail() string { return In(i18n.Locale()).SettingsUsage
 // in the language of msgs.
 func (msgs Messages) SettingsUsageIslandDetail() string {
 	return Catalog.Format(msgs.locale, "settingsUsageIslandDetail", nil)
+}
+
+// SettingsIslandProvider says "Static provider"
+// in the language the app shows.
+func SettingsIslandProvider() string { return In(i18n.Locale()).SettingsIslandProvider() }
+
+// SettingsIslandProvider says "Static provider"
+// in the language of msgs.
+func (msgs Messages) SettingsIslandProvider() string {
+	return Catalog.Format(msgs.locale, "settingsIslandProvider", nil)
+}
+
+// SettingsIslandProviderDetail says "Which plan the island shows at rest. Automatic picks the one closest to its limit."
+// in the language the app shows.
+func SettingsIslandProviderDetail() string { return In(i18n.Locale()).SettingsIslandProviderDetail() }
+
+// SettingsIslandProviderDetail says "Which plan the island shows at rest. Automatic picks the one closest to its limit."
+// in the language of msgs.
+func (msgs Messages) SettingsIslandProviderDetail() string {
+	return Catalog.Format(msgs.locale, "settingsIslandProviderDetail", nil)
 }
 
 // IslandUsage says "Usage"
