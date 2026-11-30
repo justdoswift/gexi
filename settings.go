@@ -34,6 +34,9 @@ type appSettings struct {
 	// Island shows plan usage in the black panel above the menu bar, in the
 	// notch of a MacBook.
 	Island bool `json:"island"`
+	// IslandProvider is the plan the resting island shows: a provider ID,
+	// or "" for the one closest to its limit.
+	IslandProvider string `json:"islandProvider"`
 	// AutoMergePR runs the pipeline in one pass: the pull request goes out
 	// with the message and description the pane's agent wrote, without the
 	// dialog, and merges as soon as GitHub allows it, with a conflict
@@ -197,6 +200,7 @@ func (s appSettings) save() {
 // a grouped form on the right, as macOS's own settings read.
 const (
 	settingsGeneral = iota
+	settingsUsage
 	settingsThemes
 	settingsNotifications
 	settingsRemote
@@ -212,6 +216,7 @@ var settingsTabs = []struct {
 	title func() string
 }{
 	{"setting", locales.SettingsGeneral},
+	{"chart", locales.SettingsUsage},
 	{"themes", locales.SettingsThemes},
 	{"bell", locales.SettingsNotifications},
 	{"monitor", locales.SettingsRemote},
@@ -381,6 +386,8 @@ func (w *workspace) sidebarAction(c *ui.Context, tk tokens, label string, action
 
 func (w *workspace) settingsPage(c *ui.Context, tk tokens) {
 	switch w.settingsTab {
+	case settingsUsage:
+		w.usagePage(c, tk)
 	case settingsThemes:
 		w.themesPage(c, tk)
 	case settingsNotifications:
@@ -450,6 +457,21 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 			},
 		})
 		cardDivider(c, tk)
+		w.languageRow(c, tk)
+	})
+
+	sectionLabel(c, tk, locales.SettingsTerminal())
+	settingsCard(c, tk, func() {
+		w.terminalFontRow(c, tk)
+		cardDivider(c, tk)
+		w.terminalFontSizeRow(c, tk)
+		cardDivider(c, tk)
+		w.terminalScrollbackRow(c, tk)
+	})
+}
+
+func (w *workspace) usagePage(c *ui.Context, tk tokens) {
+	settingsCard(c, tk, func() {
 		w.settingRowView(c, tk, settingRow{
 			title:  locales.SettingsUsageIsland(),
 			detail: locales.SettingsUsageIslandDetail(),
@@ -465,16 +487,7 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 			},
 		})
 		cardDivider(c, tk)
-		w.languageRow(c, tk)
-	})
-
-	sectionLabel(c, tk, locales.SettingsTerminal())
-	settingsCard(c, tk, func() {
-		w.terminalFontRow(c, tk)
-		cardDivider(c, tk)
-		w.terminalFontSizeRow(c, tk)
-		cardDivider(c, tk)
-		w.terminalScrollbackRow(c, tk)
+		w.islandProviderRow(c, tk)
 	})
 }
 
@@ -859,6 +872,48 @@ func (w *workspace) languageRow(c *ui.Context, tk tokens) {
 			{value: "zh-Hans", label: "简体中文"},
 		}, w.settings.Language, w.setLanguage)
 	})
+}
+
+// islandProviderRow picks the plan the resting island shows. Automatic keeps
+// the one closest to its limit; a pinned provider stays on the band even when
+// another plan is fuller.
+func (w *workspace) islandProviderRow(c *ui.Context, tk tokens) {
+	auto := locales.AppearanceAutomatic()
+	labels := []string{auto, "OpenCode", "Ollama", "Vercel", "OpenKodo"}
+	ids := map[string]string{
+		auto:       "",
+		"OpenCode": "opencode",
+		"Ollama":   "ollama",
+		"Vercel":   "vercel",
+		"OpenKodo": "openkodo",
+	}
+	if w.islandProviderSeen == "" {
+		w.islandProviderChoice = auto
+		for label, id := range ids {
+			if id == w.settings.IslandProvider {
+				w.islandProviderChoice = label
+			}
+		}
+		w.islandProviderSeen = w.islandProviderChoice
+	}
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, locales.SettingsIslandProvider()).FontSize(13).TextColor(tk.Foreground)
+			ui.Text(c, locales.SettingsIslandProviderDetail()).FontSize(11).TextColor(tk.MutedForeground)
+		})
+		ui.Spacer(c)
+		settingSelect(c, tk, &w.islandProviderChoice, labels)
+	})
+	if w.islandProviderChoice == w.islandProviderSeen {
+		return
+	}
+	w.islandProviderSeen = w.islandProviderChoice
+	w.settings.IslandProvider = ids[w.islandProviderChoice]
+	w.settings.save()
+	w.invalidateSettings()
+	if w.island != nil && w.island.win != nil {
+		w.island.win.Invalidate()
+	}
 }
 
 // settingSelect is the pop-up button a settings row uses, as Rex and System

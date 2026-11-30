@@ -18,6 +18,10 @@ type nsRect struct {
 	X, Y, W, H float64
 }
 
+type nsPoint struct {
+	X, Y float64
+}
+
 type nsInsets struct {
 	Top, Left, Bottom, Right float64
 }
@@ -32,6 +36,7 @@ var (
 	msgSendVoidPoint func(uintptr, uintptr, float64, float64)
 	msgSendInsets    func(uintptr, uintptr) nsInsets
 	msgSendRect      func(uintptr, uintptr) nsRect
+	msgSendPoint     func(uintptr, uintptr) nsPoint
 	objcOnce         bool
 )
 
@@ -58,6 +63,7 @@ func loadObjc() bool {
 	purego.RegisterLibFunc(&msgSendVoidPoint, lib, "objc_msgSend")
 	purego.RegisterLibFunc(&msgSendInsets, lib, "objc_msgSend")
 	purego.RegisterLibFunc(&msgSendRect, lib, "objc_msgSend")
+	purego.RegisterLibFunc(&msgSendPoint, lib, "objc_msgSend")
 	return true
 }
 
@@ -110,6 +116,17 @@ func nativeIslandStyle(handle uintptr) {
 	msgSendVoidBool(handle, nsSelector("setAcceptsMouseMovedEvents:"), true)
 }
 
+// nativeIslandClickThrough lets a collapsed island's transparent frame pass
+// clicks to the menu bar and windows under it. The window keeps its full
+// open size and never resizes: only its black shape grows, so no frame is
+// ever stretched by a window resize.
+func nativeIslandClickThrough(handle uintptr, on bool) {
+	if handle == 0 || !loadObjc() {
+		return
+	}
+	msgSendVoidBool(handle, nsSelector("setIgnoresMouseEvents:"), on)
+}
+
 // nativeIslandPlace keeps the window's top edge at top (from the top of the
 // screen), because AppKit measures a window's origin from the bottom.
 func nativeIslandPlace(handle uintptr, x, top, width, height, screenHeight int) {
@@ -118,4 +135,19 @@ func nativeIslandPlace(handle uintptr, x, top, width, height, screenHeight int) 
 	}
 	msgSendVoidPoint(handle, nsSelector("setFrameOrigin:"),
 		float64(x), float64(screenHeight-top-height))
+}
+
+// nativeMouse is where the pointer is, measured from the top-left of the
+// main screen as the island's placement is. The island asks it because a
+// window that grows under a still pointer sends no move that would keep the
+// toolkit's hover chain: the pointer is over the notch, and the panel must
+// stay open.
+func nativeMouse() (x, yFromTop float64, ok bool) {
+	if !loadObjc() {
+		return 0, 0, false
+	}
+	p := msgSendPoint(objcGetClass(objcCString("NSEvent")), nsSelector("mouseLocation"))
+	screen := msgSendID(objcGetClass(objcCString("NSScreen")), nsSelector("mainScreen"))
+	frame := msgSendRect(screen, nsSelector("frame"))
+	return p.X, frame.Y + frame.H - p.Y, true
 }

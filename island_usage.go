@@ -7,16 +7,20 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 // The usage island shows the quotas of the coding plans gexi is set up with.
-// Two sources are wired today: OpenCode Go (opencode.ai's own usage API, read
-// with the key the OpenCode CLI already stores) and Ollama Cloud (the balance
+// Four sources are wired today: OpenCode Go (opencode.ai's own usage API, read
+// with the key the OpenCode CLI already stores), Ollama Cloud (the balance
 // endpoint, read with an API key from the environment or, for a Mac that
-// routes through Magpie, from Magpie's provider list).
+// routes through Magpie, from Magpie's provider list), Vercel AI Gateway's
+// Token Pass (the credits endpoint, read with the gateway key Magpie stores)
+// and OpenKodo (its plugin usage endpoint, read with the key Magpie's plugin
+// signed in with).
 
 // usageWindow is one quota window of a provider: a percentage used, and when
 // it resets. A dollar window also carries what was used of its allowance.
@@ -114,11 +118,20 @@ func fetchUsages() []usageProvider {
 		at  int
 		one usageProvider
 	}
-	ch := make(chan result, 2)
-	go func() { ch <- result{0, fetchOpenCodeUsage()} }()
-	go func() { ch <- result{1, fetchOllamaUsage()} }()
-	out := make([]usageProvider, 2)
-	for range 2 {
+	fetchers := []func() usageProvider{
+		fetchOpenCodeUsage,
+		fetchOllamaUsage,
+		fetchVercelUsage,
+		fetchOpenKodoUsage,
+	}
+	ch := make(chan result, len(fetchers))
+	for i, fetch := range fetchers {
+		go func(i int, fetch func() usageProvider) {
+			ch <- result{i, fetch()}
+		}(i, fetch)
+	}
+	out := make([]usageProvider, len(fetchers))
+	for range fetchers {
 		r := <-ch
 		out[r.at] = r.one
 	}
@@ -359,6 +372,169 @@ func ollamaAPIKey() string {
 func parseUsageTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339, strings.TrimSpace(s))
 	return t
+}
+
+// rollingReset is when the oldest spend of a rolling window ages out.
+func rollingReset(oldest string, span time.Duration) time.Time {
+	t := parseUsageTime(oldest)
+	if t.IsZero() {
+		return time.Time{}
+	}
+	return t.Add(span)
+}
+
+// Vercel AI Gateway
+
+// vercelTokenPassUSD is the monthly Token Pass allowance: $150 of credit.
+const vercelTokenPassUSD = 150
+
+type vercelCreditsResponse struct {
+	Balance   string `json:"balance"`
+	TotalUsed string `json:"total_used"`
+	TokenPass *struct {
+		Remaining string `json:"remaining"`
+		ResetsAt  string `json:"resets_at"`
+	} `json:"token_pass"`
+}
+
+func fetchVercelUsage() usageProvider {
+	p := usageProvider{ID: "vercel", Name: "Vercel", Plan: "Token Pass", At: time.Now()}
+	key, err := vercelAPIKey()
+	if err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	var resp vercelCreditsResponse
+	if err := getUsageJSON("https://ai-gateway.vercel.sh/v1/credits", key, &resp); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	if tp := resp.TokenPass; tp != nil {
+		if remaining, err := strconv.ParseFloat(tp.Remaining, 64); err == nil && remaining >= 0 {
+			used := vercelTokenPassUSD - remaining
+			if used < 0 {
+				used = 0
+			}
+			p.Windows = append(p.Windows, usageWindow{
+				Label:    "Token Pass",
+				Used:     clampPercent(used / vercelTokenPassUSD * 100),
+				HasMoney: true,
+				UsedUSD:  used,
+				LimitUSD: vercelTokenPassUSD,
+				ResetsAt: parseUsageTime(tp.ResetsAt),
+			})
+		}
+	}
+	if balance, err := strconv.ParseFloat(resp.Balance, 64); err == nil && balance > 0 {
+		p.Balance = fmt.Sprintf("$%.2f credit", balance)
+	}
+	if len(p.Windows) == 0 && p.Balance == "" {
+		p.Err = "no usage"
+	}
+	return p
+}
+
+// vercelAPIKey is the AI Gateway key Magpie routes with.
+func vercelAPIKey() (string, error) {
+	if v := strings.TrimSpace(os.Getenv("AI_GATEWAY_API_KEY")); v != "" {
+		return v, nil
+	}
+	home, _ := os.UserHomeDir()
+	data, err := os.ReadFile(filepath.Join(home, ".config", "magpie", "providers.json"))
+	if err != nil {
+		return "", fmt.Errorf("Vercel is not signed in")
+	}
+	var cfg struct {
+		Providers []struct {
+			ID  string `json:"id"`
+			Key string `json:"key"`
+		} `json:"providers"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return "", fmt.Errorf("Vercel credentials are unreadable")
+	}
+	for _, p := range cfg.Providers {
+		if p.ID == "vercel" && strings.TrimSpace(p.Key) != "" {
+			return strings.TrimSpace(p.Key), nil
+		}
+	}
+	return "", fmt.Errorf("Vercel is not signed in")
+}
+
+// OpenKodo
+
+type openKodoUsageResponse struct {
+	Plan      string  `json:"plan"`
+	Email     string  `json:"email"`
+	Cost5h    float64 `json:"cost_5h_micros"`
+	Cost7d    float64 `json:"cost_7d_micros"`
+	Included  float64 `json:"credits_included_micros"`
+	Per5h     float64 `json:"credits_per_5h_micros"`
+	PerWeek   float64 `json:"credits_per_week_micros"`
+	Remaining float64 `json:"credits_remaining_micros"`
+	PeriodEnd string  `json:"period_end"`
+	Oldest5h  string  `json:"oldest_5h"`
+	Oldest7d  string  `json:"oldest_7d"`
+}
+
+func fetchOpenKodoUsage() usageProvider {
+	p := usageProvider{ID: "openkodo", Name: "OpenKodo", At: time.Now()}
+	key, err := openKodoAPIKey()
+	if err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	var resp openKodoUsageResponse
+	if err := getUsageJSON("https://api.openkodo.dev/api/plugin/usage", key, &resp); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	p.Plan = resp.Plan
+	add := func(label string, used, limit float64, resets time.Time) {
+		if limit <= 0 {
+			return
+		}
+		if used < 0 {
+			used = 0
+		}
+		p.Windows = append(p.Windows, usageWindow{
+			Label:    label,
+			Used:     clampPercent(used / limit * 100),
+			HasMoney: true,
+			UsedUSD:  used,
+			LimitUSD: limit,
+			ResetsAt: resets,
+		})
+	}
+	add("5h", resp.Cost5h/1e6, resp.Per5h/1e6, rollingReset(resp.Oldest5h, 5*time.Hour))
+	add("7d", resp.Cost7d/1e6, resp.PerWeek/1e6, rollingReset(resp.Oldest7d, 7*24*time.Hour))
+	add("Month", (resp.Included-resp.Remaining)/1e6, resp.Included/1e6, parseUsageTime(resp.PeriodEnd))
+	if len(p.Windows) == 0 {
+		p.Err = "no usage windows"
+	}
+	return p
+}
+
+// openKodoAPIKey is the ok_live_ key Magpie's OpenKodo plugin signed in with.
+func openKodoAPIKey() (string, error) {
+	if v := strings.TrimSpace(os.Getenv("OPENKODO_API_KEY")); v != "" {
+		return v, nil
+	}
+	home, _ := os.UserHomeDir()
+	data, err := os.ReadFile(filepath.Join(home, ".config", "magpie", "plugin-auth.json"))
+	if err != nil {
+		return "", fmt.Errorf("OpenKodo is not signed in")
+	}
+	var auth map[string]struct {
+		Key string `json:"key"`
+	}
+	if json.Unmarshal(data, &auth) != nil {
+		return "", fmt.Errorf("OpenKodo credentials are unreadable")
+	}
+	if k := strings.TrimSpace(auth["openkodo"].Key); k != "" {
+		return k, nil
+	}
+	return "", fmt.Errorf("OpenKodo is not signed in")
 }
 
 func clampPercent(v float64) float64 {

@@ -34,6 +34,7 @@ type island struct {
 // islandData is what one frame draws.
 type islandData struct {
 	providers []usageProvider
+	staticID  string
 	at        time.Time
 	loading   bool
 	notchW    int
@@ -46,6 +47,11 @@ const (
 	islandStaticMinWidth = 420
 	islandExpandedWidth  = 620
 	islandTopInset       = 32 // the black shape continues this far above the top edge
+	islandMotion         = 190 * time.Millisecond
+	// islandMaxProviders is how many rows the window is tall enough for. The
+	// window never resizes: the shape grows inside it, so the surface never
+	// has to stretch a frame to new bounds.
+	islandMaxProviders = 4
 )
 
 func (w *workspace) startIsland() {
@@ -73,21 +79,18 @@ func newIsland(w *workspace) *island {
 			if i.closed || i.win == nil {
 				return
 			}
-			if i.isExpanded() {
-				i.resize()
-			}
 			i.win.Invalidate()
 		})
 	}
-	iw, ih := i.size()
+	iw, ih := i.frameSize()
 	i.win = mygo.NewWindow(mygo.WindowOptions{
 		Panel:       true,
 		Hidden:      true,
 		Frameless:   true,
 		Transparent: true,
 		AlwaysOnTop: true,
-		Width:       iw,
-		Height:      ih,
+		Width:       int(iw + 0.5),
+		Height:      int(ih + 0.5),
 		Content:     ui.View(i.view),
 	})
 	i.win.OnClose(func(e *mygo.CloseEvent) {
@@ -107,7 +110,10 @@ func (i *island) start() {
 	i.applyStyle()
 	i.place()
 	i.win.Show()
+	i.applyStyle()
+	i.setClickThrough(!i.isExpanded())
 	i.usage.refresh()
+	go i.watchPointer()
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
@@ -127,6 +133,8 @@ func (i *island) show() {
 		i.applyStyle()
 		i.place()
 		i.win.Show()
+		i.applyStyle()
+		i.setClickThrough(!i.isExpanded())
 	}
 }
 
@@ -162,92 +170,120 @@ func (i *island) setExpanded(v bool) {
 	}
 	i.expanded = v
 	i.mu.Unlock()
-	i.resize()
+	if i.win == nil {
+		return
+	}
+	i.setClickThrough(!v)
+	i.win.Invalidate()
 	if v {
 		i.usage.refreshIfStale()
 	}
 }
 
-func (i *island) resize() {
+// setClickThrough lets the collapsed island's transparent frame pass clicks
+// to the menu bar and windows under it; the open panel takes them.
+func (i *island) setClickThrough(on bool) {
 	if i.win == nil {
 		return
 	}
-	w, h := i.size()
-	i.win.SetSize(w, h)
-	i.place()
-	i.win.Invalidate()
+	nativeIslandClickThrough(i.win.NativeHandle(), on)
 }
 
-// size is the window's size for the state it is in. An expanded island sizes
-// itself to its rows, so two providers do not leave a blank slab.
-func (i *island) size() (int, int) {
-	if !i.isExpanded() {
-		w := islandStaticMinWidth
-		if i.notch.Width > 0 && i.notch.Width+240 > w {
-			w = i.notch.Width + 240
-		}
-		h := islandStaticHeight
-		if i.notch.Height+6 > h {
-			h = i.notch.Height + 6
-		}
-		return w, h
-	}
-	providers, _, _ := i.usage.snapshot()
-	n := len(providers)
-	if n == 0 {
-		n = 1
-	}
-	w := islandExpandedWidth
-	if i.notch.Width > 0 && i.notch.Width+430 > w {
-		w = i.notch.Width + 430
-	}
-	h := 32 + 12 + 20 + 8 + n*52 + (n-1)*8 + 20 + 12
-	return w, h
-}
-
-func (i *island) applyStyle() {
-	nativeIslandStyle(i.win.NativeHandle())
+// frameSize is the window's fixed frame: the open panel's size, which holds
+// both the resting band and the grown shape, so the window never resizes.
+func (i *island) frameSize() (float32, float32) {
+	return expandedIslandSize(i.notch.Width, islandMaxProviders)
 }
 
 // place puts the window's top edge at the screen's top, where the notch is.
 // A Mac without a notch keeps the menu bar, and the island hangs just under
 // it instead.
 func (i *island) place() {
+	if i.win == nil {
+		return
+	}
+	w, h := i.frameSize()
 	d := mygo.Screen.PrimaryDisplay()
-	w, h := i.size()
-	x := d.Bounds.X + (d.Bounds.Width-w)/2
+	x := d.Bounds.X + (d.Bounds.Width-int(w))/2
 	top := d.Bounds.Y
 	if !i.notch.Has {
 		top = d.WorkArea.Y + 6
 	}
-	nativeIslandPlace(i.win.NativeHandle(), x, top, w, h, d.Bounds.Height)
+	nativeIslandPlace(i.win.NativeHandle(), x, top, int(w), int(h), d.Bounds.Height)
+}
+
+// watchPointer polls the pointer because the collapsed window is click
+// through: without mouse events, the tracking area cannot tell that the
+// pointer came back to the notch.
+func (i *island) watchPointer() {
+	ticker := time.NewTicker(60 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			mygo.RunOnMain(func() {
+				i.mu.Lock()
+				closed := i.closed
+				i.mu.Unlock()
+				if closed {
+					return
+				}
+				i.scheduleHover(i.pointerOver())
+			})
+		case <-i.stop:
+			return
+		}
+	}
+}
+
+func (i *island) applyStyle() {
+	nativeIslandStyle(i.win.NativeHandle())
 }
 
 func (i *island) view(c *ui.Context) {
 	providers, at, loading := i.usage.snapshot()
 	data := islandData{
 		providers: providers,
+		staticID:  i.w.settings.IslandProvider,
 		at:        at,
 		loading:   loading,
 		notchW:    i.notch.Width,
 		notchH:    i.notch.Height,
 		refresh:   i.usage.refresh,
 	}
-	root := islandContent(c, data, i.isExpanded())
-	hovered := root.Hovered()
-	i.mu.Lock()
-	was := i.hovering
-	i.hovering = hovered
-	i.mu.Unlock()
-	if hovered != was {
-		i.scheduleHover(hovered)
+	islandContent(c, data, i.isExpanded())
+}
+
+// pointerOver is the pointer's own answer, since a click-through window gets
+// no move events: it asks where the pointer is against the shape showing.
+func (i *island) pointerOver() bool {
+	x, y, ok := nativeMouse()
+	if !ok {
+		return false
 	}
+	w, h := staticIslandSize(i.notch.Width, i.notch.Height)
+	if i.isExpanded() {
+		providers, _, _ := i.usage.snapshot()
+		w, h = expandedIslandSize(i.notch.Width, len(providers))
+	}
+	d := mygo.Screen.PrimaryDisplay()
+	left := float64(d.Bounds.X) + (float64(d.Bounds.Width)-float64(w))/2
+	top := float64(d.Bounds.Y)
+	if !i.notch.Has {
+		top = float64(d.WorkArea.Y + 6)
+	}
+	return x >= left && x < left+float64(w) && y >= top && y < top+float64(h)
 }
 
 // scheduleHover expands as the pointer arrives and collapses after it has
 // left for a moment, so crossing the edge of the shape does not flicker.
 func (i *island) scheduleHover(hovered bool) {
 	i.mu.Lock()
+	if i.hovering == hovered && i.hover != nil {
+		i.mu.Unlock()
+		return
+	}
+	i.hovering = hovered
 	if i.hover != nil {
 		i.hover.Stop()
 	}
@@ -280,92 +316,50 @@ func (i *island) collapse() {
 
 func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 	c.Root().Background(ui.Transparent)
+
+	staticW, staticH := staticIslandSize(d.notchW, d.notchH)
+	openW, openH := expandedIslandSize(d.notchW, len(d.providers))
+
+	wTarget, hTarget, radius := staticW, staticH, float32(12)
 	if expanded {
-		return expandedIsland(c, d)
+		wTarget, hTarget, radius = openW, openH, 30
 	}
-	return staticIsland(c, d)
-}
+	curve := ui.Animation{Duration: islandMotion, Ease: ui.EaseOut}
+	fade := ui.Animation{Duration: islandMotion, Ease: ui.EaseOut, NonMotion: true}
 
-func black() ui.Color { return ui.RGBA(0, 0, 0, 1) }
-
-func islandWhite(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-
-func staticIsland(c *ui.Context, d islandData) ui.Element {
-	w := islandStaticMinWidth
-	if d.notchW > 0 && d.notchW+240 > w {
-		w = d.notchW + 240
+	root := ui.Column(c).Fill().AlignItems(ui.Center)
+	// The shape owns the animation, and both of its contents are always
+	// built: one fades out as the other fades in, so opening and closing
+	// share the same curve and a quick reversal picks up where it was.
+	resting := staticProvider(d.providers, d.staticID)
+	// The band is split around the notch: the plan on the left, when it
+	// resets on the right, the hardware in between.
+	side := (staticW - 28 - float32(d.notchW)) / 2
+	if side < 0 {
+		side = 0
 	}
-	h := islandStaticHeight
-	if d.notchH+6 > h {
-		h = d.notchH + 6
-	}
-	return ui.Column(c).Fill().Children(func() {
-		ui.Column(c).Width(float32(w)).Height(float32(h+islandTopInset)).
-			Translate(0, -islandTopInset).Radius(12).Background(black()).
-			Padding(islandTopInset, 0, 0, 0).Children(func() {
-			ui.Row(c).Fill().PaddingX(14).AlignItems(ui.Center).Children(func() {
-				staticSummary(c, firstProvider(d.providers), false)
+	root.Children(func() {
+		shape := ui.Column(c).Key("islandShape")
+		w := shape.AnimateTo("islandWidth", wTarget, curve)
+		h := shape.AnimateTo("islandHeight", hTarget, curve)
+		r := shape.AnimateTo("islandRadius", radius, curve)
+		open := shape.AnimateTo("islandOpen", boolFloat(expanded), fade)
+		shape.Width(w).Height(h+islandTopInset).Shrink(0).Translate(0, -islandTopInset).
+			Radius(r).Background(black()).Clip().Children(func() {
+			ui.Row(c).Key("islandStatic").Absolute().Left(0).Top(islandTopInset).
+				Width(staticW).Height(staticH).PaddingX(14).AlignItems(ui.Center).
+				Opacity(1 - open).Children(func() {
+				ui.Row(c).Width(side).Clip().AlignItems(ui.Center).Children(func() {
+					staticSummary(c, resting)
+				})
 				ui.Row(c).Width(float32(d.notchW))
-				staticSummary(c, secondProvider(d.providers), true)
+				ui.Row(c).Width(side).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+					staticReset(c, resting)
+				})
 			})
-		})
-	})
-}
-
-func firstProvider(ps []usageProvider) *usageProvider {
-	if len(ps) > 0 {
-		return &ps[0]
-	}
-	return nil
-}
-
-func secondProvider(ps []usageProvider) *usageProvider {
-	if len(ps) > 1 {
-		return &ps[1]
-	}
-	return nil
-}
-
-// staticSummary draws one side of the resting band: the provider's name and
-// its fullest window. The notch leaves room only for a few words.
-func staticSummary(c *ui.Context, p *usageProvider, right bool) {
-	if p == nil {
-		ui.Spacer(c).Fill()
-		return
-	}
-	ui.Row(c).Grow(1).Clip().AlignItems(ui.Center).Children(func() {
-		if right {
-			ui.Spacer(c).Fill()
-		}
-		ui.Row(c).Width(6).Height(6).Radius(3).Background(providerColor(p.ID))
-		ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4)
-		if w, ok := p.worst(); ok {
-			ui.Text(c, formatPercent(w.Used)).FontSize(10.5).FontWeight(600).
-				TextColor(severityColor(w.Used)).PaddingStart(4)
-		} else {
-			ui.Text(c, "—").FontSize(10.5).TextColor(islandWhite(0.4)).PaddingStart(4)
-		}
-		if !right {
-			ui.Spacer(c).Fill()
-		}
-	})
-}
-
-func expandedIsland(c *ui.Context, d islandData) ui.Element {
-	w := islandExpandedWidth
-	if d.notchW > 0 && d.notchW+430 > w {
-		w = d.notchW + 430
-	}
-	n := len(d.providers)
-	if n == 0 {
-		n = 1
-	}
-	h := 32 + 12 + 20 + 8 + n*52 + (n-1)*8 + 20 + 12
-	return ui.Column(c).Fill().Children(func() {
-		ui.Column(c).Width(float32(w)).Height(float32(h+islandTopInset)).
-			Translate(0, -islandTopInset).Radius(30).Background(black()).
-			Padding(islandTopInset, 0, 0, 0).Children(func() {
-			ui.Column(c).Fill().Padding(12, 18, 12, 18).Gap(8).Children(func() {
+			ui.Column(c).Key("islandExpanded").Absolute().Left(0).Top(islandTopInset).
+				Width(openW).Height(openH).Padding(12, 18, 12, 18).Gap(8).
+				Opacity(open).Children(func() {
 				usageHeader(c, d)
 				if len(d.providers) == 0 {
 					ui.Row(c).Height(52).AlignItems(ui.Center).Children(func() {
@@ -375,10 +369,118 @@ func expandedIsland(c *ui.Context, d islandData) ui.Element {
 				for _, p := range d.providers {
 					providerBlock(c, p)
 				}
-				ui.Spacer(c).Fill()
-				usageFooter(c, d)
 			})
 		})
+	})
+	return root
+}
+
+func black() ui.Color { return ui.RGBA(0, 0, 0, 1) }
+
+func islandWhite(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
+
+// staticIslandSize is the frame of the resting band: wide enough to leave
+// room beside the notch, and tall enough to wrap it.
+func staticIslandSize(notchW, notchH int) (float32, float32) {
+	w, h := float32(islandStaticMinWidth), float32(islandStaticHeight)
+	if notchW > 0 && float32(notchW+240) > w {
+		w = float32(notchW + 240)
+	}
+	if float32(notchH+6) > h {
+		h = float32(notchH + 6)
+	}
+	return w, h
+}
+
+// expandedIslandSize sizes the open panel to its rows, so one provider does
+// not leave a blank slab under it.
+func expandedIslandSize(notchW, providers int) (float32, float32) {
+	if providers == 0 {
+		providers = 1
+	}
+	w := float32(islandExpandedWidth)
+	if notchW > 0 && float32(notchW+430) > w {
+		w = float32(notchW + 430)
+	}
+	h := float32(12 + 20 + 8 + providers*52 + (providers-1)*8 + 12)
+	return w, h
+}
+
+func boolFloat(v bool) float32 {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// staticProvider is the one provider the resting band shows: the one the
+// settings pin, else the fullest window across providers, so the band warns
+// about the plan closest to its limit; then the first with a balance, then
+// the first provider at all.
+func staticProvider(ps []usageProvider, pinned string) *usageProvider {
+	if pinned != "" {
+		for i := range ps {
+			if ps[i].ID == pinned {
+				return &ps[i]
+			}
+		}
+	}
+	var best *usageProvider
+	used := -1.0
+	for i := range ps {
+		if w, ok := ps[i].worst(); ok && w.Used > used {
+			best, used = &ps[i], w.Used
+		}
+	}
+	if best != nil {
+		return best
+	}
+	for i := range ps {
+		if ps[i].Balance != "" {
+			return &ps[i]
+		}
+	}
+	if len(ps) > 0 {
+		return &ps[0]
+	}
+	return nil
+}
+
+// staticReset is the right side of the resting band: how long the plan's
+// fullest window has left, or its balance when it has no window.
+func staticReset(c *ui.Context, p *usageProvider) {
+	if p == nil {
+		return
+	}
+	if w, ok := p.worst(); ok && !w.ResetsAt.IsZero() {
+		ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9.5).
+			TextColor(islandWhite(0.35)).SingleLine()
+		return
+	}
+	if p.Balance != "" {
+		ui.Text(c, p.Balance).FontSize(9.5).TextColor(islandWhite(0.35)).SingleLine()
+	}
+}
+
+// staticSummary draws the resting band: the provider's mark, name and its
+// fullest window. The band leaves room only for a few words.
+func staticSummary(c *ui.Context, p *usageProvider) {
+	if p == nil {
+		ui.Spacer(c).Fill()
+		return
+	}
+	ui.Row(c).Fill().Clip().AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
+		ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4)
+		if w, ok := p.worst(); ok {
+			ui.Text(c, formatPercent(w.Used)).FontSize(10.5).FontWeight(600).
+				TextColor(severityColor(w.Used)).PaddingStart(4)
+		} else if p.Balance != "" {
+			ui.Text(c, p.Balance).FontSize(10.5).FontWeight(600).
+				TextColor(islandWhite(0.8)).PaddingStart(4)
+		} else {
+			ui.Text(c, "—").FontSize(10.5).TextColor(islandWhite(0.4)).PaddingStart(4)
+		}
 	})
 }
 
@@ -391,15 +493,8 @@ func usageHeader(c *ui.Context, d islandData) {
 		} else {
 			ui.Text(c, locales.IslandUpdated(elapsedTime(d.at))).FontSize(9.5).TextColor(islandWhite(0.3))
 		}
-	})
-}
-
-func usageFooter(c *ui.Context, d islandData) {
-	ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "OpenCode · Ollama").FontSize(9.5).TextColor(islandWhite(0.25))
-		ui.Spacer(c).Fill()
-		refresh := ui.Text(c, "↻  "+locales.IslandRefresh()).FontSize(9.5).TextColor(islandWhite(0.4)).
-			Cursor(ui.CursorPointer)
+		refresh := ui.Text(c, "↻").FontSize(11).TextColor(islandWhite(0.4)).
+			PaddingStart(10).Cursor(ui.CursorPointer).Label(locales.IslandRefresh())
 		if d.loading {
 			refresh.TextColor(islandWhite(0.22))
 		} else if refresh.Hovered() {
@@ -414,9 +509,11 @@ func usageFooter(c *ui.Context, d islandData) {
 func providerBlock(c *ui.Context, p usageProvider) {
 	ui.Column(c).Height(52).Gap(4).Children(func() {
 		ui.Row(c).Height(26).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Width(26).Height(26).Radius(7).Background(providerColor(p.ID)).
-				AlignItems(ui.Center).AlignContent(ui.Center).Children(func() {
-				ui.Text(c, providerMark(p.ID)).FontSize(10).FontWeight(600).TextColor(islandWhite(0.95))
+			ui.Row(c).Width(26).Height(26).Radius(7).Background(islandWhite(0.08)).
+				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				if src := logoSource(p.ID, "#ffffff"); src != nil {
+					ui.Image(c, src).Width(providerGlyph(p.ID)).Height(providerGlyph(p.ID)).IgnoreInput(true)
+				}
 			})
 			ui.Text(c, p.Name).FontSize(12.5).FontWeight(600).TextColor(islandWhite(0.95))
 			if p.Plan != "" {
@@ -467,24 +564,17 @@ func usageWindowView(c *ui.Context, w usageWindow) {
 	})
 }
 
-func providerColor(id string) ui.Color {
+// providerGlyph is the logo's size in the 26pt chip: Ollama's llama and
+// OpenKodo's strokes are drawn in finer lines than OpenCode's solid square,
+// so they take a little more, and Vercel's triangle a little less.
+func providerGlyph(id string) float32 {
 	switch id {
-	case "opencode":
-		return ui.RGBA(72, 118, 255, 1)
-	case "ollama":
-		return ui.RGBA(120, 132, 148, 1)
+	case "ollama", "openkodo":
+		return 17
+	case "vercel":
+		return 13
 	}
-	return ui.RGBA(90, 90, 100, 1)
-}
-
-func providerMark(id string) string {
-	switch id {
-	case "opencode":
-		return "OC"
-	case "ollama":
-		return "Ol"
-	}
-	return "·"
+	return 15
 }
 
 func severityColor(used float64) ui.Color {
