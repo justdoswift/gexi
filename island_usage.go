@@ -1,0 +1,372 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The usage island shows the quotas of the coding plans gexi is set up with.
+// Two sources are wired today: OpenCode Go (opencode.ai's own usage API, read
+// with the key the OpenCode CLI already stores) and Ollama Cloud (the balance
+// endpoint, read with an API key from the environment or, for a Mac that
+// routes through Magpie, from Magpie's provider list).
+
+// usageWindow is one quota window of a provider: a percentage used, and when
+// it resets. A dollar window also carries what was used of its allowance.
+type usageWindow struct {
+	Label    string
+	Used     float64 // percent, 0..100
+	ResetsAt time.Time
+	HasMoney bool
+	UsedUSD  float64
+	LimitUSD float64
+}
+
+// usageProvider is one provider's snapshot. Err is why the last read failed,
+// kept beside the last good windows so a network hiccup does not blank the
+// island.
+type usageProvider struct {
+	ID      string
+	Name    string
+	Plan    string
+	Windows []usageWindow
+	Balance string
+	Err     string
+	At      time.Time
+}
+
+func (p usageProvider) worst() (usageWindow, bool) {
+	var worst usageWindow
+	found := false
+	for _, w := range p.Windows {
+		if !found || w.Used > worst.Used {
+			worst, found = w, true
+		}
+	}
+	return worst, found
+}
+
+// usageStore fetches the providers off the UI thread and keeps the last
+// snapshot for the island to draw.
+type usageStore struct {
+	mu        sync.Mutex
+	providers []usageProvider
+	at        time.Time
+	loading   bool
+	changed   func()
+}
+
+func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]usageProvider, len(s.providers))
+	copy(out, s.providers)
+	return out, s.at, s.loading
+}
+
+// refresh starts a read unless one is already running.
+func (s *usageStore) refresh() {
+	s.mu.Lock()
+	if s.loading {
+		s.mu.Unlock()
+		return
+	}
+	s.loading = true
+	s.mu.Unlock()
+
+	go func() {
+		providers := fetchUsages()
+		s.mu.Lock()
+		s.providers = providers
+		s.at = time.Now()
+		s.loading = false
+		changed := s.changed
+		s.mu.Unlock()
+		if changed != nil {
+			changed()
+		}
+	}()
+}
+
+// refreshIfStale reads again only when the last read is a minute old. The
+// island calls it as the pointer opens it, so passing over the notch a few
+// times does not hammer the providers.
+func (s *usageStore) refreshIfStale() {
+	s.mu.Lock()
+	stale := time.Since(s.at) >= time.Minute
+	s.mu.Unlock()
+	if stale {
+		s.refresh()
+	}
+}
+
+// fetchUsages reads every provider at once: one slow endpoint does not hold
+// the other back.
+func fetchUsages() []usageProvider {
+	type result struct {
+		at  int
+		one usageProvider
+	}
+	ch := make(chan result, 2)
+	go func() { ch <- result{0, fetchOpenCodeUsage()} }()
+	go func() { ch <- result{1, fetchOllamaUsage()} }()
+	out := make([]usageProvider, 2)
+	for range 2 {
+		r := <-ch
+		out[r.at] = r.one
+	}
+	return out
+}
+
+const usageUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
+var usageHTTP = &http.Client{Timeout: 20 * time.Second}
+
+func getUsageJSON(url, key string, out any) error {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", usageUserAgent)
+	resp, err := usageHTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("not signed in")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("unreadable response: %w", err)
+	}
+	return nil
+}
+
+// OpenCode Go
+
+type opencodeUsageResponse struct {
+	Usage struct {
+		Rolling usageMeter `json:"rolling"`
+		Weekly  usageMeter `json:"weekly"`
+		Monthly usageMeter `json:"monthly"`
+	} `json:"usage"`
+}
+
+type usageMeter struct {
+	Status   string  `json:"status"`
+	Percent  float64 `json:"percent"`
+	ResetsAt string  `json:"resetsAt"`
+}
+
+func fetchOpenCodeUsage() usageProvider {
+	p := usageProvider{ID: "opencode", Name: "OpenCode", Plan: "Go", At: time.Now()}
+	key, err := opencodeAPIKey()
+	if err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	var resp opencodeUsageResponse
+	if err := getUsageJSON("https://opencode.ai/zen/go/v1/usage", key, &resp); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	add := func(label string, m usageMeter) {
+		if m.Status == "" && m.Percent == 0 && m.ResetsAt == "" {
+			return
+		}
+		p.Windows = append(p.Windows, usageWindow{
+			Label:    label,
+			Used:     clampPercent(m.Percent),
+			ResetsAt: parseUsageTime(m.ResetsAt),
+		})
+	}
+	add("5h", resp.Usage.Rolling)
+	add("7d", resp.Usage.Weekly)
+	add("Month", resp.Usage.Monthly)
+	if len(p.Windows) == 0 {
+		p.Err = "no usage windows"
+	}
+	return p
+}
+
+// opencodeAPIKey is the key the OpenCode CLI stores for its Go plan. The
+// older auth.json is still what this CLI writes.
+func opencodeAPIKey() (string, error) {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if dataHome == "" {
+		home, _ := os.UserHomeDir()
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	data, err := os.ReadFile(filepath.Join(dataHome, "opencode", "auth.json"))
+	if err != nil {
+		return "", fmt.Errorf("OpenCode is not signed in")
+	}
+	var auth map[string]struct {
+		Type string `json:"type"`
+		Key  string `json:"key"`
+	}
+	if err := json.Unmarshal(data, &auth); err != nil {
+		return "", fmt.Errorf("OpenCode credentials are unreadable")
+	}
+	for _, id := range []string{"opencode-go", "opencode"} {
+		if a, ok := auth[id]; ok && strings.TrimSpace(a.Key) != "" {
+			return strings.TrimSpace(a.Key), nil
+		}
+	}
+	return "", fmt.Errorf("OpenCode is not signed in")
+}
+
+// Ollama Cloud
+
+type ollamaBalanceResponse struct {
+	Included  *ollamaIncluded `json:"included"`
+	Purchased *struct {
+		BalanceUSD float64 `json:"balance_usd"`
+	} `json:"purchased"`
+}
+
+type ollamaIncluded struct {
+	BalanceUSD   float64        `json:"balance_usd"`
+	AllowanceUSD float64        `json:"allowance_usd"`
+	Period       *ollamaPeriod  `json:"period"`
+	Session      *ollamaPercent `json:"session"`
+	Weekly       *ollamaPercent `json:"weekly"`
+}
+
+type ollamaPeriod struct {
+	From  string `json:"from"`
+	Until string `json:"until"`
+}
+
+type ollamaPercent struct {
+	Remaining float64 `json:"remaining_percent"`
+	ResetsAt  string  `json:"resets_at"`
+}
+
+func fetchOllamaUsage() usageProvider {
+	p := usageProvider{ID: "ollama", Name: "Ollama", Plan: "Cloud", At: time.Now()}
+	key := ollamaAPIKey()
+	if key == "" {
+		p.Err = "no API key"
+		return p
+	}
+	var resp ollamaBalanceResponse
+	if err := getUsageJSON("https://ollama.com/api/balance", key, &resp); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	if inc := resp.Included; inc != nil {
+		if inc.Session != nil || inc.Weekly != nil {
+			if inc.Session != nil {
+				p.Windows = append(p.Windows, usageWindow{
+					Label:    "5h",
+					Used:     clampPercent(100 - inc.Session.Remaining),
+					ResetsAt: parseUsageTime(inc.Session.ResetsAt),
+				})
+			}
+			if inc.Weekly != nil {
+				p.Windows = append(p.Windows, usageWindow{
+					Label:    "7d",
+					Used:     clampPercent(100 - inc.Weekly.Remaining),
+					ResetsAt: parseUsageTime(inc.Weekly.ResetsAt),
+				})
+			}
+		} else if inc.AllowanceUSD > 0 {
+			used := inc.AllowanceUSD - inc.BalanceUSD
+			if used < 0 {
+				used = 0
+			}
+			w := usageWindow{
+				Label:    "Month",
+				Used:     clampPercent(used / inc.AllowanceUSD * 100),
+				HasMoney: true,
+				UsedUSD:  used,
+				LimitUSD: inc.AllowanceUSD,
+			}
+			if inc.Period != nil {
+				w.ResetsAt = parseUsageTime(inc.Period.Until)
+			}
+			p.Windows = append(p.Windows, w)
+		}
+	}
+	if resp.Purchased != nil && resp.Purchased.BalanceUSD > 0 {
+		p.Balance = fmt.Sprintf("$%.2f credit", resp.Purchased.BalanceUSD)
+	}
+	if len(p.Windows) == 0 && p.Balance == "" {
+		p.Err = "no usage"
+	}
+	return p
+}
+
+// ollamaAPIKey looks where the key already is: gexi's environment, the Ollama
+// CLI, or the local router Magpie that signs Ollama Cloud in.
+func ollamaAPIKey() string {
+	if v := strings.TrimSpace(os.Getenv("OLLAMA_API_KEY")); v != "" {
+		return v
+	}
+	home, _ := os.UserHomeDir()
+	type provider struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
+	}
+	for _, path := range []string{
+		filepath.Join(home, ".config", "magpie", "providers.json"),
+		filepath.Join(home, ".ollama", "config.json"),
+	} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var cfg struct {
+			Providers []provider `json:"providers"`
+			APIKey    string     `json:"apiKey"`
+			Key       string     `json:"key"`
+		}
+		if json.Unmarshal(data, &cfg) != nil {
+			continue
+		}
+		if k := strings.TrimSpace(cfg.APIKey); k != "" {
+			return k
+		}
+		if k := strings.TrimSpace(cfg.Key); k != "" {
+			return k
+		}
+		for _, p := range cfg.Providers {
+			if p.ID == "ollama" && strings.TrimSpace(p.Key) != "" {
+				return strings.TrimSpace(p.Key)
+			}
+		}
+	}
+	return ""
+}
+
+func parseUsageTime(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, strings.TrimSpace(s))
+	return t
+}
+
+func clampPercent(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}

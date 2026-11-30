@@ -31,6 +31,9 @@ type appSettings struct {
 	// Off, the sidebar takes the canvas's colour, wrapping the panes in one
 	// surface.
 	SidebarMaterial bool `json:"sidebarMaterial"`
+	// Island shows plan usage in the black panel above the menu bar, in the
+	// notch of a MacBook.
+	Island bool `json:"island"`
 	// AutoMergePR runs the pipeline in one pass: the pull request goes out
 	// with the message and description the pane's agent wrote, without the
 	// dialog, and merges as soon as GitHub allows it, with a conflict
@@ -120,6 +123,7 @@ func defaultSettings() appSettings {
 		PaneStyle:     paneComfortable,
 		Notifications: true,
 		AutoMergePR:   true,
+		Island:        true,
 	}
 }
 
@@ -443,6 +447,21 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 				w.settings.SidebarCollapsed = !w.settings.SidebarCollapsed
 				w.settings.save()
 				w.invalidate()
+			},
+		})
+		cardDivider(c, tk)
+		w.settingRowView(c, tk, settingRow{
+			title:  locales.SettingsUsageIsland(),
+			detail: locales.SettingsUsageIslandDetail(),
+			on:     w.settings.Island,
+			toggle: func() {
+				w.settings.Island = !w.settings.Island
+				w.settings.save()
+				if w.settings.Island {
+					w.startIsland()
+				} else {
+					w.stopIsland()
+				}
 			},
 		})
 		cardDivider(c, tk)
