@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.163
+
+- 新增 DeepSeek 供应商，显示账户余额。
+- 新增 Command Code 供应商，显示 5 小时、每周和每月窗口。
+
 ## 0.0.162
 
 - 用量供应商改为完全手动：不再自动读取 OpenCode、Ollama、Vercel、OpenKodo 的现有配置，只在设置里添加账号后显示。
