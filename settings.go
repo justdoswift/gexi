@@ -177,8 +177,33 @@ func loadSettings() appSettings {
 		s.RemoteCode = newPairingCode()
 		s.RemoteCodeAt = time.Now().Format(time.RFC3339)
 	}
+	s.healIslandProvider()
 	sidebarMaterial = s.SidebarMaterial
 	return s
+}
+
+// healIslandProvider points a pin saved before accounts carried IDs of
+// their own at the first account of that kind. Those files name the kind
+// ("vercel"), while the accounts now carry "vercel-1796…", so the resting
+// band would silently fall back to the fullest plan instead of the one the
+// user picked. A pin whose account is gone goes back to automatic.
+func (s *appSettings) healIslandProvider() {
+	if s.IslandProvider == "" || len(s.UsageAccounts) == 0 {
+		s.IslandProvider = ""
+		return
+	}
+	for i, a := range s.UsageAccounts {
+		if accountID(a, i) == s.IslandProvider {
+			return
+		}
+	}
+	for i, a := range s.UsageAccounts {
+		if a.Kind == s.IslandProvider {
+			s.IslandProvider = accountID(a, i)
+			return
+		}
+	}
+	s.IslandProvider = ""
 }
 
 // appearanceSource turns the saved preference into what mygo wants: ""
