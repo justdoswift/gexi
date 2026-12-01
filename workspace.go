@@ -162,6 +162,7 @@ type workspace struct {
 	win         *mygo.Window
 	settingsWin *mygo.Window
 	island      *island
+	usageMenu   *usageMenu
 	// keepRunning holds off App Nap while the window is hidden and an agent
 	// is still working; releaseKeepRunning gives it back.
 	keepRunning func()
@@ -195,9 +196,13 @@ type workspace struct {
 	// with the same Seen pair.
 	islandProviderChoice string
 	islandProviderSeen   string
-	quitting             bool
-	saveTimer            *time.Timer
-	lastNotify           map[string]time.Time
+	// usageStyleChoice is the settings page's display picker, with the same
+	// Seen pair.
+	usageStyleChoice string
+	usageStyleSeen   string
+	quitting         bool
+	saveTimer        *time.Timer
+	lastNotify       map[string]time.Time
 
 	collapsed   map[string]bool
 	searchQuery string

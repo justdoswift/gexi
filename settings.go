@@ -37,6 +37,10 @@ type appSettings struct {
 	// IslandProvider is the plan the resting island shows: a provider ID,
 	// or "" for the one closest to its limit.
 	IslandProvider string `json:"islandProvider"`
+	// UsageStyle is where usage shows: "notch" for the island, "menu" for a
+	// menu bar item. Empty follows the Mac: the island with a notch, the
+	// menu without one.
+	UsageStyle string `json:"usageStyle"`
 	// AutoMergePR runs the pipeline in one pass: the pull request goes out
 	// with the message and description the pane's agent wrote, without the
 	// dialog, and merges as soon as GitHub allows it, with a conflict
@@ -194,6 +198,20 @@ func (s appSettings) save() {
 	}
 	_ = os.WriteFile(settingsPath(), data, 0o600)
 	_ = os.Chmod(settingsPath(), 0o600)
+}
+
+const (
+	usageStyleNotch = "notch"
+	usageStyleMenu  = "menu"
+)
+
+// usageStyle is where usage shows on this Mac: the island in a notch, or a
+// menu bar item. A Mac without a notch always gets the menu bar.
+func (w *workspace) usageStyle() string {
+	if !nativeNotch().Has || w.settings.UsageStyle == usageStyleMenu {
+		return usageStyleMenu
+	}
+	return usageStyleNotch
 }
 
 // The settings window is one page per tab: a symbol and a name in the sidebar,
@@ -480,14 +498,20 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 				w.settings.Island = !w.settings.Island
 				w.settings.save()
 				if w.settings.Island {
-					w.startIsland()
+					w.startUsage()
 				} else {
-					w.stopIsland()
+					w.stopUsage()
 				}
 			},
 		})
-		cardDivider(c, tk)
-		w.islandProviderRow(c, tk)
+		if nativeNotch().Has {
+			cardDivider(c, tk)
+			w.usageStyleRow(c, tk)
+		}
+		if w.usageStyle() == usageStyleNotch {
+			cardDivider(c, tk)
+			w.islandProviderRow(c, tk)
+		}
 	})
 }
 
@@ -872,6 +896,41 @@ func (w *workspace) languageRow(c *ui.Context, tk tokens) {
 			{value: "zh-Hans", label: "简体中文"},
 		}, w.settings.Language, w.setLanguage)
 	})
+}
+
+// usageStyleRow picks where usage shows: the notch island, or a menu bar
+// menu. Only a Mac with a notch offers the island.
+func (w *workspace) usageStyleRow(c *ui.Context, tk tokens) {
+	notch := locales.UsageStyleNotch()
+	menu := locales.UsageStyleMenu()
+	labels := []string{notch, menu}
+	ids := map[string]string{notch: usageStyleNotch, menu: usageStyleMenu}
+	if w.usageStyleSeen == "" {
+		w.usageStyleChoice = menu
+		if w.usageStyle() == usageStyleNotch {
+			w.usageStyleChoice = notch
+		}
+		w.usageStyleSeen = w.usageStyleChoice
+	}
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, locales.SettingsUsageStyle()).FontSize(13).TextColor(tk.Foreground)
+			ui.Text(c, locales.SettingsUsageStyleDetail()).FontSize(11).TextColor(tk.MutedForeground)
+		})
+		ui.Spacer(c)
+		settingSelect(c, tk, &w.usageStyleChoice, labels)
+	})
+	if w.usageStyleChoice == w.usageStyleSeen {
+		return
+	}
+	w.usageStyleSeen = w.usageStyleChoice
+	w.settings.UsageStyle = ids[w.usageStyleChoice]
+	w.settings.save()
+	w.stopUsage()
+	if w.settings.Island {
+		w.startUsage()
+	}
+	w.invalidateSettings()
 }
 
 // islandProviderRow picks the plan the resting island shows. Automatic keeps

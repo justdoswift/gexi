@@ -54,6 +54,33 @@ const (
 	islandMaxProviders = 4
 )
 
+// startUsage shows the plans where this Mac shows them: in the island above
+// a notch, or in a menu bar item.
+func (w *workspace) startUsage() {
+	if w.usageStyle() == usageStyleMenu {
+		w.stopIsland()
+		if w.usageMenu == nil {
+			w.usageMenu = newUsageMenu(w)
+			w.usageMenu.start()
+		}
+		return
+	}
+	if w.usageMenu != nil {
+		w.usageMenu.close()
+		w.usageMenu = nil
+	}
+	w.startIsland()
+}
+
+// stopUsage takes both forms away, whichever this Mac shows.
+func (w *workspace) stopUsage() {
+	w.stopIsland()
+	if w.usageMenu != nil {
+		w.usageMenu.close()
+		w.usageMenu = nil
+	}
+}
+
 func (w *workspace) startIsland() {
 	if w.island != nil {
 		w.island.show()
@@ -245,7 +272,7 @@ func (i *island) applyStyle() {
 func (i *island) view(c *ui.Context) {
 	providers, at, loading := i.usage.snapshot()
 	data := islandData{
-		providers: providers,
+		providers: shownProviders(providers),
 		staticID:  i.w.settings.IslandProvider,
 		at:        at,
 		loading:   loading,
@@ -266,7 +293,7 @@ func (i *island) pointerOver() bool {
 	w, h := staticIslandSize(i.notch.Width, i.notch.Height)
 	if i.isExpanded() {
 		providers, _, _ := i.usage.snapshot()
-		w, h = expandedIslandSize(i.notch.Width, len(providers))
+		w, h = expandedIslandSize(i.notch.Width, len(shownProviders(providers)))
 	}
 	d := mygo.Screen.PrimaryDisplay()
 	left := float64(d.Bounds.X) + (float64(d.Bounds.Width)-float64(w))/2
@@ -540,12 +567,8 @@ func providerBlock(c *ui.Context, p usageProvider) {
 			}
 		})
 		ui.Row(c).PaddingStart(34).Height(16).Gap(12).AlignItems(ui.Center).Children(func() {
-			if p.Err != "" && len(p.Windows) == 0 {
-				ui.Text(c, p.Err).FontSize(10).TextColor(ui.RGBA(255, 130, 120, 1))
-			} else {
-				for _, w := range p.Windows {
-					usageWindowView(c, w)
-				}
+			for _, w := range p.Windows {
+				usageWindowView(c, w)
 			}
 			ui.Spacer(c).Fill()
 			if len(p.Windows) > 0 {
