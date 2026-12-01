@@ -4334,24 +4334,64 @@ func (msgs Messages) RemoteCodeOnlyHint() string {
 	return Catalog.Format(msgs.locale, "remoteCodeOnlyHint", nil)
 }
 
-// SettingsUsageIsland says "Usage island"
+// SettingsUsageIsland says "Show usage"
 // in the language the app shows.
 func SettingsUsageIsland() string { return In(i18n.Locale()).SettingsUsageIsland() }
 
-// SettingsUsageIsland says "Usage island"
+// SettingsUsageIsland says "Show usage"
 // in the language of msgs.
 func (msgs Messages) SettingsUsageIsland() string {
 	return Catalog.Format(msgs.locale, "settingsUsageIsland", nil)
 }
 
-// SettingsUsageIslandDetail says "Show coding plan usage in the black panel above the menu bar."
+// SettingsUsageIslandDetail says "Show coding plan usage in the notch or the menu bar."
 // in the language the app shows.
 func SettingsUsageIslandDetail() string { return In(i18n.Locale()).SettingsUsageIslandDetail() }
 
-// SettingsUsageIslandDetail says "Show coding plan usage in the black panel above the menu bar."
+// SettingsUsageIslandDetail says "Show coding plan usage in the notch or the menu bar."
 // in the language of msgs.
 func (msgs Messages) SettingsUsageIslandDetail() string {
 	return Catalog.Format(msgs.locale, "settingsUsageIslandDetail", nil)
+}
+
+// SettingsUsageStyle says "Display"
+// in the language the app shows.
+func SettingsUsageStyle() string { return In(i18n.Locale()).SettingsUsageStyle() }
+
+// SettingsUsageStyle says "Display"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageStyle() string {
+	return Catalog.Format(msgs.locale, "settingsUsageStyle", nil)
+}
+
+// SettingsUsageStyleDetail says "The notch shows it at the top of the screen; the menu bar shows it as an icon."
+// in the language the app shows.
+func SettingsUsageStyleDetail() string { return In(i18n.Locale()).SettingsUsageStyleDetail() }
+
+// SettingsUsageStyleDetail says "The notch shows it at the top of the screen; the menu bar shows it as an icon."
+// in the language of msgs.
+func (msgs Messages) SettingsUsageStyleDetail() string {
+	return Catalog.Format(msgs.locale, "settingsUsageStyleDetail", nil)
+}
+
+// UsageStyleNotch says "Notch"
+// in the language the app shows.
+func UsageStyleNotch() string { return In(i18n.Locale()).UsageStyleNotch() }
+
+// UsageStyleNotch says "Notch"
+// in the language of msgs.
+func (msgs Messages) UsageStyleNotch() string {
+	return Catalog.Format(msgs.locale, "usageStyleNotch", nil)
+}
+
+// UsageStyleMenu says "Menu bar menu"
+// in the language the app shows.
+func UsageStyleMenu() string { return In(i18n.Locale()).UsageStyleMenu() }
+
+// UsageStyleMenu says "Menu bar menu"
+// in the language of msgs.
+func (msgs Messages) UsageStyleMenu() string {
+	return Catalog.Format(msgs.locale, "usageStyleMenu", nil)
 }
 
 // SettingsIslandProvider says "Static provider"

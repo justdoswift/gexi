@@ -104,6 +104,19 @@ func paceText(w usageWindow) string {
 	return locales.IslandRemaining(text)
 }
 
+// shownProviders leaves out the plans with nothing to show: one that is not
+// signed in, or whose read failed before it had any numbers, would only take
+// a row for an error. A plan with numbers keeps them through a failed read.
+func shownProviders(in []usageProvider) []usageProvider {
+	out := in[:0:0]
+	for _, p := range in {
+		if len(p.Windows) > 0 || p.Balance != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // usageStore fetches the providers off the UI thread and keeps the last
 // snapshot for the island to draw.
 type usageStore struct {

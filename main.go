@@ -154,7 +154,7 @@ func main() {
 		mygo.App.SetMenu(mainMenu(w))
 		w.restoreOrCreate()
 		if w.settings.Island {
-			w.startIsland()
+			w.startUsage()
 		}
 		w.revealPendingNotification()
 		w.refreshGit()
@@ -166,7 +166,7 @@ func main() {
 		w.startRemoteClients()
 		stop := startControl(w)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-			w.stopIsland()
+			w.stopUsage()
 			w.releaseKeepRunning()
 			w.quitting = true
 			w.stopRelay()
