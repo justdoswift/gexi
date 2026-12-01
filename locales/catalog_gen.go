@@ -4524,11 +4524,11 @@ func (msgs Messages) SettingsUsageAccounts() string {
 	return Catalog.Format(msgs.locale, "settingsUsageAccounts", nil)
 }
 
-// SettingsUsageAccountsDetail says "Add more OpenCode, Ollama, Vercel or OpenKodo accounts beside the ones the CLI and Magpie hold, or a custom provider."
+// SettingsUsageAccountsDetail says "An account shows in Usage once it is added here; gexi no longer reads the CLI or Magpie accounts on its own."
 // in the language the app shows.
 func SettingsUsageAccountsDetail() string { return In(i18n.Locale()).SettingsUsageAccountsDetail() }
 
-// SettingsUsageAccountsDetail says "Add more OpenCode, Ollama, Vercel or OpenKodo accounts beside the ones the CLI and Magpie hold, or a custom provider."
+// SettingsUsageAccountsDetail says "An account shows in Usage once it is added here; gexi no longer reads the CLI or Magpie accounts on its own."
 // in the language of msgs.
 func (msgs Messages) SettingsUsageAccountsDetail() string {
 	return Catalog.Format(msgs.locale, "settingsUsageAccountsDetail", nil)
@@ -4752,4 +4752,14 @@ func SettingsUsageAddRow() string { return In(i18n.Locale()).SettingsUsageAddRow
 // in the language of msgs.
 func (msgs Messages) SettingsUsageAddRow() string {
 	return Catalog.Format(msgs.locale, "settingsUsageAddRow", nil)
+}
+
+// IslandNoProviders says "No providers yet — add one in Settings › Usage"
+// in the language the app shows.
+func IslandNoProviders() string { return In(i18n.Locale()).IslandNoProviders() }
+
+// IslandNoProviders says "No providers yet — add one in Settings › Usage"
+// in the language of msgs.
+func (msgs Messages) IslandNoProviders() string {
+	return Catalog.Format(msgs.locale, "islandNoProviders", nil)
 }

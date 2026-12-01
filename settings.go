@@ -514,7 +514,7 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 			cardDivider(c, tk)
 			w.usageStyleRow(c, tk)
 		}
-		if w.usageStyle() == usageStyleNotch {
+		if w.usageStyle() == usageStyleNotch && len(w.usageChoices()) > 0 {
 			cardDivider(c, tk)
 			w.islandProviderRow(c, tk)
 		}
@@ -1263,11 +1263,13 @@ func (w *workspace) segmentButton(c *ui.Context, tk tokens, opt segment, selecte
 // button.
 func (w *workspace) usageAccountRow(c *ui.Context, tk tokens, account usageAccount) {
 	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).Children(func() {
-		ui.Row(c).Width(24).Height(24).Radius(6).Background(tk.Foreground.Alpha(0.06)).
+		// The marks are drawn for the island's dark chip: OpenKodo's strokes
+		// are light and would vanish on a light one, so the chip stays dark.
+		ui.Row(c).Width(24).Height(24).Radius(6).Background(ui.RGBA(0x14, 0x14, 0x18, 1)).
 			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			if src := logoSource(account.Kind, colorHex(tk.Foreground)); src != nil {
+			if src := logoSource(account.Kind, "#ffffff"); src != nil {
 				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
-			} else if src := iconSource("server", colorHex(tk.MutedForeground)); src != nil {
+			} else if src := iconSource("server", "#ffffff"); src != nil {
 				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
 			}
 		})
