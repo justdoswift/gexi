@@ -76,7 +76,7 @@ const (
 	islandStaticMinWidth = 420
 	islandExpandedWidth  = 620
 	islandTopInset       = 32 // the black shape continues this far above the top edge
-	islandMotion         = 190 * time.Millisecond
+	islandMotion         = 260 * time.Millisecond
 	// islandMaxProviders is how many rows the window is tall enough for. The
 	// window never resizes: the shape grows inside it, so the surface never
 	// has to stretch a frame to new bounds.
@@ -277,7 +277,7 @@ func (i *island) place() {
 // through: without mouse events, the tracking area cannot tell that the
 // pointer came back to the notch.
 func (i *island) watchPointer() {
-	ticker := time.NewTicker(60 * time.Millisecond)
+	ticker := time.NewTicker(40 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {
@@ -388,8 +388,10 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 	if expanded {
 		wTarget, hTarget, radius = openW, openH, 30
 	}
-	curve := ui.Animation{Duration: islandMotion, Ease: ui.EaseOut}
-	fade := ui.Animation{Duration: islandMotion, Ease: ui.EaseOut, NonMotion: true}
+	// A spring rather than a fixed ease: the panel settles into place with a
+	// little weight, the way the app's other surfaces do.
+	curve := ui.Animation{Spring: ui.SpringOptions{Duration: islandMotion, Bounce: 0.04}}
+	fade := ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
 
 	root := ui.Column(c).Fill().AlignItems(ui.Center)
 	// The shape owns the animation, and both of its contents are always
@@ -423,7 +425,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 			})
 			ui.Column(c).Key("islandExpanded").Absolute().Left(0).Top(islandTopInset).
 				Width(openW).Height(openH).Padding(12, 18, 12, 18).Gap(8).
-				Opacity(open).Children(func() {
+				Opacity(open).Translate(0, (1-open)*6).Children(func() {
 				// While the first read is out, the panel is one centred
 				// spinner and nothing else.
 				if d.loading && len(d.providers) == 0 {
@@ -626,7 +628,7 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 		// the window switch and the reset countdown after it.
 		ui.Row(c).Height(18).Gap(8).AlignItems(ui.Center).Children(func() {
 			if has {
-				usageBar(c, shown)
+				usageBar(c, p.ID, shown)
 			} else {
 				ui.Spacer(c).Fill()
 			}
@@ -665,12 +667,13 @@ func windowSwitch(c *ui.Context, p usageProvider, selected string, pick func(str
 		for _, w := range p.Windows {
 			label := w.Label
 			chosen := label == selected
-			el := ui.ButtonBase(c).Height(14).Padding(0, 6).Radius(7).Label(windowTag(label))
+			el := ui.ButtonBase(c).Key("usageSeg:"+p.ID+":"+label).
+				Height(14).Padding(0, 6).Radius(7).Label(windowTag(label))
 			if !chosen && el.Hovered() {
 				el = el.Background(islandWhite(0.08))
 			}
 			// The capsule fades between segments rather than jumping.
-			sel := el.AnimateTo("usagePick", boolFloat(chosen), ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
+			sel := el.AnimateTo("usagePick", boolFloat(chosen), ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.12}})
 			el = el.Draw(func(p *ui.Painter, r ui.Rect) {
 				if sel > 0.01 {
 					p.Fill(r, islandWhite(0.14*sel), 7)
@@ -695,7 +698,7 @@ func windowSwitch(c *ui.Context, p usageProvider, selected string, pick func(str
 // its percentage, the used share filled in the window's colour. The system's
 // track is the same quiet chip the panel already uses, so the strip reads as
 // part of the glass panel rather than a control laid on top of it.
-func usageBar(c *ui.Context, w usageWindow) {
+func usageBar(c *ui.Context, id string, w usageWindow) {
 	used := w.Used
 	if used < 0 {
 		used = 0
@@ -704,10 +707,10 @@ func usageBar(c *ui.Context, w usageWindow) {
 		used = 100
 	}
 	tint := severityColor(w.Used)
-	bar := ui.Row(c).Height(14).Radius(7).Fill().Clip()
+	bar := ui.Row(c).Key("usageBar:" + id).Height(14).Radius(7).Fill().Clip()
 	// Switching windows slides the fill to the new share and blends its
 	// colour, so the row changes in place instead of jumping.
-	anim := ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
+	anim := ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.08}}
 	shown := bar.AnimateTo("usageFill", float32(used), anim)
 	col := bar.AnimateColor("usageTint", tint, anim)
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
