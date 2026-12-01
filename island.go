@@ -412,8 +412,14 @@ func islandWhite(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
 // room beside the notch, and tall enough to wrap it.
 func staticIslandSize(notchW, notchH int) (float32, float32) {
 	w, h := float32(islandStaticMinWidth), float32(islandStaticHeight)
-	if notchW > 0 && float32(notchW+240) > w {
-		w = float32(notchW + 240)
+	// Each side of the notch holds the plan on the left and what is left of
+	// the month on the right, so the band is wide enough for both and never
+	// wider than the window that holds it.
+	if notchW > 0 && float32(notchW+300) > w {
+		w = float32(notchW + 300)
+	}
+	if w > islandExpandedWidth {
+		w = islandExpandedWidth
 	}
 	if float32(notchH+6) > h {
 		h = float32(notchH + 6)
@@ -479,15 +485,23 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 	return nil
 }
 
-// staticReset is the right side of the resting band: how long the plan's
-// fullest window has left, or its balance when it has no window.
+// staticReset is the right of the resting band: what is left of the month
+// window, and when it resets. Without a month window it falls back to the
+// fullest window, or to the credit balance.
 func staticReset(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		return
 	}
-	if w, ok := p.worst(); ok && !w.ResetsAt.IsZero() {
-		ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9.5).
-			TextColor(islandWhite(0.35)).SingleLine()
+	w, ok := p.headline()
+	if ok {
+		ui.Column(c).Clip().Justify(ui.Center).Gap(1).Children(func() {
+			ui.Text(c, leftText(w)).FontSize(10.5).FontWeight(600).
+				TextColor(islandWhite(0.9)).SingleLine()
+			if !w.ResetsAt.IsZero() {
+				ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9).
+					TextColor(islandWhite(0.32)).SingleLine()
+			}
+		})
 		return
 	}
 	if p.Balance != "" {
@@ -495,35 +509,26 @@ func staticReset(c *ui.Context, p *usageProvider) {
 	}
 }
 
-// staticSummary draws the resting band: the provider's mark, name and how
-// much of its fullest window is left on one line, and how its burn compares
-// with the elapsed period on the next. The band leaves room only for a few
-// words.
+// staticSummary is the left of the resting band: the provider's mark, its
+// name and how its burn compares with the elapsed period. What is left of
+// the month sits on the right, in staticReset.
 func staticSummary(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		ui.Spacer(c).Fill()
 		return
 	}
 	w, has := p.worst()
-	ui.Column(c).Fill().Clip().Justify(ui.Center).Gap(1).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
-			ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4)
-			if has {
-				ui.Text(c, leftText(w)).FontSize(10.5).FontWeight(600).
-					TextColor(severityColor(w.Used)).PaddingStart(4)
-			} else if p.Balance != "" {
-				ui.Text(c, p.Balance).FontSize(10.5).FontWeight(600).
-					TextColor(islandWhite(0.8)).PaddingStart(4)
-			} else {
-				ui.Text(c, "—").FontSize(10.5).TextColor(islandWhite(0.4)).PaddingStart(4)
-			}
-		})
+	ui.Row(c).Fill().Clip().AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
+		ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4).SingleLine()
 		if has {
 			if pace := paceText(w); pace != "" {
-				ui.Text(c, pace).FontSize(9).FontWeight(600).
-					TextColor(paceColor(w)).SingleLine()
+				ui.Text(c, pace).FontSize(10).FontWeight(600).
+					TextColor(paceColor(w)).PaddingStart(6).SingleLine()
 			}
+		} else if p.Balance != "" {
+			ui.Text(c, p.Balance).FontSize(10).FontWeight(600).
+				TextColor(islandWhite(0.8)).PaddingStart(6).SingleLine()
 		}
 	})
 }
@@ -565,8 +570,8 @@ func providerBlock(c *ui.Context, p usageProvider) {
 					Background(islandWhite(0.08)).Padding(2, 5).Radius(4)
 			}
 			ui.Spacer(c).Fill()
-			if w, ok := p.worst(); ok {
-				ui.Text(c, leftText(w)).FontSize(12).FontWeight(600).TextColor(severityColor(w.Used))
+			if w, ok := p.headline(); ok {
+				ui.Text(c, leftText(w)).FontSize(12).FontWeight(600).TextColor(islandWhite(0.9))
 			}
 		})
 		ui.Row(c).PaddingStart(34).Height(16).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -575,7 +580,7 @@ func providerBlock(c *ui.Context, p usageProvider) {
 			}
 			ui.Spacer(c).Fill()
 			if len(p.Windows) > 0 {
-				if w, ok := p.worst(); ok && !w.ResetsAt.IsZero() {
+				if w, ok := p.headline(); ok && !w.ResetsAt.IsZero() {
 					ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9.5).TextColor(islandWhite(0.32))
 				}
 			}
@@ -599,7 +604,6 @@ func usageWindowView(c *ui.Context, w usageWindow) {
 			}
 			ui.Row(c).Width(fill).Height(3).Radius(2).Background(severityColor(w.Used))
 		})
-		ui.Text(c, leftText(w)).FontSize(9.5).TextColor(islandWhite(0.72))
 		if pace := paceText(w); pace != "" {
 			value, _ := w.pace()
 			el := ui.Text(c, pace).FontSize(9.5).TextColor(paceColor(w))
@@ -636,14 +640,17 @@ func severityColor(used float64) ui.Color {
 // paceColor marks the burn: green with room to spare, red over pace, and a
 // quiet grey when the spend is even with the time elapsed.
 func paceColor(w usageWindow) ui.Color {
-	value, over := w.pace()
-	if over {
-		return severityColor(100)
-	}
-	if value > -1 && value < 1 {
+	value, ok := w.pace()
+	if !ok {
 		return islandWhite(0.6)
 	}
-	return severityColor(0)
+	switch {
+	case value <= -1:
+		return severityColor(100)
+	case value >= 1:
+		return severityColor(0)
+	}
+	return islandWhite(0.6)
 }
 
 func formatPercent(p float64) string {

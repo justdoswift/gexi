@@ -74,6 +74,26 @@ func (p usageProvider) worst() (usageWindow, bool) {
 	return worst, found
 }
 
+// monthly is the plan's month window: the allowance that resets on the
+// billing cycle rather than the rolling 5h/7d ones.
+func (p usageProvider) monthly() (usageWindow, bool) {
+	for _, w := range p.Windows {
+		if w.Label == "Month" || w.Label == "Token Pass" {
+			return w, true
+		}
+	}
+	return usageWindow{}, false
+}
+
+// headline is the window whose remainder the resting band and the menu show:
+// the month window when there is one, the fullest window otherwise.
+func (p usageProvider) headline() (usageWindow, bool) {
+	if w, ok := p.monthly(); ok {
+		return w, true
+	}
+	return p.worst()
+}
+
 // pace is how far ahead of or behind the window's even burn the plan is, in
 // percentage points of the limit: the share that should be used by now minus
 // the share used. Positive means room to spare, negative means over pace. A
