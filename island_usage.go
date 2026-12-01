@@ -85,6 +85,19 @@ func (p usageProvider) monthly() (usageWindow, bool) {
 	return usageWindow{}, false
 }
 
+// window is the window a plan's row shows: the one the user picked, or the
+// fullest one when they have not picked yet or it is gone.
+func (p usageProvider) window(label string) (usageWindow, bool) {
+	if label != "" {
+		for _, w := range p.Windows {
+			if w.Label == label {
+				return w, true
+			}
+		}
+	}
+	return p.worst()
+}
+
 // headline is the window whose remainder the resting band and the menu show:
 // the month window when there is one, the fullest window otherwise.
 func (p usageProvider) headline() (usageWindow, bool) {
