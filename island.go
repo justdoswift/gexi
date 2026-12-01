@@ -250,7 +250,10 @@ func (i *island) setClickThrough(on bool) {
 // frameSize is the window's fixed frame: the open panel's size, which holds
 // both the resting band and the grown shape, so the window never resizes.
 func (i *island) frameSize() (float32, float32) {
-	return expandedIslandSize(i.notch.Width, islandMaxProviders)
+	w, h := expandedIslandSize(i.notch.Width, islandMaxProviders)
+	// The shape may fill the frame exactly; the few points below it keep the
+	// bottom corners inside the window instead of clipping them square.
+	return w, h + 8
 }
 
 // place puts the window's top edge at the screen's top, where the notch is.
