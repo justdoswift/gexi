@@ -79,3 +79,16 @@ func TestIslandProviderPinSurvivesAccountIDs(t *testing.T) {
 		t.Fatalf("a pin with no account stayed %q, want automatic", s.IslandProvider)
 	}
 }
+
+// TestUsagePickIsKept: the window a plan was switched to is part of the
+// settings file, so the panel and the band come back on it after a restart
+// instead of falling back to the fullest window.
+func TestUsagePickIsKept(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	s := defaultSettings()
+	s.UsagePicks = map[string]string{"openkodo-1": "Month"}
+	s.save()
+	if got := loadSettings().UsagePicks["openkodo-1"]; got != "Month" {
+		t.Fatalf("the picked window came back as %q, want Month", got)
+	}
+}
