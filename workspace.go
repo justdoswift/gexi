@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -200,6 +201,10 @@ type workspace struct {
 	// Seen pair.
 	usageStyleChoice string
 	usageStyleSeen   string
+	// usageSeen is the last set of plans the island read, so Settings can
+	// offer exactly what is on screen.
+	usageSeenMu sync.Mutex
+	usageSeen   []usageProvider
 	// The add-account dialog's fields.
 	usageAddOpen bool
 	usageAddName string

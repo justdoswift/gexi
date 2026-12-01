@@ -129,7 +129,7 @@ func (w *workspace) stopIsland() {
 
 func newIsland(w *workspace) *island {
 	n := nativeNotch()
-	i := &island{w: w, usage: &usageStore{accounts: func() []usageAccount { return w.settings.UsageAccounts }}, notch: n, stop: make(chan struct{})}
+	i := &island{w: w, usage: &usageStore{accounts: func() []usageAccount { return w.settings.UsageAccounts }, report: w.rememberUsage}, notch: n, stop: make(chan struct{})}
 	i.usage.changed = func() {
 		w.onMain(func() {
 			if i.closed || i.win == nil {

@@ -195,6 +195,9 @@ type usageStore struct {
 	// accounts reads the extra accounts from the settings, so one added in
 	// Settings is picked up on the next refresh.
 	accounts func() []usageAccount
+	// report hands each read to the workspace, so Settings lists the plans
+	// the island actually shows.
+	report func([]usageProvider)
 }
 
 func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool) {
@@ -226,7 +229,11 @@ func (s *usageStore) refresh() {
 		s.at = time.Now()
 		s.loading = false
 		changed := s.changed
+		report := s.report
 		s.mu.Unlock()
+		if report != nil {
+			report(providers)
+		}
 		if changed != nil {
 			changed()
 		}
@@ -868,14 +875,36 @@ type usageChoice struct {
 }
 
 func (w *workspace) usageChoices() []usageChoice {
-	out := []usageChoice{
-		{"opencode", "OpenCode"},
-		{"ollama", "Ollama"},
-		{"vercel", "Vercel"},
-		{"openkodo", "OpenKodo"},
+	// The plans the island actually shows, then any account it has not read
+	// yet: a kind whose key is stale is not a plan, so it is not a choice.
+	var out []usageChoice
+	seen := map[string]bool{}
+	for _, p := range w.usageProviders() {
+		out = append(out, usageChoice{p.ID, p.Name})
+		seen[p.ID] = true
 	}
 	for i, a := range w.settings.UsageAccounts {
-		out = append(out, usageChoice{accountID(a, i), accountName(a, i)})
+		id := accountID(a, i)
+		if !seen[id] {
+			out = append(out, usageChoice{id, accountName(a, i)})
+		}
 	}
+	return out
+}
+
+// rememberUsage keeps the plans the island last read for Settings.
+func (w *workspace) rememberUsage(providers []usageProvider) {
+	shown := shownProviders(providers)
+	w.usageSeenMu.Lock()
+	w.usageSeen = shown
+	w.usageSeenMu.Unlock()
+}
+
+// usageProviders is the last set of plans the island showed.
+func (w *workspace) usageProviders() []usageProvider {
+	w.usageSeenMu.Lock()
+	defer w.usageSeenMu.Unlock()
+	out := make([]usageProvider, len(w.usageSeen))
+	copy(out, w.usageSeen)
 	return out
 }
