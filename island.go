@@ -129,7 +129,7 @@ func (w *workspace) stopIsland() {
 
 func newIsland(w *workspace) *island {
 	n := nativeNotch()
-	i := &island{w: w, usage: &usageStore{}, notch: n, stop: make(chan struct{})}
+	i := &island{w: w, usage: &usageStore{accounts: func() []usageAccount { return w.settings.UsageAccounts }}, notch: n, stop: make(chan struct{})}
 	i.usage.changed = func() {
 		w.onMain(func() {
 			if i.closed || i.win == nil {
@@ -455,8 +455,8 @@ func staticIslandSize(notchW, notchH int) (float32, float32) {
 	// Each side of the notch holds the plan on the left and what is left of
 	// the month on the right, so the band is wide enough for both and never
 	// wider than the window that holds it.
-	if notchW > 0 && float32(notchW+300) > w {
-		w = float32(notchW + 300)
+	if notchW > 0 && float32(notchW+200) > w {
+		w = float32(notchW + 200)
 	}
 	if w > islandExpandedWidth {
 		w = islandExpandedWidth
@@ -525,52 +525,36 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 	return nil
 }
 
-// staticReset is the right of the resting band: what is left of the month
-// window, and when it resets. Without a month window it falls back to the
-// fullest window, or to the credit balance.
-func staticReset(c *ui.Context, p *usageProvider) {
-	if p == nil {
-		return
-	}
-	w, ok := p.headline()
-	if ok {
-		ui.Column(c).Clip().Justify(ui.Center).Gap(1).Children(func() {
-			ui.Text(c, formatPercent(w.remaining())).FontSize(10.5).FontWeight(600).
-				TextColor(islandWhite(0.9)).SingleLine()
-			if !w.ResetsAt.IsZero() {
-				ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9).
-					TextColor(islandWhite(0.32)).SingleLine()
-			}
-		})
-		return
-	}
-	if p.Balance != "" {
-		ui.Text(c, p.Balance).FontSize(9.5).TextColor(islandWhite(0.35)).SingleLine()
-	}
-}
-
-// staticSummary is the left of the resting band: the provider's mark, its
-// name and how its burn compares with the elapsed period. What is left of
-// the month sits on the right, in staticReset.
+// staticSummary is the left of the resting band: the plan's mark, a short
+// bar of what it has used, and its pace as a bare percentage, coloured.
 func staticSummary(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		ui.Spacer(c).Fill()
 		return
 	}
 	w, has := p.worst()
-	ui.Row(c).Fill().Clip().AlignItems(ui.Center).Children(func() {
-		ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
-		ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4).SingleLine()
+	ui.Row(c).Fill().Clip().AlignItems(ui.Center).Gap(5).Children(func() {
+		if src := logoSource(p.Kind, "#ffffff"); src != nil {
+			ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)
+		}
 		if has {
 			if pace := paceValue(w); pace != "" {
-				ui.Text(c, pace).FontSize(10).FontWeight(600).
-					TextColor(paceColor(w)).PaddingStart(6).SingleLine()
+				ui.Text(c, pace).FontSize(9.5).FontWeight(600).TextColor(paceColor(w)).SingleLine()
 			}
-		} else if p.Balance != "" {
-			ui.Text(c, p.Balance).FontSize(10).FontWeight(600).
-				TextColor(islandWhite(0.8)).PaddingStart(6).SingleLine()
 		}
 	})
+}
+
+// staticReset is the right of the resting band: what is left of the month,
+// as a bare percentage.
+func staticReset(c *ui.Context, p *usageProvider) {
+	if p == nil {
+		return
+	}
+	if w, ok := p.headline(); ok {
+		ui.Text(c, formatPercent(w.remaining())).FontSize(10).FontWeight(600).
+			TextColor(islandWhite(0.9)).SingleLine()
+	}
 }
 
 func usageHeader(c *ui.Context, d islandData) {
@@ -608,8 +592,8 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 		ui.Row(c).Height(26).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Width(26).Height(26).Radius(7).Background(islandWhite(0.08)).
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if src := logoSource(p.ID, "#ffffff"); src != nil {
-					ui.Image(c, src).Width(providerGlyph(p.ID)).Height(providerGlyph(p.ID)).IgnoreInput(true)
+				if src := logoSource(p.Kind, "#ffffff"); src != nil {
+					ui.Image(c, src).Width(providerGlyph(p.Kind)).Height(providerGlyph(p.Kind)).IgnoreInput(true)
 				}
 			})
 			ui.Text(c, p.Name).FontSize(12.5).FontWeight(600).TextColor(islandWhite(0.95))

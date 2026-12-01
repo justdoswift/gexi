@@ -44,6 +44,7 @@ type usageWindow struct {
 // island.
 type usageProvider struct {
 	ID      string
+	Kind    string
 	Name    string
 	Plan    string
 	Windows []usageWindow
@@ -191,6 +192,9 @@ type usageStore struct {
 	at        time.Time
 	loading   bool
 	changed   func()
+	// accounts reads the extra accounts from the settings, so one added in
+	// Settings is picked up on the next refresh.
+	accounts func() []usageAccount
 }
 
 func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool) {
@@ -212,7 +216,11 @@ func (s *usageStore) refresh() {
 	s.mu.Unlock()
 
 	go func() {
-		providers := fetchUsages()
+		var accounts []usageAccount
+		if s.accounts != nil {
+			accounts = s.accounts()
+		}
+		providers := fetchUsages(accounts)
 		s.mu.Lock()
 		s.providers = providers
 		s.at = time.Now()
@@ -239,16 +247,22 @@ func (s *usageStore) refreshIfStale() {
 
 // fetchUsages reads every provider at once: one slow endpoint does not hold
 // the other back.
-func fetchUsages() []usageProvider {
+func fetchUsages(accounts []usageAccount) []usageProvider {
 	type result struct {
 		at  int
 		one usageProvider
 	}
 	fetchers := []func() usageProvider{
-		fetchOpenCodeUsage,
-		fetchOllamaUsage,
-		fetchVercelUsage,
-		fetchOpenKodoUsage,
+		autoOpenCode,
+		autoOllama,
+		autoVercel,
+		autoOpenKodo,
+	}
+	for i, a := range accounts {
+		a, id, name := a, accountID(a, i), accountName(a, i)
+		fetchers = append(fetchers, func() usageProvider {
+			return fetchAccount(a, id, name)
+		})
 	}
 	ch := make(chan result, len(fetchers))
 	for i, fetch := range fetchers {
@@ -313,13 +327,8 @@ type usageMeter struct {
 	ResetsAt string  `json:"resetsAt"`
 }
 
-func fetchOpenCodeUsage() usageProvider {
-	p := usageProvider{ID: "opencode", Name: "OpenCode", Plan: "Go", At: time.Now()}
-	key, err := opencodeAPIKey()
-	if err != nil {
-		p.Err = err.Error()
-		return p
-	}
+func fetchOpenCodeUsage(p usageProvider, key string) usageProvider {
+	p.At = time.Now()
 	var resp opencodeUsageResponse
 	if err := getUsageJSON("https://opencode.ai/zen/go/v1/usage", key, &resp); err != nil {
 		p.Err = err.Error()
@@ -407,9 +416,8 @@ type ollamaPercent struct {
 	ResetsAt  string  `json:"resets_at"`
 }
 
-func fetchOllamaUsage() usageProvider {
-	p := usageProvider{ID: "ollama", Name: "Ollama", Plan: "Cloud", At: time.Now()}
-	key := ollamaAPIKey()
+func fetchOllamaUsage(p usageProvider, key string) usageProvider {
+	p.At = time.Now()
 	if key == "" {
 		p.Err = "no API key"
 		return p
@@ -553,13 +561,8 @@ type vercelCreditsResponse struct {
 	} `json:"token_pass"`
 }
 
-func fetchVercelUsage() usageProvider {
-	p := usageProvider{ID: "vercel", Name: "Vercel", Plan: "Token Pass", At: time.Now()}
-	key, err := vercelAPIKey()
-	if err != nil {
-		p.Err = err.Error()
-		return p
-	}
+func fetchVercelUsage(p usageProvider, key string) usageProvider {
+	p.At = time.Now()
 	var resp vercelCreditsResponse
 	if err := getUsageJSON("https://ai-gateway.vercel.sh/v1/credits", key, &resp); err != nil {
 		p.Err = err.Error()
@@ -637,13 +640,8 @@ type openKodoUsageResponse struct {
 	Oldest7d  string  `json:"oldest_7d"`
 }
 
-func fetchOpenKodoUsage() usageProvider {
-	p := usageProvider{ID: "openkodo", Name: "OpenKodo", At: time.Now()}
-	key, err := openKodoAPIKey()
-	if err != nil {
-		p.Err = err.Error()
-		return p
-	}
+func fetchOpenKodoUsage(p usageProvider, key string) usageProvider {
+	p.At = time.Now()
 	var resp openKodoUsageResponse
 	if err := getUsageJSON("https://api.openkodo.dev/api/plugin/usage", key, &resp); err != nil {
 		p.Err = err.Error()
@@ -710,4 +708,174 @@ func nonNegative(v float64) float64 {
 		return 0
 	}
 	return v
+}
+
+// usageAccount is one usage source added in Settings: a second OpenCode or
+// Vercel Token Pass, or a custom endpoint that speaks gexi's usage JSON.
+type usageAccount struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+	Key   string `json:"key"`
+	// URL is the custom endpoint: GET with the key as a Bearer token, and a
+	// body of {"plan": "...", "windows": [{"label", "used", "starts_at",
+	// "resets_at"}]}.
+	URL string `json:"url,omitempty"`
+}
+
+// autoOpenCode is the plan the OpenCode CLI is signed in to.
+func autoOpenCode() usageProvider {
+	p := usageProvider{ID: "opencode", Kind: "opencode", Name: "OpenCode", Plan: "Go"}
+	key, err := opencodeAPIKey()
+	if err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	return fetchOpenCodeUsage(p, key)
+}
+
+func autoOllama() usageProvider {
+	p := usageProvider{ID: "ollama", Kind: "ollama", Name: "Ollama", Plan: "Cloud"}
+	return fetchOllamaUsage(p, ollamaAPIKey())
+}
+
+func autoVercel() usageProvider {
+	p := usageProvider{ID: "vercel", Kind: "vercel", Name: "Vercel", Plan: "Token Pass"}
+	key, err := vercelAPIKey()
+	if err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	return fetchVercelUsage(p, key)
+}
+
+func autoOpenKodo() usageProvider {
+	p := usageProvider{ID: "openkodo", Kind: "openkodo", Name: "OpenKodo"}
+	key, err := openKodoAPIKey()
+	if err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	return fetchOpenKodoUsage(p, key)
+}
+
+// accountID names an account's provider. It is the account's own ID, so the
+// resting band's pinned plan keeps pointing at it across edits.
+func accountID(a usageAccount, i int) string {
+	if a.ID != "" {
+		return a.ID
+	}
+	return fmt.Sprintf("%s-%d", a.Kind, i+1)
+}
+
+// accountName is the account's label, or its kind and place when it has none.
+func accountName(a usageAccount, i int) string {
+	if a.Label != "" {
+		return a.Label
+	}
+	return fmt.Sprintf("%s %d", accountKindName(a.Kind), i+1)
+}
+
+func accountKindName(kind string) string {
+	switch kind {
+	case "opencode":
+		return "OpenCode"
+	case "ollama":
+		return "Ollama"
+	case "vercel":
+		return "Vercel"
+	case "openkodo":
+		return "OpenKodo"
+	case "custom":
+		return "Custom"
+	}
+	return kind
+}
+
+func accountPlan(kind string) string {
+	switch kind {
+	case "opencode":
+		return "Go"
+	case "ollama":
+		return "Cloud"
+	case "vercel":
+		return "Token Pass"
+	case "custom":
+		return "Custom"
+	}
+	return ""
+}
+
+// fetchAccount reads one extra account's usage.
+func fetchAccount(a usageAccount, id, name string) usageProvider {
+	p := usageProvider{ID: id, Kind: a.Kind, Name: name, Plan: accountPlan(a.Kind)}
+	switch a.Kind {
+	case "opencode":
+		return fetchOpenCodeUsage(p, a.Key)
+	case "ollama":
+		return fetchOllamaUsage(p, a.Key)
+	case "vercel":
+		return fetchVercelUsage(p, a.Key)
+	case "openkodo":
+		return fetchOpenKodoUsage(p, a.Key)
+	case "custom":
+		return fetchCustomUsage(p, a.Key, a.URL)
+	}
+	p.Err = "unknown account kind"
+	return p
+}
+
+// fetchCustomUsage reads a custom endpoint's usage.
+func fetchCustomUsage(p usageProvider, key, url string) usageProvider {
+	p.At = time.Now()
+	if url == "" {
+		p.Err = "no endpoint"
+		return p
+	}
+	var resp struct {
+		Plan    string `json:"plan"`
+		Windows []struct {
+			Label    string  `json:"label"`
+			Used     float64 `json:"used"`
+			StartsAt string  `json:"starts_at"`
+			ResetsAt string  `json:"resets_at"`
+		} `json:"windows"`
+	}
+	if err := getUsageJSON(url, key, &resp); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	p.Plan = resp.Plan
+	for _, w := range resp.Windows {
+		p.Windows = append(p.Windows, usageWindow{
+			Label:    w.Label,
+			Used:     nonNegative(w.Used),
+			StartsAt: parseUsageTime(w.StartsAt),
+			ResetsAt: parseUsageTime(w.ResetsAt),
+		})
+	}
+	if len(p.Windows) == 0 {
+		p.Err = "no usage windows"
+	}
+	return p
+}
+
+// usageChoice is one plan the settings picker can pin: the four auto-read
+// ones, then every account added in Settings.
+type usageChoice struct {
+	ID    string
+	Label string
+}
+
+func (w *workspace) usageChoices() []usageChoice {
+	out := []usageChoice{
+		{"opencode", "OpenCode"},
+		{"ollama", "Ollama"},
+		{"vercel", "Vercel"},
+		{"openkodo", "OpenKodo"},
+	}
+	for i, a := range w.settings.UsageAccounts {
+		out = append(out, usageChoice{accountID(a, i), accountName(a, i)})
+	}
+	return out
 }
