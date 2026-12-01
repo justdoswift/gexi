@@ -144,6 +144,19 @@ func leftText(w usageWindow) string {
 	return locales.IslandLeft(formatPercent(w.remaining()))
 }
 
+// paceValue is the window's pace as a bare percentage, without the word that
+// says whether it is spare or over: the resting band colours it instead.
+func paceValue(w usageWindow) string {
+	value, ok := w.pace()
+	if !ok {
+		return ""
+	}
+	if value < 0 {
+		value = -value
+	}
+	return fmt.Sprintf("%.0f%%", value)
+}
+
 // shownProviders leaves out the plans with nothing to show: one that is not
 // signed in, or whose read failed before it had any numbers, would only take
 // a row for an error. A plan with numbers keeps them through a failed read.
