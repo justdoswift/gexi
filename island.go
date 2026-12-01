@@ -530,8 +530,10 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 	return nil
 }
 
-// staticSummary is the left of the resting band: the plan's mark, a short
-// bar of what it has used, and its pace as a bare percentage, coloured.
+// staticSummary is the left of the resting band: the plan's mark and what
+// is left of its tightest window, as a bare percentage. The band answers
+// "how much is left", not "how fast it is going", so it reads the same
+// number the panel's rows do.
 func staticSummary(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		ui.Spacer(c).Fill()
@@ -543,9 +545,8 @@ func staticSummary(c *ui.Context, p *usageProvider) {
 			ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)
 		}
 		if has {
-			if pace := paceValue(w); pace != "" {
-				ui.Text(c, pace).FontSize(9.5).FontWeight(600).TextColor(paceColor(w)).SingleLine()
-			}
+			ui.Text(c, formatPercent(w.remaining())).FontSize(9.5).FontWeight(600).
+				TextColor(islandWhite(0.9)).SingleLine()
 		} else if p.Balance != "" {
 			ui.Text(c, p.Balance).FontSize(9.5).FontWeight(600).TextColor(islandWhite(0.9)).SingleLine()
 		}
