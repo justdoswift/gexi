@@ -29,6 +29,29 @@ type island struct {
 	closed   bool
 	hover    *time.Timer
 	stop     chan struct{}
+	// picks remembers, per plan, which window the open panel shows: the
+	// label of a 5h, 7d or month window. Empty means the fullest window.
+	picks map[string]string
+}
+
+// pickedWindow is the window label chosen for a plan, if the user chose one.
+func (i *island) pickedWindow(id string) string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.picks[id]
+}
+
+// pickWindow shows another of a plan's windows in the open panel.
+func (i *island) pickWindow(id, label string) {
+	i.mu.Lock()
+	if i.picks == nil {
+		i.picks = map[string]string{}
+	}
+	i.picks[id] = label
+	i.mu.Unlock()
+	if i.win != nil {
+		i.win.Invalidate()
+	}
 }
 
 // islandData is what one frame draws.
@@ -40,6 +63,12 @@ type islandData struct {
 	notchW    int
 	notchH    int
 	refresh   func()
+	// picked and pick drive the per-plan window switch; nil in tests.
+	picked func(id string) string
+	pick   func(id, label string)
+	// expanded is whether the open panel is showing; a native glass cannot
+	// be faded with it, so it is only asked for while it is.
+	expanded bool
 }
 
 const (
@@ -279,6 +308,9 @@ func (i *island) view(c *ui.Context) {
 		notchW:    i.notch.Width,
 		notchH:    i.notch.Height,
 		refresh:   i.usage.refresh,
+		picked:    i.pickedWindow,
+		pick:      i.pickWindow,
+		expanded:  i.isExpanded(),
 	}
 	islandContent(c, data, i.isExpanded())
 }
@@ -389,6 +421,14 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 			ui.Column(c).Key("islandExpanded").Absolute().Left(0).Top(islandTopInset).
 				Width(openW).Height(openH).Padding(12, 18, 12, 18).Gap(8).
 				Opacity(open).Children(func() {
+				// While the first read is out, the panel is one centred
+				// spinner and nothing else.
+				if d.loading && len(d.providers) == 0 {
+					ui.Row(c).Fill().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+						ui.Spinner(c).FontSize(15).TextColor(islandWhite(0.6)).Label(locales.IslandUpdating())
+					})
+					return
+				}
 				usageHeader(c, d)
 				if len(d.providers) == 0 {
 					ui.Row(c).Height(52).AlignItems(ui.Center).Children(func() {
@@ -396,7 +436,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 					})
 				}
 				for _, p := range d.providers {
-					providerBlock(c, p)
+					providerBlock(c, p, d)
 				}
 			})
 		})
@@ -555,8 +595,16 @@ func usageHeader(c *ui.Context, d islandData) {
 	})
 }
 
-func providerBlock(c *ui.Context, p usageProvider) {
+func providerBlock(c *ui.Context, p usageProvider, d islandData) {
+	picked := ""
+	if d.picked != nil {
+		picked = d.picked(p.ID)
+	}
+	shown, has := p.window(picked)
 	ui.Column(c).Height(52).Gap(4).Children(func() {
+		// The first line is who the plan is and how it stands: the mark, the
+		// name and its tag, then what is left of the month and the selected
+		// window's pace, side by side at the right.
 		ui.Row(c).Height(26).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Width(26).Height(26).Radius(7).Background(islandWhite(0.08)).
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -569,48 +617,127 @@ func providerBlock(c *ui.Context, p usageProvider) {
 				ui.Text(c, p.Plan).FontSize(9.5).FontWeight(600).TextColor(islandWhite(0.5)).
 					Background(islandWhite(0.08)).Padding(2, 5).Radius(4)
 			}
+			if len(p.Windows) > 1 {
+				windowSwitch(c, p, shown.Label, func(label string) {
+					if d.pick != nil {
+						d.pick(p.ID, label)
+					}
+				})
+			}
 			ui.Spacer(c).Fill()
 			if w, ok := p.headline(); ok {
-				ui.Text(c, leftText(w)).FontSize(12).FontWeight(600).TextColor(islandWhite(0.9))
+				ui.Text(c, leftText(w)).FontSize(11).FontWeight(600).TextColor(islandWhite(0.9))
 			}
-		})
-		ui.Row(c).PaddingStart(34).Height(16).Gap(12).AlignItems(ui.Center).Children(func() {
-			for _, w := range p.Windows {
-				usageWindowView(c, w)
-			}
-			ui.Spacer(c).Fill()
-			if len(p.Windows) > 0 {
-				if w, ok := p.headline(); ok && !w.ResetsAt.IsZero() {
-					ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9.5).TextColor(islandWhite(0.32))
+			if has {
+				if pace := paceValue(shown); pace != "" {
+					ui.Text(c, pace).FontSize(10.5).FontWeight(600).TextColor(paceColor(shown))
 				}
 			}
-			if p.Balance != "" {
-				ui.Text(c, p.Balance).FontSize(9.5).TextColor(islandWhite(0.32))
+		})
+		// The second line is the bar, from the block's own left edge, with
+		// the window switch and the reset countdown after it.
+		ui.Row(c).Height(18).Gap(8).AlignItems(ui.Center).Children(func() {
+			if has {
+				usageBar(c, shown)
+			} else {
+				ui.Spacer(c).Fill()
 			}
+			ui.Row(c).Width(110).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				if has && !shown.ResetsAt.IsZero() {
+					ui.Text(c, locales.IslandResets(relativeTime(shown.ResetsAt))).FontSize(9.5).
+						TextColor(islandWhite(0.32)).SingleLine()
+				}
+			})
 		})
 	})
 }
 
-func usageWindowView(c *ui.Context, w usageWindow) {
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, w.Label).FontSize(9.5).TextColor(islandWhite(0.35))
-		ui.Row(c).Width(34).Height(3).Radius(2).Background(islandWhite(0.13)).Children(func() {
-			fill := float32(34 * w.Used / 100)
-			if fill > 34 {
-				fill = 34
+// windowTag is the one letter a window's switch segment shows: the hour,
+// week and month limits read as h, w and m.
+func windowTag(label string) string {
+	switch label {
+	case "5h":
+		return "h"
+	case "7d":
+		return "w"
+	case "Month", "Token Pass":
+		return "m"
+	}
+	if label != "" {
+		return strings.ToLower(label[:1])
+	}
+	return "?"
+}
+
+// windowSwitch is the h/w/m picker on a plan's row: a small track with the
+// chosen window on a lifted capsule, the island's version of Settings'
+// segmented control.
+func windowSwitch(c *ui.Context, p usageProvider, selected string, pick func(string)) {
+	ui.Row(c).Height(16).Padding(1).Radius(8).Background(islandWhite(0.06)).Gap(2).Children(func() {
+		for _, w := range p.Windows {
+			label := w.Label
+			chosen := label == selected
+			el := ui.ButtonBase(c).Height(14).Padding(0, 6).Radius(7).Label(windowTag(label))
+			if !chosen && el.Hovered() {
+				el = el.Background(islandWhite(0.08))
 			}
-			if fill < 1 && w.Used > 0 {
-				fill = 1
-			}
-			ui.Row(c).Width(fill).Height(3).Radius(2).Background(severityColor(w.Used))
-		})
-		if pace := paceText(w); pace != "" {
-			value, _ := w.pace()
-			el := ui.Text(c, pace).FontSize(9.5).TextColor(paceColor(w))
-			if value < 0 {
-				el = el.FontWeight(600)
-			}
+			// The capsule fades between segments rather than jumping.
+			sel := el.AnimateTo("usagePick", boolFloat(chosen), ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut})
+			el = el.Draw(func(p *ui.Painter, r ui.Rect) {
+				if sel > 0.01 {
+					p.Fill(r, islandWhite(0.14*sel), 7)
+				}
+			})
+			el.OnClick(func() {
+				if pick != nil {
+					pick(label)
+				}
+			}).Children(func() {
+				color := islandWhite(0.5)
+				if chosen {
+					color = islandWhite(0.95)
+				}
+				ui.Text(c, windowTag(label)).FontSize(9).FontWeight(600).TextColor(color)
+			})
 		}
+	})
+}
+
+// usageBar is the selected window's spend: a glass strip wide enough to hold
+// its percentage, the used share filled in the window's colour. The system's
+// track is the same quiet chip the panel already uses, so the strip reads as
+// part of the glass panel rather than a control laid on top of it.
+func usageBar(c *ui.Context, w usageWindow) {
+	used := w.Used
+	if used < 0 {
+		used = 0
+	}
+	if used > 100 {
+		used = 100
+	}
+	tint := severityColor(w.Used)
+	bar := ui.Row(c).Height(14).Radius(7).Fill().Clip()
+	// Switching windows slides the fill to the new share and blends its
+	// colour, so the row changes in place instead of jumping.
+	anim := ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
+	shown := bar.AnimateTo("usageFill", float32(used), anim)
+	col := bar.AnimateColor("usageTint", tint, anim)
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		// The track is the same quiet chip the panel already uses: white at
+		// eight percent, nothing drawn round it.
+		p.Fill(r, islandWhite(0.08), 7)
+		if shown <= 0 {
+			return
+		}
+		fill := ui.Rect{X: r.X, Y: r.Y, W: r.W * shown / 100, H: r.H}
+		if fill.W < 2 {
+			fill.W = 2
+		}
+		p.Fill(fill, col, 7)
+		p.Fill(ui.Rect{X: fill.X + 1, Y: fill.Y + 1, W: fill.W - 2, H: 1},
+			ui.RGB(0xff, 0xff, 0xff).Alpha(0.16), 0.5)
+	}).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, formatPercent(float64(shown))).FontSize(9).FontWeight(600).TextColor(islandWhite(0.95))
 	})
 }
 
