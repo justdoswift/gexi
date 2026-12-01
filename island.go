@@ -129,7 +129,7 @@ func (w *workspace) stopIsland() {
 
 func newIsland(w *workspace) *island {
 	n := nativeNotch()
-	i := &island{w: w, usage: &usageStore{accounts: func() []usageAccount { return w.settings.UsageAccounts }, report: w.rememberUsage}, notch: n, stop: make(chan struct{})}
+	i := &island{w: w, usage: &usageStore{accounts: func() []usageAccount { return w.settings.UsageAccounts }}, notch: n, stop: make(chan struct{})}
 	i.usage.changed = func() {
 		w.onMain(func() {
 			if i.closed || i.win == nil {
@@ -432,7 +432,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 				usageHeader(c, d)
 				if len(d.providers) == 0 {
 					ui.Row(c).Height(52).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, locales.IslandNoUsage()).FontSize(11.5).TextColor(islandWhite(0.45))
+						ui.Text(c, locales.IslandNoProviders()).FontSize(11.5).TextColor(islandWhite(0.45))
 					})
 				}
 				for _, p := range d.providers {
@@ -561,9 +561,10 @@ func usageHeader(c *ui.Context, d islandData) {
 	ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, locales.IslandUsage()).FontSize(11).FontWeight(600).TextColor(islandWhite(0.45))
 		ui.Spacer(c).Fill()
-		if d.at.IsZero() {
+		switch {
+		case d.loading:
 			ui.Text(c, locales.IslandUpdating()).FontSize(9.5).TextColor(islandWhite(0.3))
-		} else {
+		case !d.at.IsZero():
 			ui.Text(c, locales.IslandUpdated(elapsedTime(d.at))).FontSize(9.5).TextColor(islandWhite(0.3))
 		}
 		refresh := ui.Text(c, "↻").FontSize(11).TextColor(islandWhite(0.4)).

@@ -443,7 +443,7 @@
   "islandOnPace": "持平",
   "islandLeft": "剩余 {value}",
   "settingsUsageAccounts": "额外账号",
-  "settingsUsageAccountsDetail": "除 CLI 和 Magpie 里已有的账号外，再添加多个 OpenCode、Ollama、Vercel 或 OpenKodo，或一个自定义供应商。",
+  "settingsUsageAccountsDetail": "添加后才会出现在用量里；gexi 不再自动读取 CLI 或 Magpie 的账号。",
   "settingsUsageAccountsOpen": "打开 usage.json",
   "settingsUsageAdd": "添加账号",
   "settingsUsageAddTitle": "添加用量账号",
@@ -465,5 +465,6 @@
   "settingsUsageTestOK": "连接成功 · {count} 个窗口",
   "settingsUsageProviders": "供应商",
   "settingsUsageDisplay": "显示",
-  "settingsUsageAddRow": "添加供应商"
+  "settingsUsageAddRow": "添加供应商",
+  "islandNoProviders": "还没有供应商，在设置 › 用量里添加"
 }

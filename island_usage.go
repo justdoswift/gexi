@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,14 +13,11 @@ import (
 	"github.com/justdoswift/gexi/locales"
 )
 
-// The usage island shows the quotas of the coding plans gexi is set up with.
-// Four sources are wired today: OpenCode Go (opencode.ai's own usage API, read
-// with the key the OpenCode CLI already stores), Ollama Cloud (the balance
-// endpoint, read with an API key from the environment or, for a Mac that
-// routes through Magpie, from Magpie's provider list), Vercel AI Gateway's
-// Token Pass (the credits endpoint, read with the gateway key Magpie stores)
-// and OpenKodo (its plugin usage endpoint, read with the key Magpie's plugin
-// signed in with).
+// The usage island shows the quotas of the coding plans added in Settings ›
+// Usage. Each account is one of the known kinds — OpenCode Go, Ollama Cloud,
+// Vercel AI Gateway's Token Pass, OpenKodo — read through that provider's own
+// usage API with the account's key, or a custom endpoint that returns gexi's
+// usage JSON.
 
 // usageWindow is one quota window of a provider: a percentage used, and when
 // it resets. A dollar window also carries what was used of its allowance.
@@ -195,9 +190,6 @@ type usageStore struct {
 	// accounts reads the extra accounts from the settings, so one added in
 	// Settings is picked up on the next refresh.
 	accounts func() []usageAccount
-	// report hands each read to the workspace, so Settings lists the plans
-	// the island actually shows.
-	report func([]usageProvider)
 }
 
 func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool) {
@@ -229,11 +221,7 @@ func (s *usageStore) refresh() {
 		s.at = time.Now()
 		s.loading = false
 		changed := s.changed
-		report := s.report
 		s.mu.Unlock()
-		if report != nil {
-			report(providers)
-		}
 		if changed != nil {
 			changed()
 		}
@@ -259,12 +247,7 @@ func fetchUsages(accounts []usageAccount) []usageProvider {
 		at  int
 		one usageProvider
 	}
-	fetchers := []func() usageProvider{
-		autoOpenCode,
-		autoOllama,
-		autoVercel,
-		autoOpenKodo,
-	}
+	var fetchers []func() usageProvider
 	for i, a := range accounts {
 		a, id, name := a, accountID(a, i), accountName(a, i)
 		fetchers = append(fetchers, func() usageProvider {
@@ -369,33 +352,6 @@ func fetchOpenCodeUsage(p usageProvider, key string) usageProvider {
 	return p
 }
 
-// opencodeAPIKey is the key the OpenCode CLI stores for its Go plan. The
-// older auth.json is still what this CLI writes.
-func opencodeAPIKey() (string, error) {
-	dataHome := os.Getenv("XDG_DATA_HOME")
-	if dataHome == "" {
-		home, _ := os.UserHomeDir()
-		dataHome = filepath.Join(home, ".local", "share")
-	}
-	data, err := os.ReadFile(filepath.Join(dataHome, "opencode", "auth.json"))
-	if err != nil {
-		return "", fmt.Errorf("OpenCode is not signed in")
-	}
-	var auth map[string]struct {
-		Type string `json:"type"`
-		Key  string `json:"key"`
-	}
-	if err := json.Unmarshal(data, &auth); err != nil {
-		return "", fmt.Errorf("OpenCode credentials are unreadable")
-	}
-	for _, id := range []string{"opencode-go", "opencode"} {
-		if a, ok := auth[id]; ok && strings.TrimSpace(a.Key) != "" {
-			return strings.TrimSpace(a.Key), nil
-		}
-	}
-	return "", fmt.Errorf("OpenCode is not signed in")
-}
-
 // Ollama Cloud
 
 type ollamaBalanceResponse struct {
@@ -488,48 +444,6 @@ func fetchOllamaUsage(p usageProvider, key string) usageProvider {
 	return p
 }
 
-// ollamaAPIKey looks where the key already is: gexi's environment, the Ollama
-// CLI, or the local router Magpie that signs Ollama Cloud in.
-func ollamaAPIKey() string {
-	if v := strings.TrimSpace(os.Getenv("OLLAMA_API_KEY")); v != "" {
-		return v
-	}
-	home, _ := os.UserHomeDir()
-	type provider struct {
-		ID  string `json:"id"`
-		Key string `json:"key"`
-	}
-	for _, path := range []string{
-		filepath.Join(home, ".config", "magpie", "providers.json"),
-		filepath.Join(home, ".ollama", "config.json"),
-	} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		var cfg struct {
-			Providers []provider `json:"providers"`
-			APIKey    string     `json:"apiKey"`
-			Key       string     `json:"key"`
-		}
-		if json.Unmarshal(data, &cfg) != nil {
-			continue
-		}
-		if k := strings.TrimSpace(cfg.APIKey); k != "" {
-			return k
-		}
-		if k := strings.TrimSpace(cfg.Key); k != "" {
-			return k
-		}
-		for _, p := range cfg.Providers {
-			if p.ID == "ollama" && strings.TrimSpace(p.Key) != "" {
-				return strings.TrimSpace(p.Key)
-			}
-		}
-	}
-	return ""
-}
-
 func parseUsageTime(s string) time.Time {
 	t, _ := time.Parse(time.RFC3339, strings.TrimSpace(s))
 	return t
@@ -604,33 +518,6 @@ func fetchVercelUsage(p usageProvider, key string) usageProvider {
 	return p
 }
 
-// vercelAPIKey is the AI Gateway key Magpie routes with.
-func vercelAPIKey() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("AI_GATEWAY_API_KEY")); v != "" {
-		return v, nil
-	}
-	home, _ := os.UserHomeDir()
-	data, err := os.ReadFile(filepath.Join(home, ".config", "magpie", "providers.json"))
-	if err != nil {
-		return "", fmt.Errorf("Vercel is not signed in")
-	}
-	var cfg struct {
-		Providers []struct {
-			ID  string `json:"id"`
-			Key string `json:"key"`
-		} `json:"providers"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return "", fmt.Errorf("Vercel credentials are unreadable")
-	}
-	for _, p := range cfg.Providers {
-		if p.ID == "vercel" && strings.TrimSpace(p.Key) != "" {
-			return strings.TrimSpace(p.Key), nil
-		}
-	}
-	return "", fmt.Errorf("Vercel is not signed in")
-}
-
 // OpenKodo
 
 type openKodoUsageResponse struct {
@@ -688,28 +575,6 @@ func fetchOpenKodoUsage(p usageProvider, key string) usageProvider {
 	return p
 }
 
-// openKodoAPIKey is the ok_live_ key Magpie's OpenKodo plugin signed in with.
-func openKodoAPIKey() (string, error) {
-	if v := strings.TrimSpace(os.Getenv("OPENKODO_API_KEY")); v != "" {
-		return v, nil
-	}
-	home, _ := os.UserHomeDir()
-	data, err := os.ReadFile(filepath.Join(home, ".config", "magpie", "plugin-auth.json"))
-	if err != nil {
-		return "", fmt.Errorf("OpenKodo is not signed in")
-	}
-	var auth map[string]struct {
-		Key string `json:"key"`
-	}
-	if json.Unmarshal(data, &auth) != nil {
-		return "", fmt.Errorf("OpenKodo credentials are unreadable")
-	}
-	if k := strings.TrimSpace(auth["openkodo"].Key); k != "" {
-		return k, nil
-	}
-	return "", fmt.Errorf("OpenKodo is not signed in")
-}
-
 func nonNegative(v float64) float64 {
 	if v < 0 {
 		return 0
@@ -730,42 +595,6 @@ type usageAccount struct {
 	URL string `json:"url,omitempty"`
 }
 
-// autoOpenCode is the plan the OpenCode CLI is signed in to.
-func autoOpenCode() usageProvider {
-	p := usageProvider{ID: "opencode", Kind: "opencode", Name: "OpenCode", Plan: "Go"}
-	key, err := opencodeAPIKey()
-	if err != nil {
-		p.Err = err.Error()
-		return p
-	}
-	return fetchOpenCodeUsage(p, key)
-}
-
-func autoOllama() usageProvider {
-	p := usageProvider{ID: "ollama", Kind: "ollama", Name: "Ollama", Plan: "Cloud"}
-	return fetchOllamaUsage(p, ollamaAPIKey())
-}
-
-func autoVercel() usageProvider {
-	p := usageProvider{ID: "vercel", Kind: "vercel", Name: "Vercel", Plan: "Token Pass"}
-	key, err := vercelAPIKey()
-	if err != nil {
-		p.Err = err.Error()
-		return p
-	}
-	return fetchVercelUsage(p, key)
-}
-
-func autoOpenKodo() usageProvider {
-	p := usageProvider{ID: "openkodo", Kind: "openkodo", Name: "OpenKodo"}
-	key, err := openKodoAPIKey()
-	if err != nil {
-		p.Err = err.Error()
-		return p
-	}
-	return fetchOpenKodoUsage(p, key)
-}
-
 // accountID names an account's provider. It is the account's own ID, so the
 // resting band's pinned plan keeps pointing at it across edits.
 func accountID(a usageAccount, i int) string {
@@ -775,12 +604,12 @@ func accountID(a usageAccount, i int) string {
 	return fmt.Sprintf("%s-%d", a.Kind, i+1)
 }
 
-// accountName is the account's label, or its kind and place when it has none.
+// accountName is the account's label, or its kind when it has none.
 func accountName(a usageAccount, i int) string {
 	if a.Label != "" {
 		return a.Label
 	}
-	return fmt.Sprintf("%s %d", accountKindName(a.Kind), i+1)
+	return accountKindName(a.Kind)
 }
 
 func accountKindName(kind string) string {
@@ -875,36 +704,10 @@ type usageChoice struct {
 }
 
 func (w *workspace) usageChoices() []usageChoice {
-	// The plans the island actually shows, then any account it has not read
-	// yet: a kind whose key is stale is not a plan, so it is not a choice.
+	// The accounts added under 供应商, which is what the picker sits under.
 	var out []usageChoice
-	seen := map[string]bool{}
-	for _, p := range w.usageProviders() {
-		out = append(out, usageChoice{p.ID, p.Name})
-		seen[p.ID] = true
-	}
 	for i, a := range w.settings.UsageAccounts {
-		id := accountID(a, i)
-		if !seen[id] {
-			out = append(out, usageChoice{id, accountName(a, i)})
-		}
+		out = append(out, usageChoice{accountID(a, i), accountName(a, i)})
 	}
-	return out
-}
-
-// rememberUsage keeps the plans the island last read for Settings.
-func (w *workspace) rememberUsage(providers []usageProvider) {
-	shown := shownProviders(providers)
-	w.usageSeenMu.Lock()
-	w.usageSeen = shown
-	w.usageSeenMu.Unlock()
-}
-
-// usageProviders is the last set of plans the island showed.
-func (w *workspace) usageProviders() []usageProvider {
-	w.usageSeenMu.Lock()
-	defer w.usageSeenMu.Unlock()
-	out := make([]usageProvider, len(w.usageSeen))
-	copy(out, w.usageSeen)
 	return out
 }

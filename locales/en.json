@@ -452,7 +452,7 @@
   "islandOnPace": "on pace",
   "islandLeft": "{value} left",
   "settingsUsageAccounts": "Extra accounts",
-  "settingsUsageAccountsDetail": "Add more OpenCode, Ollama, Vercel or OpenKodo accounts beside the ones the CLI and Magpie hold, or a custom provider.",
+  "settingsUsageAccountsDetail": "An account shows in Usage once it is added here; gexi no longer reads the CLI or Magpie accounts on its own.",
   "settingsUsageAccountsOpen": "Open usage.json",
   "settingsUsageAdd": "Add account",
   "settingsUsageAddTitle": "Add a usage account",
@@ -474,5 +474,6 @@
   "settingsUsageTestOK": "Connected · {count} windows",
   "settingsUsageProviders": "Providers",
   "settingsUsageDisplay": "Display",
-  "settingsUsageAddRow": "Add a provider"
+  "settingsUsageAddRow": "Add a provider",
+  "islandNoProviders": "No providers yet — add one in Settings › Usage"
 }
