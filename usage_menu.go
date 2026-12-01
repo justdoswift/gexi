@@ -103,18 +103,17 @@ func (m *usageMenu) refresh() {
 	tray.SetMenu(mygo.NewMenu(items))
 }
 
-// usageMenuProvider is one plan's row: its pace against an even burn, and a
-// submenu with each window's pace and when it resets.
+// usageMenuProvider is one plan's row: what is left of its month, and a
+// submenu with each window's remainder, pace and reset.
 func usageMenuProvider(p usageProvider) *mygo.MenuItem {
 	item := &mygo.MenuItem{Label: p.Name, Subtitle: p.Plan}
-	w, ok := p.worst()
+	w, ok := p.headline()
 	if !ok {
 		item.Disabled = true
 		item.Badge = p.Balance
 		return item
 	}
 	item.Badge = leftText(w)
-	item.BadgeTextColor = colorHex(severityColor(w.Used))
 	for _, one := range p.Windows {
 		item.Submenu = append(item.Submenu, &mygo.MenuItem{
 			Label:    one.Label,
