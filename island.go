@@ -495,7 +495,7 @@ func staticReset(c *ui.Context, p *usageProvider) {
 	w, ok := p.headline()
 	if ok {
 		ui.Column(c).Clip().Justify(ui.Center).Gap(1).Children(func() {
-			ui.Text(c, leftText(w)).FontSize(10.5).FontWeight(600).
+			ui.Text(c, formatPercent(w.remaining())).FontSize(10.5).FontWeight(600).
 				TextColor(islandWhite(0.9)).SingleLine()
 			if !w.ResetsAt.IsZero() {
 				ui.Text(c, locales.IslandResets(relativeTime(w.ResetsAt))).FontSize(9).
@@ -522,7 +522,7 @@ func staticSummary(c *ui.Context, p *usageProvider) {
 		ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
 		ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4).SingleLine()
 		if has {
-			if pace := paceText(w); pace != "" {
+			if pace := paceValue(w); pace != "" {
 				ui.Text(c, pace).FontSize(10).FontWeight(600).
 					TextColor(paceColor(w)).PaddingStart(6).SingleLine()
 			}
