@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -622,6 +623,10 @@ func accountKindName(kind string) string {
 		return "Vercel"
 	case "openkodo":
 		return "OpenKodo"
+	case "deepseek":
+		return "DeepSeek"
+	case "commandcode":
+		return "Command Code"
 	case "custom":
 		return "Custom"
 	}
@@ -636,6 +641,10 @@ func accountPlan(kind string) string {
 		return "Cloud"
 	case "vercel":
 		return "Token Pass"
+	case "deepseek":
+		return "Balance"
+	case "commandcode":
+		return ""
 	case "custom":
 		return "Custom"
 	}
@@ -654,6 +663,10 @@ func fetchAccount(a usageAccount, id, name string) usageProvider {
 		return fetchVercelUsage(p, a.Key)
 	case "openkodo":
 		return fetchOpenKodoUsage(p, a.Key)
+	case "deepseek":
+		return fetchDeepSeekUsage(p, a.Key)
+	case "commandcode":
+		return fetchCommandCodeUsage(p, a.Key)
 	case "custom":
 		return fetchCustomUsage(p, a.Key, a.URL)
 	}
@@ -710,4 +723,162 @@ func (w *workspace) usageChoices() []usageChoice {
 		out = append(out, usageChoice{accountID(a, i), accountName(a, i)})
 	}
 	return out
+}
+
+var deepSeekBalanceURL = "https://api.deepseek.com/user/balance"
+
+// DeepSeek
+//
+// DeepSeek sells credit rather than a rolling quota, so the balance endpoint
+// is the whole picture: what is left, in its own currency.
+func fetchDeepSeekUsage(p usageProvider, key string) usageProvider {
+	p.At = time.Now()
+	var resp struct {
+		Available bool `json:"is_available"`
+		Infos     []struct {
+			Currency string `json:"currency"`
+			Total    string `json:"total_balance"`
+		} `json:"balance_infos"`
+	}
+	if err := getUsageJSON(deepSeekBalanceURL, key, &resp); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	if len(resp.Infos) == 0 {
+		p.Err = "no balance"
+		return p
+	}
+	symbol := "$"
+	if resp.Infos[0].Currency == "CNY" {
+		symbol = "¥"
+	}
+	p.Balance = symbol + resp.Infos[0].Total
+	return p
+}
+
+// Command Code
+//
+// Its CLI reads four endpoints under api.commandcode.ai: whoami for the org,
+// billing/credits for the plan's credits and the 5-hour and weekly windows,
+// billing/subscriptions for the billing period, and usage/summary for the
+// spend inside it.
+var commandCodeBase = "https://api.commandcode.ai"
+
+func fetchCommandCodeUsage(p usageProvider, key string) usageProvider {
+	p.At = time.Now()
+	var who struct {
+		Org struct {
+			ID string `json:"id"`
+		} `json:"org"`
+	}
+	if err := getUsageJSON(commandCodeBase+"/alpha/whoami?limits=1", key, &who); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	org := url.QueryEscape(who.Org.ID)
+
+	type commandWindow struct {
+		Used    float64 `json:"used"`
+		Cap     float64 `json:"cap"`
+		ResetAt string  `json:"resetAt"`
+	}
+	var credits struct {
+		Credits struct {
+			Monthly   float64 `json:"monthlyCredits"`
+			Purchased float64 `json:"purchasedCredits"`
+			Free      float64 `json:"freeCredits"`
+			Windows   *struct {
+				FiveHour *commandWindow `json:"fiveHour"`
+				Weekly   *commandWindow `json:"weekly"`
+			} `json:"windowLimits"`
+		} `json:"credits"`
+	}
+	if err := getUsageJSON(commandCodeBase+"/alpha/billing/credits?orgId="+org, key, &credits); err != nil {
+		p.Err = err.Error()
+		return p
+	}
+	var sub struct {
+		Data struct {
+			PlanID      string `json:"planId"`
+			Status      string `json:"status"`
+			PeriodStart string `json:"currentPeriodStart"`
+			PeriodEnd   string `json:"currentPeriodEnd"`
+		} `json:"data"`
+	}
+	_ = getUsageJSON(commandCodeBase+"/alpha/billing/subscriptions?orgId="+org, key, &sub)
+	var summary struct {
+		TotalCost float64 `json:"totalCost"`
+	}
+	since := ""
+	if sub.Data.PeriodStart != "" {
+		since = "&since=" + url.QueryEscape(sub.Data.PeriodStart)
+	}
+	_ = getUsageJSON(commandCodeBase+"/alpha/usage/summary?orgId="+org+since, key, &summary)
+
+	p.Plan = commandPlanName(sub.Data.PlanID)
+	addWindow := func(label string, used, cap float64, resets time.Time, span time.Duration) {
+		if cap <= 0 {
+			return
+		}
+		if used < 0 {
+			used = 0
+		}
+		w := usageWindow{Label: label, Used: nonNegative(used / cap * 100), ResetsAt: resets}
+		if !resets.IsZero() && span > 0 {
+			w.StartsAt = resets.Add(-span)
+		}
+		p.Windows = append(p.Windows, w)
+	}
+	if windows := credits.Credits.Windows; windows != nil {
+		if w := windows.FiveHour; w != nil {
+			addWindow("5h", w.Used, w.Cap, parseUsageTime(w.ResetAt), 5*time.Hour)
+		}
+		if w := windows.Weekly; w != nil {
+			addWindow("7d", w.Used, w.Cap, parseUsageTime(w.ResetAt), 7*24*time.Hour)
+		}
+	}
+	pool := credits.Credits.Monthly + credits.Credits.Purchased + credits.Credits.Free
+	if pool > 0 {
+		used := summary.TotalCost
+		if used > pool {
+			used = pool
+		}
+		w := usageWindow{
+			Label:    "Month",
+			Used:     nonNegative(used / pool * 100),
+			StartsAt: parseUsageTime(sub.Data.PeriodStart),
+			ResetsAt: parseUsageTime(sub.Data.PeriodEnd),
+		}
+		p.Windows = append(p.Windows, w)
+	}
+	if len(p.Windows) == 0 && p.Balance == "" {
+		p.Err = "no usage"
+	}
+	return p
+}
+
+// commandPlanName turns a plan id into the name its docs use: individual-goat
+// is GOAT, individual-max is Max.
+func commandPlanName(id string) string {
+	name := strings.TrimPrefix(strings.ToLower(id), "individual-")
+	name = strings.TrimPrefix(name, "teams-")
+	name = strings.TrimSuffix(name, "-v1")
+	switch name {
+	case "go":
+		return "Go"
+	case "goat":
+		return "GOAT"
+	case "pro":
+		return "Pro"
+	case "max":
+		return "Max"
+	case "ultra":
+		return "Ultra"
+	case "provider":
+		return "Provider"
+	}
+	if name == "" {
+		return ""
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
 }

@@ -546,6 +546,8 @@ func staticSummary(c *ui.Context, p *usageProvider) {
 			if pace := paceValue(w); pace != "" {
 				ui.Text(c, pace).FontSize(9.5).FontWeight(600).TextColor(paceColor(w)).SingleLine()
 			}
+		} else if p.Balance != "" {
+			ui.Text(c, p.Balance).FontSize(9.5).FontWeight(600).TextColor(islandWhite(0.9)).SingleLine()
 		}
 	})
 }
@@ -629,6 +631,9 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 		ui.Row(c).Height(18).Gap(8).AlignItems(ui.Center).Children(func() {
 			if has {
 				usageBar(c, p.ID, shown)
+			} else if p.Balance != "" {
+				ui.Text(c, p.Balance).FontSize(11).TextColor(islandWhite(0.7)).SingleLine()
+				ui.Spacer(c).Fill()
 			} else {
 				ui.Spacer(c).Fill()
 			}

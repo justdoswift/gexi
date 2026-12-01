@@ -1348,33 +1348,43 @@ func (w *workspace) usageAddDialog(c *ui.Context, tk tokens) {
 
 // usageKindPicker is the five kinds an account can be, as a segmented row.
 func (w *workspace) usageKindPicker(c *ui.Context, tk tokens) {
-	kinds := []struct{ id, label string }{
-		{"opencode", "OpenCode"},
-		{"openkodo", "OpenKodo"},
-		{"vercel", "Vercel"},
-		{"ollama", "Ollama"},
-		{"custom", locales.SettingsUsageCustom()},
+	kinds := [][]struct{ id, label string }{
+		{
+			{"opencode", "OpenCode"},
+			{"openkodo", "OpenKodo"},
+			{"vercel", "Vercel"},
+			{"ollama", "Ollama"},
+		},
+		{
+			{"deepseek", "DeepSeek"},
+			{"commandcode", "Command Code"},
+			{"custom", locales.SettingsUsageCustom()},
+		},
 	}
-	ui.Row(c).Height(30).Padding(2).Radius(8).Background(tk.Foreground.Alpha(0.05)).Gap(2).Children(func() {
-		for _, kind := range kinds {
-			id, label := kind.id, kind.label
-			selected := w.usageAddKind == id
-			el := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(6).Label(label)
-			if selected {
-				el = el.Background(tk.Raised)
-			}
-			el.OnClick(func() {
-				w.usageAddKind = id
-				w.usageAddErr = ""
-				w.usageTestMsg = ""
-				w.usageTestErr = false
-				w.invalidateSettings()
-			}).Children(func() {
-				color := tk.MutedForeground
-				if selected {
-					color = tk.Foreground
+	ui.Column(c).Gap(4).Children(func() {
+		for _, row := range kinds {
+			ui.Row(c).Height(28).Padding(2).Radius(8).Background(tk.Foreground.Alpha(0.05)).Gap(2).Children(func() {
+				for _, kind := range row {
+					id, label := kind.id, kind.label
+					selected := w.usageAddKind == id
+					el := ui.ButtonBase(c).Height(24).Padding(0, 9).Radius(6).Label(label)
+					if selected {
+						el = el.Background(tk.Raised)
+					}
+					el.OnClick(func() {
+						w.usageAddKind = id
+						w.usageAddErr = ""
+						w.usageTestMsg = ""
+						w.usageTestErr = false
+						w.invalidateSettings()
+					}).Children(func() {
+						color := tk.MutedForeground
+						if selected {
+							color = tk.Foreground
+						}
+						ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(color)
+					})
 				}
-				ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(color)
 			})
 		}
 	})
