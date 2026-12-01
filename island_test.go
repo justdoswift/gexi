@@ -46,21 +46,41 @@ func TestUsageWindowPace(t *testing.T) {
 		want float64
 		over bool
 	}{
-		{"rolling headroom", usageWindow{Used: 93}, 7, false},
 		{"percent under", usageWindow{Used: 40, StartsAt: start, ResetsAt: end}, 10, false},
 		{"percent over", usageWindow{Used: 60, StartsAt: start, ResetsAt: end}, -10, true},
 		{"money under", usageWindow{HasMoney: true, Used: 33.33, UsedUSD: 20, LimitUSD: 60, StartsAt: start, ResetsAt: end}, 16.67, false},
 		{"money over", usageWindow{HasMoney: true, Used: 66.67, UsedUSD: 40, LimitUSD: 60, StartsAt: start, ResetsAt: end}, -16.67, true},
 	}
 	for _, c := range cases {
-		got, over := c.w.pace()
-		if over != c.over || math.Abs(got-c.want) > 0.2 {
-			t.Fatalf("%s: pace = %v, %v; want %v, %v", c.name, got, over, c.want, c.over)
+		got, ok := c.w.pace()
+		if !ok || (got < 0) != c.over || math.Abs(got-c.want) > 0.2 {
+			t.Fatalf("%s: pace = %v, %v; want %v, %v", c.name, got, ok, c.want, c.over)
 		}
 	}
 	onPace := usageWindow{Used: 50, StartsAt: start, ResetsAt: end}
 	if got := paceText(onPace); got != locales.IslandOnPace() {
 		t.Fatalf("paceText(on pace) = %q, want %q", got, locales.IslandOnPace())
+	}
+
+	// A window whose start is unknown has no even burn to compare with: what
+	// is left is the remainder, not the pace.
+	rolling := usageWindow{Used: 93}
+	if _, ok := rolling.pace(); ok {
+		t.Fatal("a window with no start reported a pace")
+	}
+	if got := paceText(rolling); got != "" {
+		t.Fatalf("paceText(no start) = %q, want no pace", got)
+	}
+	if got, want := leftText(rolling), locales.IslandLeft("7%"); got != want {
+		t.Fatalf("leftText(93%% used) = %q, want %q", got, want)
+	}
+
+	// A rolling window runs back from its reset, so once the start is known
+	// its pace is the time elapsed minus the share used.
+	rollingStart := time.Now().Add(-4 * time.Hour)
+	rolling = usageWindow{Used: 40, StartsAt: rollingStart, ResetsAt: rollingStart.Add(5 * time.Hour)}
+	if got, ok := rolling.pace(); !ok || math.Abs(got-40) > 1 {
+		t.Fatalf("rolling pace = %v, %v; want about 40", got, ok)
 	}
 }
 

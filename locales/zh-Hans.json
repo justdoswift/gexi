@@ -440,5 +440,6 @@
   "islandResets": "{when}重置",
   "islandRemaining": "余量 {value}",
   "islandOverPace": "超量 {value}",
-  "islandOnPace": "持平"
+  "islandOnPace": "持平",
+  "islandLeft": "剩余 {value}"
 }

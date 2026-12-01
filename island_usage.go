@@ -26,8 +26,9 @@ import (
 
 // usageWindow is one quota window of a provider: a percentage used, and when
 // it resets. A dollar window also carries what was used of its allowance.
-// StartsAt is the period's start for a budget window (a month), so the island
-// can compare the spend with the time elapsed; a rolling window leaves it zero.
+// StartsAt is the period's start whenever its length is known — a month, or a
+// rolling 5h/7d window — so the island can compare the spend with the time
+// elapsed. Without it a window has no even burn, and no pace.
 type usageWindow struct {
 	Label    string
 	Used     float64 // percent, 0..100
@@ -51,14 +52,23 @@ type usageProvider struct {
 	At      time.Time
 }
 
+// remaining is the share of the window still unspent: what is left, not how
+// fast it is being used.
+func (w usageWindow) remaining() float64 {
+	left := 100 - w.Used
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// worst is the window closest to its limit: the one with the least left.
 func (p usageProvider) worst() (usageWindow, bool) {
 	var worst usageWindow
 	found := false
-	worstPace := 0.0
 	for _, w := range p.Windows {
-		pace, _ := w.pace()
-		if !found || pace < worstPace {
-			worst, worstPace, found = w, pace, true
+		if !found || w.remaining() < worst.remaining() {
+			worst, found = w, true
 		}
 	}
 	return worst, found
@@ -67,34 +77,39 @@ func (p usageProvider) worst() (usageWindow, bool) {
 // pace is how far ahead of or behind the window's even burn the plan is, in
 // percentage points of the limit: the share that should be used by now minus
 // the share used. Positive means room to spare, negative means over pace. A
-// rolling window with no start is measured against its whole limit, so its
-// pace is its headroom.
-func (w usageWindow) pace() (value float64, over bool) {
-	ideal := 100.0
-	if !w.StartsAt.IsZero() && !w.ResetsAt.IsZero() {
-		if span := w.ResetsAt.Sub(w.StartsAt); span > 0 {
-			elapsed := time.Since(w.StartsAt).Seconds() / span.Seconds()
-			if elapsed < 0 {
-				elapsed = 0
-			}
-			if elapsed > 1 {
-				elapsed = 1
-			}
-			ideal = 100 * elapsed
-		}
+// window with no start has no even burn to compare with, so it has no pace:
+// its share left is not its pace.
+func (w usageWindow) pace() (value float64, ok bool) {
+	if w.StartsAt.IsZero() || w.ResetsAt.IsZero() {
+		return 0, false
 	}
-	value = ideal - w.Used
-	return value, value < 0
+	span := w.ResetsAt.Sub(w.StartsAt)
+	if span <= 0 {
+		return 0, false
+	}
+	elapsed := time.Since(w.StartsAt).Seconds() / span.Seconds()
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if elapsed > 1 {
+		elapsed = 1
+	}
+	return 100*elapsed - w.Used, true
 }
 
 // paceText is the window's room to spare or its overage against an even burn,
-// as a percentage of the limit, or that it is on pace.
+// as a percentage of the limit, or that it is on pace. Empty when the window
+// has no start and so no pace.
 func paceText(w usageWindow) string {
-	value, over := w.pace()
+	value, ok := w.pace()
+	if !ok {
+		return ""
+	}
 	if value > -1 && value < 1 {
 		return locales.IslandOnPace()
 	}
-	if value < 0 {
+	over := value < 0
+	if over {
 		value = -value
 	}
 	text := fmt.Sprintf("%.0f%%", value)
@@ -102,6 +117,11 @@ func paceText(w usageWindow) string {
 		return locales.IslandOverPace(text)
 	}
 	return locales.IslandRemaining(text)
+}
+
+// leftText is the share of the window still unspent.
+func leftText(w usageWindow) string {
+	return locales.IslandLeft(formatPercent(w.remaining()))
 }
 
 // shownProviders leaves out the plans with nothing to show: one that is not
@@ -259,7 +279,7 @@ func fetchOpenCodeUsage() usageProvider {
 		p.Err = err.Error()
 		return p
 	}
-	add := func(label string, m usageMeter) {
+	add := func(label string, m usageMeter, span time.Duration) {
 		if m.Status == "" && m.Percent == 0 && m.ResetsAt == "" {
 			return
 		}
@@ -268,14 +288,19 @@ func fetchOpenCodeUsage() usageProvider {
 			Used:     nonNegative(m.Percent),
 			ResetsAt: parseUsageTime(m.ResetsAt),
 		}
+		// A rolling window's period runs back from its reset, so its start
+		// is known even though the API only reports the reset.
+		if !w.ResetsAt.IsZero() && span > 0 {
+			w.StartsAt = w.ResetsAt.Add(-span)
+		}
 		if label == "Month" && !w.ResetsAt.IsZero() {
 			w.StartsAt = w.ResetsAt.AddDate(0, -1, 0)
 		}
 		p.Windows = append(p.Windows, w)
 	}
-	add("5h", resp.Usage.Rolling)
-	add("7d", resp.Usage.Weekly)
-	add("Month", resp.Usage.Monthly)
+	add("5h", resp.Usage.Rolling, 5*time.Hour)
+	add("7d", resp.Usage.Weekly, 7*24*time.Hour)
+	add("Month", resp.Usage.Monthly, 0)
 	if len(p.Windows) == 0 {
 		p.Err = "no usage windows"
 	}
@@ -351,18 +376,28 @@ func fetchOllamaUsage() usageProvider {
 	if inc := resp.Included; inc != nil {
 		if inc.Session != nil || inc.Weekly != nil {
 			if inc.Session != nil {
-				p.Windows = append(p.Windows, usageWindow{
+				resets := parseUsageTime(inc.Session.ResetsAt)
+				w := usageWindow{
 					Label:    "5h",
 					Used:     nonNegative(100 - inc.Session.Remaining),
-					ResetsAt: parseUsageTime(inc.Session.ResetsAt),
-				})
+					ResetsAt: resets,
+				}
+				if !resets.IsZero() {
+					w.StartsAt = resets.Add(-5 * time.Hour)
+				}
+				p.Windows = append(p.Windows, w)
 			}
 			if inc.Weekly != nil {
-				p.Windows = append(p.Windows, usageWindow{
+				resets := parseUsageTime(inc.Weekly.ResetsAt)
+				w := usageWindow{
 					Label:    "7d",
 					Used:     nonNegative(100 - inc.Weekly.Remaining),
-					ResetsAt: parseUsageTime(inc.Weekly.ResetsAt),
-				})
+					ResetsAt: resets,
+				}
+				if !resets.IsZero() {
+					w.StartsAt = resets.Add(-7 * 24 * time.Hour)
+				}
+				p.Windows = append(p.Windows, w)
 			}
 		} else if inc.AllowanceUSD > 0 {
 			used := inc.AllowanceUSD - inc.BalanceUSD
@@ -446,6 +481,16 @@ func rollingReset(oldest string, span time.Duration) time.Time {
 		return time.Time{}
 	}
 	return t.Add(span)
+}
+
+// rollingPeriod is a rolling window's start and reset: the oldest spend in it
+// marks the start, and the reset is one span later.
+func rollingPeriod(oldest string, span time.Duration) (time.Time, time.Time) {
+	t := parseUsageTime(oldest)
+	if t.IsZero() {
+		return time.Time{}, time.Time{}
+	}
+	return t, t.Add(span)
 }
 
 // Vercel AI Gateway
@@ -581,8 +626,10 @@ func fetchOpenKodoUsage() usageProvider {
 	if !monthEnd.IsZero() {
 		monthStart = monthEnd.AddDate(0, -1, 0)
 	}
-	add("5h", resp.Cost5h/1e6, resp.Per5h/1e6, time.Time{}, rollingReset(resp.Oldest5h, 5*time.Hour))
-	add("7d", resp.Cost7d/1e6, resp.PerWeek/1e6, time.Time{}, rollingReset(resp.Oldest7d, 7*24*time.Hour))
+	start5, reset5 := rollingPeriod(resp.Oldest5h, 5*time.Hour)
+	start7, reset7 := rollingPeriod(resp.Oldest7d, 7*24*time.Hour)
+	add("5h", resp.Cost5h/1e6, resp.Per5h/1e6, start5, reset5)
+	add("7d", resp.Cost7d/1e6, resp.PerWeek/1e6, start7, reset7)
 	add("Month", (resp.Included-resp.Remaining)/1e6, resp.Included/1e6, monthStart, monthEnd)
 	if len(p.Windows) == 0 {
 		p.Err = "no usage windows"

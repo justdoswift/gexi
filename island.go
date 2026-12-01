@@ -455,13 +455,13 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 		}
 	}
 	var best *usageProvider
-	bestPace := 0.0
+	bestLeft := 0.0
 	found := false
 	for i := range ps {
 		if w, ok := ps[i].worst(); ok {
-			pace, _ := w.pace()
-			if !found || pace < bestPace {
-				best, bestPace, found = &ps[i], pace, true
+			left := w.remaining()
+			if !found || left < bestLeft {
+				best, bestLeft, found = &ps[i], left, true
 			}
 		}
 	}
@@ -495,9 +495,10 @@ func staticReset(c *ui.Context, p *usageProvider) {
 	}
 }
 
-// staticSummary draws the resting band: the provider's mark, name and its
-// fullest window on one line, and how its burn compares with the elapsed
-// period on the next. The band leaves room only for a few words.
+// staticSummary draws the resting band: the provider's mark, name and how
+// much of its fullest window is left on one line, and how its burn compares
+// with the elapsed period on the next. The band leaves room only for a few
+// words.
 func staticSummary(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		ui.Spacer(c).Fill()
@@ -509,7 +510,7 @@ func staticSummary(c *ui.Context, p *usageProvider) {
 			ui.Row(c).Width(6).Height(6).Radius(3).Background(islandWhite(0.5))
 			ui.Text(c, p.Name).FontSize(10.5).TextColor(islandWhite(0.72)).PaddingStart(4)
 			if has {
-				ui.Text(c, formatPercent(w.Used)).FontSize(10.5).FontWeight(600).
+				ui.Text(c, leftText(w)).FontSize(10.5).FontWeight(600).
 					TextColor(severityColor(w.Used)).PaddingStart(4)
 			} else if p.Balance != "" {
 				ui.Text(c, p.Balance).FontSize(10.5).FontWeight(600).
@@ -519,8 +520,10 @@ func staticSummary(c *ui.Context, p *usageProvider) {
 			}
 		})
 		if has {
-			ui.Text(c, paceText(w)).FontSize(9).FontWeight(600).
-				TextColor(paceColor(w)).SingleLine()
+			if pace := paceText(w); pace != "" {
+				ui.Text(c, pace).FontSize(9).FontWeight(600).
+					TextColor(paceColor(w)).SingleLine()
+			}
 		}
 	})
 }
@@ -563,7 +566,7 @@ func providerBlock(c *ui.Context, p usageProvider) {
 			}
 			ui.Spacer(c).Fill()
 			if w, ok := p.worst(); ok {
-				ui.Text(c, paceText(w)).FontSize(12).FontWeight(600).TextColor(paceColor(w))
+				ui.Text(c, leftText(w)).FontSize(12).FontWeight(600).TextColor(severityColor(w.Used))
 			}
 		})
 		ui.Row(c).PaddingStart(34).Height(16).Gap(12).AlignItems(ui.Center).Children(func() {
@@ -596,14 +599,13 @@ func usageWindowView(c *ui.Context, w usageWindow) {
 			}
 			ui.Row(c).Width(fill).Height(3).Radius(2).Background(severityColor(w.Used))
 		})
-		_, over := w.pace()
-		size := float32(9.5)
-		if !w.HasMoney {
-			size = 10
-		}
-		el := ui.Text(c, paceText(w)).FontSize(size).TextColor(paceColor(w))
-		if over {
-			el = el.FontWeight(600)
+		ui.Text(c, leftText(w)).FontSize(9.5).TextColor(islandWhite(0.72))
+		if pace := paceText(w); pace != "" {
+			value, _ := w.pace()
+			el := ui.Text(c, pace).FontSize(9.5).TextColor(paceColor(w))
+			if value < 0 {
+				el = el.FontWeight(600)
+			}
 		}
 	})
 }
