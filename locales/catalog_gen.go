@@ -4474,11 +4474,11 @@ func (msgs Messages) IslandResets(when string) string {
 	return Catalog.Format(msgs.locale, "islandResets", map[string]any{"when": when})
 }
 
-// IslandRemaining says "left {value}"
+// IslandRemaining says "headroom {value}"
 // in the language the app shows.
 func IslandRemaining(value string) string { return In(i18n.Locale()).IslandRemaining(value) }
 
-// IslandRemaining says "left {value}"
+// IslandRemaining says "headroom {value}"
 // in the language of msgs.
 func (msgs Messages) IslandRemaining(value string) string {
 	return Catalog.Format(msgs.locale, "islandRemaining", map[string]any{"value": value})
@@ -4502,4 +4502,14 @@ func IslandOnPace() string { return In(i18n.Locale()).IslandOnPace() }
 // in the language of msgs.
 func (msgs Messages) IslandOnPace() string {
 	return Catalog.Format(msgs.locale, "islandOnPace", nil)
+}
+
+// IslandLeft says "{value} left"
+// in the language the app shows.
+func IslandLeft(value string) string { return In(i18n.Locale()).IslandLeft(value) }
+
+// IslandLeft says "{value} left"
+// in the language of msgs.
+func (msgs Messages) IslandLeft(value string) string {
+	return Catalog.Format(msgs.locale, "islandLeft", map[string]any{"value": value})
 }

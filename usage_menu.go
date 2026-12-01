@@ -113,14 +113,14 @@ func usageMenuProvider(p usageProvider) *mygo.MenuItem {
 		item.Badge = p.Balance
 		return item
 	}
-	item.Badge = paceText(w)
-	item.BadgeTextColor = colorHex(paceColor(w))
+	item.Badge = leftText(w)
+	item.BadgeTextColor = colorHex(severityColor(w.Used))
 	for _, one := range p.Windows {
 		item.Submenu = append(item.Submenu, &mygo.MenuItem{
-			Label:          one.Label,
-			Badge:          paceText(one),
-			BadgeTextColor: colorHex(paceColor(one)),
-			Disabled:       true,
+			Label:    one.Label,
+			Subtitle: paceText(one),
+			Badge:    leftText(one),
+			Disabled: true,
 		})
 	}
 	if !w.ResetsAt.IsZero() {
