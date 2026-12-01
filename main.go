@@ -69,6 +69,7 @@ func main() {
 	// Core Text before the first terminal measures a cell.
 	registerTerminalFont()
 	registerHelixFont()
+	registerKatagamiFont()
 
 	// Restored panes carry the --settings path saved last run; make sure the
 	// file is there before any of them try to launch. The user's own settings
