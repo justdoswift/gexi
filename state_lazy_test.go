@@ -30,6 +30,9 @@ func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 				{ID: "s2", Root: savedNode{Type: "leaf", Pane: &savedPane{
 					ID: "hidden", Command: []string{"/bin/sh"}, WorkingDirectory: dir,
 				}}},
+				{ID: "s3", Root: savedNode{Type: "leaf", Pane: &savedPane{
+					ID: "busy", Command: []string{"/bin/sh"}, WorkingDirectory: dir, Agent: true,
+				}}},
 			},
 		}},
 	}
@@ -55,8 +58,8 @@ func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 			}
 		}
 	}
-	if len(byID) != 2 {
-		t.Fatalf("restored %d panes, want 2", len(byID))
+	if len(byID) != 3 {
+		t.Fatalf("restored %d panes, want 3", len(byID))
 	}
 	shown := byID["shown"]
 	if shown == nil || shown.dormant {
@@ -74,6 +77,12 @@ func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 	}
 	if len(hidden.command) == 0 || hidden.initialDir == "" {
 		t.Fatal("a dormant pane forgot what to run or where")
+	}
+	// A pane whose agent was running at quit is not layout: it starts again
+	// even though its session is not the one the window opens on.
+	busy := byID["busy"]
+	if busy == nil || busy.dormant || busy.term == nil {
+		t.Fatalf("a pane with a live agent did not start: %+v", busy)
 	}
 }
 
