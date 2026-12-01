@@ -23,7 +23,7 @@ type usageMenu struct {
 }
 
 func newUsageMenu(w *workspace) *usageMenu {
-	m := &usageMenu{w: w, usage: &usageStore{}, stop: make(chan struct{})}
+	m := &usageMenu{w: w, usage: &usageStore{accounts: func() []usageAccount { return w.settings.UsageAccounts }}, stop: make(chan struct{})}
 	m.usage.changed = func() {
 		w.onMain(func() { m.refresh() })
 	}

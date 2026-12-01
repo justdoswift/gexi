@@ -4513,3 +4513,243 @@ func IslandLeft(value string) string { return In(i18n.Locale()).IslandLeft(value
 func (msgs Messages) IslandLeft(value string) string {
 	return Catalog.Format(msgs.locale, "islandLeft", map[string]any{"value": value})
 }
+
+// SettingsUsageAccounts says "Extra accounts"
+// in the language the app shows.
+func SettingsUsageAccounts() string { return In(i18n.Locale()).SettingsUsageAccounts() }
+
+// SettingsUsageAccounts says "Extra accounts"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAccounts() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAccounts", nil)
+}
+
+// SettingsUsageAccountsDetail says "Add more OpenCode, Ollama, Vercel or OpenKodo accounts beside the ones the CLI and Magpie hold, or a custom provider."
+// in the language the app shows.
+func SettingsUsageAccountsDetail() string { return In(i18n.Locale()).SettingsUsageAccountsDetail() }
+
+// SettingsUsageAccountsDetail says "Add more OpenCode, Ollama, Vercel or OpenKodo accounts beside the ones the CLI and Magpie hold, or a custom provider."
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAccountsDetail() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAccountsDetail", nil)
+}
+
+// SettingsUsageAccountsOpen says "Open usage.json"
+// in the language the app shows.
+func SettingsUsageAccountsOpen() string { return In(i18n.Locale()).SettingsUsageAccountsOpen() }
+
+// SettingsUsageAccountsOpen says "Open usage.json"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAccountsOpen() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAccountsOpen", nil)
+}
+
+// SettingsUsageAdd says "Add account"
+// in the language the app shows.
+func SettingsUsageAdd() string { return In(i18n.Locale()).SettingsUsageAdd() }
+
+// SettingsUsageAdd says "Add account"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAdd() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAdd", nil)
+}
+
+// SettingsUsageAddTitle says "Add a usage account"
+// in the language the app shows.
+func SettingsUsageAddTitle() string { return In(i18n.Locale()).SettingsUsageAddTitle() }
+
+// SettingsUsageAddTitle says "Add a usage account"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAddTitle() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAddTitle", nil)
+}
+
+// SettingsUsageAddHint says "A known provider needs only a name and key; a custom one also needs an endpoint that returns the usage JSON."
+// in the language the app shows.
+func SettingsUsageAddHint() string { return In(i18n.Locale()).SettingsUsageAddHint() }
+
+// SettingsUsageAddHint says "A known provider needs only a name and key; a custom one also needs an endpoint that returns the usage JSON."
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAddHint() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAddHint", nil)
+}
+
+// SettingsUsageName says "Name"
+// in the language the app shows.
+func SettingsUsageName() string { return In(i18n.Locale()).SettingsUsageName() }
+
+// SettingsUsageName says "Name"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageName() string {
+	return Catalog.Format(msgs.locale, "settingsUsageName", nil)
+}
+
+// SettingsUsageNamePlaceholder says "e.g. Work"
+// in the language the app shows.
+func SettingsUsageNamePlaceholder() string { return In(i18n.Locale()).SettingsUsageNamePlaceholder() }
+
+// SettingsUsageNamePlaceholder says "e.g. Work"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsUsageNamePlaceholder", nil)
+}
+
+// SettingsUsageKind says "Provider"
+// in the language the app shows.
+func SettingsUsageKind() string { return In(i18n.Locale()).SettingsUsageKind() }
+
+// SettingsUsageKind says "Provider"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageKind() string {
+	return Catalog.Format(msgs.locale, "settingsUsageKind", nil)
+}
+
+// SettingsUsageKey says "API key"
+// in the language the app shows.
+func SettingsUsageKey() string { return In(i18n.Locale()).SettingsUsageKey() }
+
+// SettingsUsageKey says "API key"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageKey() string {
+	return Catalog.Format(msgs.locale, "settingsUsageKey", nil)
+}
+
+// SettingsUsageKeyPlaceholder says "Paste the API key"
+// in the language the app shows.
+func SettingsUsageKeyPlaceholder() string { return In(i18n.Locale()).SettingsUsageKeyPlaceholder() }
+
+// SettingsUsageKeyPlaceholder says "Paste the API key"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageKeyPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsUsageKeyPlaceholder", nil)
+}
+
+// SettingsUsageURL says "Endpoint"
+// in the language the app shows.
+func SettingsUsageURL() string { return In(i18n.Locale()).SettingsUsageURL() }
+
+// SettingsUsageURL says "Endpoint"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageURL() string {
+	return Catalog.Format(msgs.locale, "settingsUsageURL", nil)
+}
+
+// SettingsUsageURLPlaceholder says "https://…"
+// in the language the app shows.
+func SettingsUsageURLPlaceholder() string { return In(i18n.Locale()).SettingsUsageURLPlaceholder() }
+
+// SettingsUsageURLPlaceholder says "https://…"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageURLPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsUsageURLPlaceholder", nil)
+}
+
+// SettingsUsageCustom says "Custom"
+// in the language the app shows.
+func SettingsUsageCustom() string { return In(i18n.Locale()).SettingsUsageCustom() }
+
+// SettingsUsageCustom says "Custom"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageCustom() string {
+	return Catalog.Format(msgs.locale, "settingsUsageCustom", nil)
+}
+
+// SettingsUsageRemove says "Remove"
+// in the language the app shows.
+func SettingsUsageRemove() string { return In(i18n.Locale()).SettingsUsageRemove() }
+
+// SettingsUsageRemove says "Remove"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageRemove() string {
+	return Catalog.Format(msgs.locale, "settingsUsageRemove", nil)
+}
+
+// SettingsUsageAddConfirm says "Add"
+// in the language the app shows.
+func SettingsUsageAddConfirm() string { return In(i18n.Locale()).SettingsUsageAddConfirm() }
+
+// SettingsUsageAddConfirm says "Add"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAddConfirm() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAddConfirm", nil)
+}
+
+// SettingsUsageKeyRequired says "Enter an API key"
+// in the language the app shows.
+func SettingsUsageKeyRequired() string { return In(i18n.Locale()).SettingsUsageKeyRequired() }
+
+// SettingsUsageKeyRequired says "Enter an API key"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageKeyRequired() string {
+	return Catalog.Format(msgs.locale, "settingsUsageKeyRequired", nil)
+}
+
+// SettingsUsageURLRequired says "Enter the custom endpoint"
+// in the language the app shows.
+func SettingsUsageURLRequired() string { return In(i18n.Locale()).SettingsUsageURLRequired() }
+
+// SettingsUsageURLRequired says "Enter the custom endpoint"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageURLRequired() string {
+	return Catalog.Format(msgs.locale, "settingsUsageURLRequired", nil)
+}
+
+// SettingsUsageTest says "Test"
+// in the language the app shows.
+func SettingsUsageTest() string { return In(i18n.Locale()).SettingsUsageTest() }
+
+// SettingsUsageTest says "Test"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageTest() string {
+	return Catalog.Format(msgs.locale, "settingsUsageTest", nil)
+}
+
+// SettingsUsageTesting says "Testing…"
+// in the language the app shows.
+func SettingsUsageTesting() string { return In(i18n.Locale()).SettingsUsageTesting() }
+
+// SettingsUsageTesting says "Testing…"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageTesting() string {
+	return Catalog.Format(msgs.locale, "settingsUsageTesting", nil)
+}
+
+// SettingsUsageTestOK says "Connected · {count} windows"
+// in the language the app shows.
+func SettingsUsageTestOK(count string) string { return In(i18n.Locale()).SettingsUsageTestOK(count) }
+
+// SettingsUsageTestOK says "Connected · {count} windows"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageTestOK(count string) string {
+	return Catalog.Format(msgs.locale, "settingsUsageTestOK", map[string]any{"count": count})
+}
+
+// SettingsUsageProviders says "Providers"
+// in the language the app shows.
+func SettingsUsageProviders() string { return In(i18n.Locale()).SettingsUsageProviders() }
+
+// SettingsUsageProviders says "Providers"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageProviders() string {
+	return Catalog.Format(msgs.locale, "settingsUsageProviders", nil)
+}
+
+// SettingsUsageDisplay says "Display"
+// in the language the app shows.
+func SettingsUsageDisplay() string { return In(i18n.Locale()).SettingsUsageDisplay() }
+
+// SettingsUsageDisplay says "Display"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageDisplay() string {
+	return Catalog.Format(msgs.locale, "settingsUsageDisplay", nil)
+}
+
+// SettingsUsageAddRow says "Add a provider"
+// in the language the app shows.
+func SettingsUsageAddRow() string { return In(i18n.Locale()).SettingsUsageAddRow() }
+
+// SettingsUsageAddRow says "Add a provider"
+// in the language of msgs.
+func (msgs Messages) SettingsUsageAddRow() string {
+	return Catalog.Format(msgs.locale, "settingsUsageAddRow", nil)
+}

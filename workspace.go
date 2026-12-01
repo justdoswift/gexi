@@ -200,9 +200,21 @@ type workspace struct {
 	// Seen pair.
 	usageStyleChoice string
 	usageStyleSeen   string
-	quitting         bool
-	saveTimer        *time.Timer
-	lastNotify       map[string]time.Time
+	// The add-account dialog's fields.
+	usageAddOpen bool
+	usageAddName string
+	usageAddKind string
+	usageAddKey  string
+	usageAddURL  string
+	usageAddErr  string
+	// The custom provider's test button: whether a check is running, what it
+	// said, and whether it failed.
+	usageTestBusy bool
+	usageTestMsg  string
+	usageTestErr  bool
+	quitting      bool
+	saveTimer     *time.Timer
+	lastNotify    map[string]time.Time
 
 	collapsed   map[string]bool
 	searchQuery string

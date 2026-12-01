@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,9 @@ type appSettings struct {
 	// menu bar item. Empty follows the Mac: the island with a notch, the
 	// menu without one.
 	UsageStyle string `json:"usageStyle"`
+	// UsageAccounts are the usage sources added in Settings › Usage, beside
+	// the ones the CLI and Magpie already hold.
+	UsageAccounts []usageAccount `json:"usageAccounts"`
 	// AutoMergePR runs the pipeline in one pass: the pull request goes out
 	// with the message and description the pane's agent wrote, without the
 	// dialog, and merges as soon as GitHub allows it, with a conflict
@@ -324,6 +328,7 @@ func (w *workspace) settingsView(c *ui.Context) {
 	})
 	// The page's own alerts sit over it, in the same glass frame as the
 	// dialogs on the main window.
+	ui.Modal(c, &w.usageAddOpen, func() { w.usageAddDialog(c, tk) })
 }
 
 // settingsSidebar is the window's left rail: the pages above, the config
@@ -489,6 +494,7 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 }
 
 func (w *workspace) usagePage(c *ui.Context, tk tokens) {
+	sectionLabel(c, tk, locales.SettingsUsageDisplay())
 	settingsCard(c, tk, func() {
 		w.settingRowView(c, tk, settingRow{
 			title:  locales.SettingsUsageIsland(),
@@ -512,6 +518,24 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 			cardDivider(c, tk)
 			w.islandProviderRow(c, tk)
 		}
+	})
+	// The accounts are their own group, apart from how the usage is shown.
+	sectionLabel(c, tk, locales.SettingsUsageProviders())
+	settingsCard(c, tk, func() {
+		for i, account := range w.settings.UsageAccounts {
+			if i > 0 {
+				cardDivider(c, tk)
+			}
+			w.usageAccountRow(c, tk, account)
+		}
+		if len(w.settings.UsageAccounts) > 0 {
+			cardDivider(c, tk)
+		}
+		ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
+			ui.Text(c, locales.SettingsUsageAddRow()).FontSize(13).TextColor(tk.Foreground)
+			ui.Spacer(c)
+			outlineButton(c, tk, locales.SettingsUsageAddConfirm(), w.openUsageAdd)
+		})
 	})
 }
 
@@ -938,13 +962,11 @@ func (w *workspace) usageStyleRow(c *ui.Context, tk tokens) {
 // another plan is fuller.
 func (w *workspace) islandProviderRow(c *ui.Context, tk tokens) {
 	auto := locales.AppearanceAutomatic()
-	labels := []string{auto, "OpenCode", "Ollama", "Vercel", "OpenKodo"}
-	ids := map[string]string{
-		auto:       "",
-		"OpenCode": "opencode",
-		"Ollama":   "ollama",
-		"Vercel":   "vercel",
-		"OpenKodo": "openkodo",
+	labels := []string{auto}
+	ids := map[string]string{auto: ""}
+	for _, choice := range w.usageChoices() {
+		labels = append(labels, choice.Label)
+		ids[choice.Label] = choice.ID
 	}
 	if w.islandProviderSeen == "" {
 		w.islandProviderChoice = auto
@@ -1235,6 +1257,213 @@ func (w *workspace) segmentButton(c *ui.Context, tk tokens, opt segment, selecte
 		ui.Text(c, opt.label).FontSize(12.5).FontWeight(weight).
 			TextColor(color)
 	})
+}
+
+// usageAccountRow is one extra usage source: its name, its kind and a remove
+// button.
+func (w *workspace) usageAccountRow(c *ui.Context, tk tokens, account usageAccount) {
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).Children(func() {
+		ui.Row(c).Width(24).Height(24).Radius(6).Background(tk.Foreground.Alpha(0.06)).
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if src := logoSource(account.Kind, colorHex(tk.Foreground)); src != nil {
+				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+			} else if src := iconSource("server", colorHex(tk.MutedForeground)); src != nil {
+				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+			}
+		})
+		ui.Column(c).Gap(2).Children(func() {
+			name := account.Label
+			if name == "" {
+				name = accountKindName(account.Kind)
+			}
+			ui.Text(c, name).FontSize(13).TextColor(tk.Foreground)
+			detail := accountKindName(account.Kind)
+			if account.URL != "" {
+				detail += " · " + account.URL
+			}
+			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		})
+		ui.Spacer(c)
+		id := account.ID
+		outlineButton(c, tk, locales.SettingsUsageRemove(), func() {
+			w.removeUsageAccount(id)
+		})
+	})
+}
+
+// openUsageAdd starts a new account at the dialog's defaults.
+func (w *workspace) openUsageAdd() {
+	w.usageAddOpen = true
+	w.usageAddName = ""
+	w.usageAddKind = "opencode"
+	w.usageAddKey = ""
+	w.usageAddURL = ""
+	w.usageAddErr = ""
+	w.usageTestBusy = false
+	w.usageTestMsg = ""
+	w.usageTestErr = false
+	w.invalidateSettings()
+}
+
+// usageAddDialog asks for an account: a kind and a key, plus an endpoint for
+// a custom one.
+func (w *workspace) usageAddDialog(c *ui.Context, tk tokens) {
+	dialogFrame(c, tk, &w.usageAddOpen, 470, func() {
+		dialogHeading(c, tk, locales.SettingsUsageAddTitle(), locales.SettingsUsageAddHint())
+		dialogBody(c, func() {
+			dialogLabel(c, tk, locales.SettingsUsageName())
+			dialogInput(c, tk, &w.usageAddName, locales.SettingsUsageNamePlaceholder()).AutoFocus()
+			dialogLabel(c, tk, locales.SettingsUsageKind())
+			w.usageKindPicker(c, tk)
+			dialogLabel(c, tk, locales.SettingsUsageKey())
+			dialogInput(c, tk, &w.usageAddKey, locales.SettingsUsageKeyPlaceholder())
+			if w.usageAddKind == "custom" {
+				dialogLabel(c, tk, locales.SettingsUsageURL())
+				dialogInput(c, tk, &w.usageAddURL, locales.SettingsUsageURLPlaceholder())
+				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+					label := locales.SettingsUsageTest()
+					if w.usageTestBusy {
+						label = locales.SettingsUsageTesting()
+					}
+					outlineButton(c, tk, label, w.testUsageAccount)
+					if w.usageTestMsg != "" {
+						color := tk.MutedForeground
+						if w.usageTestErr {
+							color = systemDanger(tk)
+						}
+						ui.Text(c, w.usageTestMsg).FontSize(11.5).TextColor(color).SingleLine()
+					}
+				})
+			}
+			dialogError(c, tk, w.usageAddErr)
+		})
+		dialogFooter(c, tk,
+			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: func() { w.usageAddOpen = false }},
+			dialogAction{label: locales.SettingsUsageAddConfirm(), kind: dialogPrimary, run: w.submitUsageAccount},
+		)
+	})
+}
+
+// usageKindPicker is the five kinds an account can be, as a segmented row.
+func (w *workspace) usageKindPicker(c *ui.Context, tk tokens) {
+	kinds := []struct{ id, label string }{
+		{"opencode", "OpenCode"},
+		{"openkodo", "OpenKodo"},
+		{"vercel", "Vercel"},
+		{"ollama", "Ollama"},
+		{"custom", locales.SettingsUsageCustom()},
+	}
+	ui.Row(c).Height(30).Padding(2).Radius(8).Background(tk.Foreground.Alpha(0.05)).Gap(2).Children(func() {
+		for _, kind := range kinds {
+			id, label := kind.id, kind.label
+			selected := w.usageAddKind == id
+			el := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(6).Label(label)
+			if selected {
+				el = el.Background(tk.Raised)
+			}
+			el.OnClick(func() {
+				w.usageAddKind = id
+				w.usageAddErr = ""
+				w.usageTestMsg = ""
+				w.usageTestErr = false
+				w.invalidateSettings()
+			}).Children(func() {
+				color := tk.MutedForeground
+				if selected {
+					color = tk.Foreground
+				}
+				ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(color)
+			})
+		}
+	})
+}
+
+// testUsageAccount reads the custom endpoint with the dialog's key, so a
+// wrong address or key is known before the account is kept.
+func (w *workspace) testUsageAccount() {
+	url := strings.TrimSpace(w.usageAddURL)
+	key := strings.TrimSpace(w.usageAddKey)
+	switch {
+	case url == "":
+		w.usageTestErr = true
+		w.usageTestMsg = locales.SettingsUsageURLRequired()
+		w.invalidateSettings()
+		return
+	case key == "":
+		w.usageTestErr = true
+		w.usageTestMsg = locales.SettingsUsageKeyRequired()
+		w.invalidateSettings()
+		return
+	}
+	w.usageTestBusy = true
+	w.usageTestMsg = ""
+	w.invalidateSettings()
+	go func() {
+		p := fetchCustomUsage(usageProvider{Name: "test"}, key, url)
+		w.onMain(func() {
+			w.usageTestBusy = false
+			if p.Err != "" {
+				w.usageTestErr = true
+				w.usageTestMsg = p.Err
+			} else {
+				w.usageTestErr = false
+				w.usageTestMsg = locales.SettingsUsageTestOK(strconv.Itoa(len(p.Windows)))
+			}
+			w.invalidateSettings()
+		})
+	}()
+}
+
+// submitUsageAccount validates the dialog and keeps the account.
+func (w *workspace) submitUsageAccount() {
+	key := strings.TrimSpace(w.usageAddKey)
+	url := strings.TrimSpace(w.usageAddURL)
+	switch {
+	case key == "":
+		w.usageAddErr = locales.SettingsUsageKeyRequired()
+		w.invalidateSettings()
+		return
+	case w.usageAddKind == "custom" && url == "":
+		w.usageAddErr = locales.SettingsUsageURLRequired()
+		w.invalidateSettings()
+		return
+	}
+	account := usageAccount{
+		ID:    fmt.Sprintf("%s-%d", w.usageAddKind, time.Now().UnixMilli()),
+		Kind:  w.usageAddKind,
+		Label: strings.TrimSpace(w.usageAddName),
+		Key:   key,
+		URL:   url,
+	}
+	w.settings.UsageAccounts = append(w.settings.UsageAccounts, account)
+	w.settings.save()
+	w.usageAddOpen = false
+	w.refreshUsage()
+	w.invalidateSettings()
+}
+
+// removeUsageAccount drops an account and reads the plans again.
+func (w *workspace) removeUsageAccount(id string) {
+	kept := w.settings.UsageAccounts[:0]
+	for _, account := range w.settings.UsageAccounts {
+		if account.ID != id {
+			kept = append(kept, account)
+		}
+	}
+	w.settings.UsageAccounts = kept
+	w.settings.save()
+	w.refreshUsage()
+	w.invalidateSettings()
+}
+
+// refreshUsage reads the plans again after the accounts change.
+func (w *workspace) refreshUsage() {
+	if w.island != nil {
+		w.island.usage.refresh()
+	}
+	if w.usageMenu != nil {
+		w.usageMenu.usage.refresh()
+	}
 }
 
 // settingsCardFill is a grouped card's surface: a step off the page, grey on
