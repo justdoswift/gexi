@@ -114,6 +114,10 @@ type savedPane struct {
 	// Label is the name the user set or gexi made from the first message,
 	// so the pane comes back with it.
 	Label string `json:"label,omitempty"`
+	// Agent says an agent was running in the pane when the layout was saved.
+	// Those panes start again on launch even in a session nobody opens: the
+	// work they were doing is the reason the window was open.
+	Agent bool `json:"agent,omitempty"`
 }
 
 func statePath() string {
@@ -131,6 +135,7 @@ func (p *pane) saved() savedPane {
 		WorkingDirectory: p.dir(),
 		Worktree:         p.Worktree,
 		Label:            p.Label,
+		Agent:            p.agent != nil,
 	}
 }
 
@@ -365,7 +370,9 @@ func (n *savedNode) restoreAs(w *workspace, dormant bool) (*splitNode, error) {
 		}
 		var p *pane
 		var err error
-		if dormant {
+		// A pane whose agent was running starts again even in a session
+		// nobody opens: lazy loading is for layouts, not for live work.
+		if dormant && !n.Pane.Agent {
 			p, err = newDormantPane(w, n.Pane.ID, n.Pane.Command, n.Pane.WorkingDirectory)
 		} else {
 			snapshot := ""
