@@ -45,6 +45,9 @@ type appSettings struct {
 	// UsageAccounts are the usage sources added in Settings › Usage, beside
 	// the ones the CLI and Magpie already hold.
 	UsageAccounts []usageAccount `json:"usageAccounts"`
+	// UsagePicks remembers, per account ID, which window the usage panel
+	// shows: a 5h, 7d or month label. Empty means the fullest window.
+	UsagePicks map[string]string `json:"usagePicks,omitempty"`
 	// AutoMergePR runs the pipeline in one pass: the pull request goes out
 	// with the message and description the pane's agent wrote, without the
 	// dialog, and merges as soon as GitHub allows it, with a conflict

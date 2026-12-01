@@ -29,26 +29,23 @@ type island struct {
 	closed   bool
 	hover    *time.Timer
 	stop     chan struct{}
-	// picks remembers, per plan, which window the open panel shows: the
-	// label of a 5h, 7d or month window. Empty means the fullest window.
-	picks map[string]string
 }
 
 // pickedWindow is the window label chosen for a plan, if the user chose one.
+// The choice lives in the settings file, so the panel and the resting band
+// come back on it after a restart.
 func (i *island) pickedWindow(id string) string {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	return i.picks[id]
+	return i.w.settings.UsagePicks[id]
 }
 
-// pickWindow shows another of a plan's windows in the open panel.
+// pickWindow shows another of a plan's windows, in the open panel and in
+// the resting band, and keeps the choice for the next launch.
 func (i *island) pickWindow(id, label string) {
-	i.mu.Lock()
-	if i.picks == nil {
-		i.picks = map[string]string{}
+	if i.w.settings.UsagePicks == nil {
+		i.w.settings.UsagePicks = map[string]string{}
 	}
-	i.picks[id] = label
-	i.mu.Unlock()
+	i.w.settings.UsagePicks[id] = label
+	i.w.settings.save()
 	if i.win != nil {
 		i.win.Invalidate()
 	}
@@ -416,7 +413,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 				Width(staticW).Height(staticH).PaddingX(14).AlignItems(ui.Center).
 				Opacity(1 - open).Children(func() {
 				ui.Row(c).Width(side).Clip().AlignItems(ui.Center).Children(func() {
-					staticSummary(c, resting)
+					staticSummary(c, resting, d.picked)
 				})
 				ui.Row(c).Width(float32(d.notchW))
 				ui.Row(c).Width(side).Justify(ui.End).AlignItems(ui.Center).Children(func() {
@@ -534,12 +531,16 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 // is left of its tightest window, as a bare percentage. The band answers
 // "how much is left", not "how fast it is going", so it reads the same
 // number the panel's rows do.
-func staticSummary(c *ui.Context, p *usageProvider) {
+func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) {
 	if p == nil {
 		ui.Spacer(c).Fill()
 		return
 	}
-	w, has := p.worst()
+	label := ""
+	if picked != nil {
+		label = picked(p.ID)
+	}
+	w, has := p.window(label)
 	ui.Row(c).Fill().Clip().AlignItems(ui.Center).Gap(5).Children(func() {
 		if src := logoSource(p.Kind, "#ffffff"); src != nil {
 			ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)

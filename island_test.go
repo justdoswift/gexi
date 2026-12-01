@@ -114,3 +114,27 @@ func TestProviderLogosDecode(t *testing.T) {
 		}
 	}
 }
+
+// TestStaticBandFollowsThePickedWindow: the resting band reads the same
+// window the open panel does, so a plan switched to its month shows the
+// month's remaining share instead of the tightest window's.
+func TestStaticBandFollowsThePickedWindow(t *testing.T) {
+	p := &usageProvider{ID: "openkodo", Kind: "openkodo", Name: "OpenKodo", Windows: []usageWindow{
+		{Label: "5h", Used: 28},
+		{Label: "7d", Used: 20},
+		{Label: "Month", Used: 11},
+	}}
+	view := func(c *ui.Context) {
+		ui.Column(c).Width(200).Height(30).Children(func() {
+			staticSummary(c, p, func(string) string { return "Month" })
+		})
+	}
+	tester := ui.NewTester(view, 220, 40)
+	tester.Frame()
+	if !tester.HasText("89%") {
+		t.Fatalf("the band does not show the month's remainder; it shows %q", tester.Texts())
+	}
+	if tester.HasText("72%") {
+		t.Fatalf("the band still shows the tightest window; it shows %q", tester.Texts())
+	}
+}
