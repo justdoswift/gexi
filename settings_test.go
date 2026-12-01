@@ -50,3 +50,32 @@ func TestSettingsPagesRender(t *testing.T) {
 		})
 	}
 }
+
+// TestIslandProviderPinSurvivesAccountIDs: the resting band's pin used to
+// name a kind ("vercel"), while accounts now carry IDs of their own
+// ("vercel-1796…"). A file from before that change keeps showing the plan
+// the user picked instead of falling back to the fullest one, and a pin
+// whose account is gone goes back to automatic.
+func TestIslandProviderPinSurvivesAccountIDs(t *testing.T) {
+	accounts := []usageAccount{
+		{ID: "opencode-1", Kind: "opencode"},
+		{ID: "vercel-1796", Kind: "vercel"},
+	}
+	s := defaultSettings()
+	s.UsageAccounts = accounts
+	s.IslandProvider = "vercel"
+	s.healIslandProvider()
+	if s.IslandProvider != "vercel-1796" {
+		t.Fatalf("an old kind pin stayed %q, want the account's own ID", s.IslandProvider)
+	}
+	s.IslandProvider = "vercel-1796"
+	s.healIslandProvider()
+	if s.IslandProvider != "vercel-1796" {
+		t.Fatalf("a current pin was rewritten to %q", s.IslandProvider)
+	}
+	s.IslandProvider = "ollama"
+	s.healIslandProvider()
+	if s.IslandProvider != "" {
+		t.Fatalf("a pin with no account stayed %q, want automatic", s.IslandProvider)
+	}
+}

@@ -20,6 +20,11 @@ const terminalFont = "JetBrains Mono Nerd Font Mono"
 // needs the icons keeps them.
 const helixFont = "Helix Mono"
 
+// katagamiFont is the third embedded family, Katagami Mono: Kevin Liu's
+// variable cut, offered in the pickers for panes that want it without
+// installing anything. Its weight axis covers the chrome's 300 to 600.
+const katagamiFont = "Katagami Mono"
+
 // The terminal's text size, and the range the picker offers.
 const (
 	terminalFontSizeDefault float32 = 12
@@ -92,10 +97,10 @@ var (
 // first, then the system's, all of them once and the monospaced also on
 // their own for the terminal, which needs one.
 func loadFamilies() {
-	monoFamilies = []string{terminalFont}
-	allFamilies = []string{terminalFont}
+	monoFamilies = []string{terminalFont, helixFont, katagamiFont}
+	allFamilies = slices.Clone(monoFamilies)
 	for _, f := range ui.FontFamilies() {
-		if f.Name == terminalFont {
+		if slices.Contains(allFamilies, f.Name) {
 			continue
 		}
 		allFamilies = append(allFamilies, f.Name)
@@ -150,6 +155,29 @@ func registerTerminalFont() {
 	for _, data := range [][]byte{fontRegular, fontBold, fontItalic, fontBoldItalic} {
 		if err := ui.RegisterFont(data, terminalFont); err != nil {
 			log.Printf("gexi: terminal font: %v", err)
+		}
+	}
+}
+
+//go:embed resources/fonts/KatagamiMono*.ttf
+var katagamiFontFiles embed.FS
+
+// registerKatagamiFont adds the embedded Katagami Mono faces under
+// katagamiFont. A face that fails leaves the family with the rest.
+func registerKatagamiFont() {
+	entries, err := katagamiFontFiles.ReadDir("resources/fonts")
+	if err != nil {
+		log.Printf("gexi: katagami font: %v", err)
+		return
+	}
+	for _, e := range entries {
+		data, err := katagamiFontFiles.ReadFile("resources/fonts/" + e.Name())
+		if err != nil {
+			log.Printf("gexi: katagami font %s: %v", e.Name(), err)
+			continue
+		}
+		if err := ui.RegisterFont(data, katagamiFont); err != nil {
+			log.Printf("gexi: katagami font %s: %v", e.Name(), err)
 		}
 	}
 }
