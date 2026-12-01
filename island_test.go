@@ -138,3 +138,33 @@ func TestStaticBandFollowsThePickedWindow(t *testing.T) {
 		t.Fatalf("the band still shows the tightest window; it shows %q", tester.Texts())
 	}
 }
+
+// TestStaticPaceShowsHeadroomAndOverage: the band's right is the month's
+// pace — green headroom or red overage — and nothing at all on pace.
+func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
+	now := time.Now()
+	at := func(used float64) *usageProvider {
+		return &usageProvider{ID: "openkodo", Kind: "openkodo", Windows: []usageWindow{{
+			Label: "Month", Used: used, StartsAt: now.Add(-15 * 24 * time.Hour), ResetsAt: now.Add(15 * 24 * time.Hour),
+		}}}
+	}
+	render := func(p *usageProvider) []string {
+		view := func(c *ui.Context) {
+			ui.Row(c).Width(120).Height(20).Justify(ui.End).Children(func() {
+				staticPace(c, p)
+			})
+		}
+		tester := ui.NewTester(view, 140, 30)
+		tester.Frame()
+		return tester.Texts()
+	}
+	if got := render(at(30)); len(got) != 1 || got[0] != "20%" {
+		t.Fatalf("headroom of 20%% shows %q", got)
+	}
+	if got := render(at(70)); len(got) != 1 || got[0] != "20%" {
+		t.Fatalf("overage of 20%% shows %q", got)
+	}
+	if got := render(at(50)); len(got) != 0 {
+		t.Fatalf("on pace still shows %q", got)
+	}
+}

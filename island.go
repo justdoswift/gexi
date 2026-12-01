@@ -417,7 +417,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 				})
 				ui.Row(c).Width(float32(d.notchW))
 				ui.Row(c).Width(side).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					staticReset(c, resting)
+					staticPace(c, resting)
 				})
 			})
 			ui.Column(c).Key("islandExpanded").Absolute().Left(0).Top(islandTopInset).
@@ -554,16 +554,27 @@ func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) 
 	})
 }
 
-// staticReset is the right of the resting band: what is left of the month,
-// as a bare percentage.
-func staticReset(c *ui.Context, p *usageProvider) {
+// staticPace is the right of the resting band: how far ahead of or behind
+// the month's even burn the plan is, as a bare percentage, green for
+// headroom and red for overage. On pace it shows nothing: there is no
+// number to give.
+func staticPace(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		return
 	}
-	if w, ok := p.headline(); ok {
-		ui.Text(c, formatPercent(w.remaining())).FontSize(10).FontWeight(600).
-			TextColor(islandWhite(0.9)).SingleLine()
+	w, ok := p.headline()
+	if !ok {
+		return
 	}
+	pace, ok := w.pace()
+	if !ok || (pace > -1 && pace < 1) {
+		return
+	}
+	if pace < 0 {
+		pace = -pace
+	}
+	ui.Text(c, formatPercent(pace)).FontSize(10).FontWeight(600).
+		TextColor(paceColor(w)).SingleLine()
 }
 
 func usageHeader(c *ui.Context, d islandData) {
