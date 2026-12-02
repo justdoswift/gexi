@@ -673,7 +673,14 @@ func (w *workspace) drawerView(c *ui.Context, tk tokens) {
 	w.syncDrawerDir()
 	c.Key("drawer")
 	el := ui.Column(c).Absolute().Top(0).Bottom(0).Right(0)
-	width := el.Animate("drawerWidth", d.width(), sidebarMotion)
+	// Opening and closing slide the drawer itself, so its list is laid out
+	// once at the width it keeps and its file names do not re-truncate on
+	// every frame of the move. A width it takes while it is already open —
+	// the diff tab is wider than the list — still eases in place.
+	width := d.width()
+	if d.open && d.shown {
+		width = el.Animate("drawerWidth", d.width(), sidebarMotion)
+	}
 	// A drawer is its own surface: the theme's background and a hairline, not
 	// glass. Glass over a terminal in light mode reads as a grey sheet, which
 	// is not what the theme's white is meant to say.
@@ -686,12 +693,12 @@ func (w *workspace) drawerView(c *ui.Context, tk tokens) {
 	}
 	pose := ui.Pose{}
 	if d.closing {
-		pose = ui.Pose{X: 32, Fade: 1}
+		pose = ui.Pose{X: d.width()}
 	} else if !d.shown {
-		// The first frame starts it off the edge and transparent; the next
-		// frame, a millisecond later, lets it slide and fade in.
+		// The first frame starts it off the edge; the next, a millisecond
+		// later, lets it slide in.
 		d.shown = true
-		pose = ui.Pose{X: 32, Fade: 1}
+		pose = ui.Pose{X: d.width()}
 		c.After(time.Millisecond)
 	}
 	el = el.AnimatePose(pose, ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut})
