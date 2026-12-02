@@ -86,7 +86,11 @@ func defaultTokens(dark bool, accent ui.Color) tokens {
 		Control:         ui.RGB(0xdc, 0xdc, 0xd8),
 		Raised:          ui.RGB(0xff, 0xff, 0xff),
 		Working:         ui.RGB(0x15, 0x80, 0x3d),
-		Waiting:         ui.RGB(0xd9, 0x77, 0x06),
+		// The light amber is a step darker than the status dot would need:
+		// the same token colours the settings' failure notes and the
+		// permission status at 11pt, and #d97706 on white is 3.19:1. This
+		// one clears 4.5:1 on both the paper and the sidebar.
+		Waiting:         ui.RGB(0xb4, 0x53, 0x09),
 		Danger:          ui.RGB(0xdc, 0x26, 0x26),
 		SystemAccent:    accent,
 	}
@@ -427,9 +431,12 @@ func tokensForTheme(th *terminal.Theme) tokens {
 		Active:          step(0.09),
 		Control:         step(0.17),
 		Raised:          step(0.14),
-		Working:         legible(th.Palette[2], bg, fg, 3.2),
-		Waiting:         legible(th.Palette[3], bg, fg, 3.2),
-		Danger:          legible(th.Palette[1], bg, fg, 3.2),
+		// The status colours also colour text: the settings' failure notes
+		// and the permission rows read them at 11pt, so the floor is the
+		// text one rather than the 3:1 a dot alone would need.
+		Working:         legible(th.Palette[2], bg, fg, 4.5),
+		Waiting:         legible(th.Palette[3], bg, fg, 4.5),
+		Danger:          legible(th.Palette[1], bg, fg, 4.5),
 		SystemAccent:    accent,
 	}
 	if dark {
