@@ -44,6 +44,13 @@ func (w *workspace) sidebarFraction(c *ui.Context, to float32) float32 {
 	if to != s.to {
 		s.from, s.at, s.to = s.value, time.Now(), to
 	}
+	// The slide is this loop's own, so the toolkit's Reduce Motion does not
+	// reach it: with the desktop asking for less motion, the sidebar takes
+	// its new width at once instead of sliding to it.
+	if c.Preferences().ReduceMotion {
+		s.value = s.to
+		return s.value
+	}
 	p := float32(time.Since(s.at)) / float32(sidebarMotion)
 	if p >= 1 {
 		s.value = s.to
