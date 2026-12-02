@@ -774,6 +774,10 @@ const (
 	// dismissed dialog does not linger over the work it covered.
 	dialogMotion     = 180 * time.Millisecond
 	dialogExitMotion = 140 * time.Millisecond
+	// settingsTabMotion is a settings page's capsule sliding to the chosen
+	// row, and the page under it swapping. A 33pt move wants less than the
+	// sidebar's 200ms.
+	settingsTabMotion = 150 * time.Millisecond
 )
 
 // paneSpring is how a pane arrives and leaves. A split opens a slot that did

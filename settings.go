@@ -349,7 +349,17 @@ func (w *workspace) settingsView(c *ui.Context) {
 				ui.Column(c).FillWidth().Padding(20, 28, 32, 28).Gap(16).Children(func() {
 					ui.Text(c, settingsTabs[w.settingsTab].title()).FontSize(17).
 						FontWeight(600).TextColor(tk.Foreground)
-					w.settingsPage(c, tk)
+					// A page replaces the last one with a short crossfade, as
+					// the canvas swaps sessions, instead of in one frame.
+					page := ui.Column(c).Key(w.settingsTab).FillWidth().Gap(16).
+						Transition(ui.ElementTransition{
+							Duration: settingsTabMotion,
+							Ease:     ui.EaseOut,
+							Enter:    &ui.Motion{Opacity: 0},
+							Exit:     &ui.Motion{Opacity: 0},
+							Colors:   true,
+						})
+					page.Children(func() { w.settingsPage(c, tk) })
 				})
 			})
 		})
@@ -371,6 +381,7 @@ func (w *workspace) settingsSidebar(c *ui.Context, tk tokens) {
 		// One tab stop for the pages: Tab enters the list, the arrows move
 		// between the pages, and Enter opens the one it is on.
 		ui.Column(c).FillWidth().Gap(1).FocusGroup(ui.Vertical).Children(func() {
+			w.settingsTabCapsule(c, tk)
 			for i := range settingsTabs {
 				w.settingsTabRow(c, tk, i)
 			}
@@ -380,22 +391,40 @@ func (w *workspace) settingsSidebar(c *ui.Context, tk tokens) {
 	})
 }
 
+// settingsTabCapsule is the chosen page's surface: one element that slides
+// between the rows, as a segmented control's thumb does. Each row used to
+// paint its own, so the selection jumped a slot while the app's segmented
+// controls slid.
+func (w *workspace) settingsTabCapsule(c *ui.Context, tk tokens) {
+	const pitch = sidebarRowHeight + 1 // the list's gap
+	cap := ui.Box(c).Absolute().Left(0).Right(0).Height(sidebarRowHeight).
+		Radius(sidebarRowRadius()).ZIndex(-1)
+	top := float32(w.settingsTab) * pitch
+	cap = cap.Top(cap.Animate("settingsTab", top, settingsTabMotion))
+	// The capsule is a box with nothing in it, and the system's material over
+	// an empty box samples nothing: it drew as a neutral grey rather than the
+	// warm paper a chosen row wears. It takes that paper's own recipe instead,
+	// as the rows do when the window is not glass.
+	fill := tk.Raised
+	if tk.Dark {
+		fill = tk.Foreground.Alpha(0.10)
+	}
+	cap = lit(lifted(cap.Background(fill), tk), tk)
+}
+
 func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
 	selected := w.settingsTab == i
 	color := tk.MutedForeground
 	// The tab is the main sidebar's row: a 32pt capsule, so the rail's
 	// chosen page reads as the same kind of control as a chosen session.
+	// Its surface is the capsule above the rows, so this one only says the
+	// page is chosen; the pointer's wash would paint over that capsule.
 	row := ui.ButtonBase(c).Height(sidebarRowHeight).FillWidth().Padding(0, 8, 0, 8).Gap(8).
 		Radius(sidebarRowRadius()).Justify(ui.Start).AlignItems(ui.Center).
 		Label(settingsTabs[i].title()).Role(ui.RoleTab).AccessSelected(selected)
 	switch {
 	case selected:
 		color = tk.Foreground
-		if liquid(c) {
-			row = rowSkin(row, c, tk)
-		} else {
-			row = row.Background(tk.Background)
-		}
 	case row.Hovered():
 		color = tk.Foreground
 		if liquid(c) {
