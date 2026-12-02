@@ -828,7 +828,9 @@ func (w *workspace) projectRow(c *ui.Context, tk tokens, pr *project) {
 			plus := iconMenuButtonSmall(c, tk, "plus", func(m *ui.Menu) {
 				w.newSessionMenu(m, pr)
 			}, locales.ShortcutNewSession()+" (⌘T)")
-			if !hovered {
+			// The pointer's arrival reveals the button; the keyboard's does
+			// the same, so a row reached by Tab is not a row without a menu.
+			if !hovered && !row.Focused() {
 				plus = plus.Opacity(0).IgnoreInput(true).AccessHidden(true)
 			}
 		}
@@ -838,7 +840,7 @@ func (w *workspace) projectRow(c *ui.Context, tk tokens, pr *project) {
 		more := iconMenuButtonSmall(c, tk, "ellipsis", func(m *ui.Menu) {
 			w.projectRowMenu(m, pr)
 		}, locales.More())
-		if !hovered {
+		if !hovered && !row.Focused() {
 			more = more.Opacity(0).IgnoreInput(true).AccessHidden(true)
 		}
 		if hovered {
@@ -1080,7 +1082,10 @@ func (w *workspace) sessionRow(c *ui.Context, tk tokens, pr *project, s *session
 		// The name reads still: the spinner in the mark's slot is what says
 		// the session works, and a name that moves beside it says nothing
 		// more while it asks for a frame every step.
-		labelEl := ui.Text(c, label).FontSize(sidebarRowFont).FontWeight(400).SingleLine().Shrink(1)
+		// The name keeps its head and its tail: the naming convention puts
+		// the date first and the work it is about last, and a sidebar this
+		// wide would otherwise cut the half that tells two sessions apart.
+		labelEl := ui.Text(c, label).FontSize(sidebarRowFont).FontWeight(400).SingleLine().TruncateMiddle().Shrink(1)
 		switch activity {
 		case activityWorking, activityWaiting:
 			labelEl = labelEl.TextColor(tk.Foreground)
@@ -1097,7 +1102,7 @@ func (w *workspace) sessionRow(c *ui.Context, tk tokens, pr *project, s *session
 		more := iconMenuButtonSmall(c, tk, "ellipsis", func(m *ui.Menu) {
 			w.sessionRowMenu(m, s)
 		}, locales.More())
-		if !hovered {
+		if !hovered && !row.Focused() {
 			more = more.Opacity(0).IgnoreInput(true).AccessHidden(true)
 		}
 		sessionDropLine(c, place, sidebarRowHeight)
