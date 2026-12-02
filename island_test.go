@@ -17,19 +17,19 @@ func TestStaticProviderPicksOneWithUsage(t *testing.T) {
 	empty := usageProvider{ID: "ollama", Err: "not signed in"}
 	balance := usageProvider{ID: "vercel", Balance: "$4.99 credit"}
 
-	if got := staticProvider([]usageProvider{light, heavy}, ""); got == nil || got.ID != "openkodo" {
+	if got := staticProvider([]usageProvider{light, heavy}, "", nil); got == nil || got.ID != "openkodo" {
 		t.Fatalf("staticProvider = %+v, want the provider closest to its limit", got)
 	}
-	if got := staticProvider([]usageProvider{light, heavy}, "opencode"); got == nil || got.ID != "opencode" {
+	if got := staticProvider([]usageProvider{light, heavy}, "opencode", nil); got == nil || got.ID != "opencode" {
 		t.Fatalf("staticProvider = %+v, want the pinned provider", got)
 	}
-	if got := staticProvider([]usageProvider{empty, balance}, ""); got == nil || got.ID != "vercel" {
+	if got := staticProvider([]usageProvider{empty, balance}, "", nil); got == nil || got.ID != "vercel" {
 		t.Fatalf("staticProvider = %+v, want the provider with a balance", got)
 	}
-	if got := staticProvider([]usageProvider{empty}, ""); got == nil || got.ID != "ollama" {
+	if got := staticProvider([]usageProvider{empty}, "", nil); got == nil || got.ID != "ollama" {
 		t.Fatalf("staticProvider = %+v, want the only provider", got)
 	}
-	if got := staticProvider(nil, ""); got != nil {
+	if got := staticProvider(nil, "", nil); got != nil {
 		t.Fatalf("staticProvider(nil) = %+v, want nil", got)
 	}
 }
@@ -166,5 +166,53 @@ func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
 	}
 	if got := render(at(50)); len(got) != 0 {
 		t.Fatalf("on pace still shows %q", got)
+	}
+}
+
+// TestStaticProviderFollowsThePlanBeingSpent: automatic shows the plan that
+// spent most recently, because that is the one the agent in use is calling.
+// The plan closest to its limit is a different one, so the two rules cannot
+// agree by accident.
+func TestStaticProviderFollowsThePlanBeingSpent(t *testing.T) {
+	now := time.Now()
+	ps := []usageProvider{
+		{ID: "claude", Name: "Claude", Windows: []usageWindow{{Label: "5 小时", Used: 80}}},
+		{ID: "vercel", Name: "Vercel", Windows: []usageWindow{{Label: "周", Used: 20}}},
+	}
+	moved := map[string]time.Time{"vercel": now.Add(-time.Second)}
+
+	if got := staticProvider(ps, "", moved); got == nil || got.ID != "vercel" {
+		t.Fatalf("automatic = %v, want vercel: the plan that just spent", got)
+	}
+	// A pin outranks the plan in use.
+	if got := staticProvider(ps, "claude", moved); got == nil || got.ID != "claude" {
+		t.Fatalf("pinned = %v, want claude", got)
+	}
+	// Once nothing has spent for a while, the band warns about the plan
+	// closest to its limit again.
+	stale := map[string]time.Time{"vercel": now.Add(-islandActiveFor - time.Minute)}
+	if got := staticProvider(ps, "", stale); got == nil || got.ID != "claude" {
+		t.Fatalf("stale automatic = %v, want claude, the plan closest to its limit", got)
+	}
+}
+
+// TestSpendMoved: a window's used share has to climb by more than half a
+// point, and an account that was not read before is new rather than moved.
+func TestSpendMoved(t *testing.T) {
+	before := usageProvider{Windows: []usageWindow{{Label: "周", Used: 40}}}
+	cases := []struct {
+		name string
+		p    usageProvider
+		want bool
+	}{
+		{"climbed", usageProvider{Windows: []usageWindow{{Label: "周", Used: 41}}}, true},
+		{"unchanged", usageProvider{Windows: []usageWindow{{Label: "周", Used: 40}}}, false},
+		{"noise", usageProvider{Windows: []usageWindow{{Label: "周", Used: 40.4}}}, false},
+		{"new window", usageProvider{Windows: []usageWindow{{Label: "月", Used: 5}}}, false},
+	}
+	for _, c := range cases {
+		if got := spendMoved(before, c.p); got != c.want {
+			t.Errorf("%s: spendMoved = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

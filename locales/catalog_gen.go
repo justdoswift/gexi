@@ -4404,11 +4404,11 @@ func (msgs Messages) SettingsIslandProvider() string {
 	return Catalog.Format(msgs.locale, "settingsIslandProvider", nil)
 }
 
-// SettingsIslandProviderDetail says "Which plan the island shows at rest. Automatic picks the one closest to its limit."
+// SettingsIslandProviderDetail says "Which plan the island shows at rest. Automatic follows the one that has spent most recently."
 // in the language the app shows.
 func SettingsIslandProviderDetail() string { return In(i18n.Locale()).SettingsIslandProviderDetail() }
 
-// SettingsIslandProviderDetail says "Which plan the island shows at rest. Automatic picks the one closest to its limit."
+// SettingsIslandProviderDetail says "Which plan the island shows at rest. Automatic follows the one that has spent most recently."
 // in the language of msgs.
 func (msgs Messages) SettingsIslandProviderDetail() string {
 	return Catalog.Format(msgs.locale, "settingsIslandProviderDetail", nil)

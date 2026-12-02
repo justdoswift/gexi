@@ -431,7 +431,7 @@
   "usageStyleNotch": "刘海",
   "usageStyleMenu": "菜单栏菜单",
   "settingsIslandProvider": "静态显示",
-  "settingsIslandProviderDetail": "刘海静止时显示哪家套餐；自动显示额度最满的一家。",
+  "settingsIslandProviderDetail": "刘海静止时显示哪家套餐；自动跟着最近在用的那家走。",
   "islandUsage": "用量",
   "islandUpdating": "更新中…",
   "islandUpdated": "{when}更新",

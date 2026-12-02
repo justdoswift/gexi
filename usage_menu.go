@@ -74,7 +74,7 @@ func (m *usageMenu) refresh() {
 	if tray == nil || closed {
 		return
 	}
-	providers, at, _ := m.usage.snapshot()
+	providers, at, _, _ := m.usage.snapshot()
 	providers = shownProviders(providers)
 
 	header := locales.IslandUsage()

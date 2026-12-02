@@ -188,17 +188,25 @@ type usageStore struct {
 	at        time.Time
 	loading   bool
 	changed   func()
+	// moved is when each plan last spent: the read that saw a window's used
+	// share climb marks the account, so the resting band can follow the plan
+	// an agent is calling right now.
+	moved map[string]time.Time
 	// accounts reads the extra accounts from the settings, so one added in
 	// Settings is picked up on the next refresh.
 	accounts func() []usageAccount
 }
 
-func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool) {
+func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool, map[string]time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]usageProvider, len(s.providers))
 	copy(out, s.providers)
-	return out, s.at, s.loading
+	moved := make(map[string]time.Time, len(s.moved))
+	for id, at := range s.moved {
+		moved[id] = at
+	}
+	return out, s.at, s.loading, moved
 }
 
 // refresh starts a read unless one is already running.
@@ -218,6 +226,20 @@ func (s *usageStore) refresh() {
 		}
 		providers := fetchUsages(accounts)
 		s.mu.Lock()
+		// The plan that spent since the last read is the one an agent is
+		// using. The first read only lays the baseline: every account would
+		// look new, and none of them has moved yet.
+		if len(s.providers) > 0 {
+			now := time.Now()
+			if s.moved == nil {
+				s.moved = map[string]time.Time{}
+			}
+			for _, p := range providers {
+				if before, ok := providerByID(s.providers, p.ID); ok && spendMoved(before, p) {
+					s.moved[p.ID] = now
+				}
+			}
+		}
 		s.providers = providers
 		s.at = time.Now()
 		s.loading = false
@@ -227,6 +249,31 @@ func (s *usageStore) refresh() {
 			changed()
 		}
 	}()
+}
+
+// providerByID finds the same account in an earlier read.
+func providerByID(ps []usageProvider, id string) (usageProvider, bool) {
+	for _, p := range ps {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return usageProvider{}, false
+}
+
+// spendMoved reports whether p spent more than before: a window's used share
+// climbed by more than half a point. An account that was not in the earlier
+// read is new rather than moved, so a plan added mid-session does not take
+// the band the moment it appears.
+func spendMoved(before, after usageProvider) bool {
+	for _, w := range after.Windows {
+		for _, old := range before.Windows {
+			if old.Label == w.Label && w.Used > old.Used+0.5 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // refreshIfStale reads again only when the last read is a minute old. The

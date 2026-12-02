@@ -440,7 +440,7 @@
   "usageStyleNotch": "Notch",
   "usageStyleMenu": "Menu bar menu",
   "settingsIslandProvider": "Static provider",
-  "settingsIslandProviderDetail": "Which plan the island shows at rest. Automatic picks the one closest to its limit.",
+  "settingsIslandProviderDetail": "Which plan the island shows at rest. Automatic follows the one that has spent most recently.",
   "islandUsage": "Usage",
   "islandUpdating": "Updating…",
   "islandUpdated": "Updated {when}",
