@@ -69,8 +69,8 @@ func (i *island) pickStatic(id string) {
 type islandData struct {
 	providers []usageProvider
 	staticID  string
-	// moved is when each plan last spent, which automatic follows.
-	moved   map[string]time.Time
+	// active is the plan automatic follows: the one being spent right now.
+	active  string
 	at      time.Time
 	loading bool
 	notchW  int
@@ -96,10 +96,13 @@ const (
 	// islandActiveFor is how long a plan's last spend keeps it on the resting
 	// band: while an agent is being called, the plan it burns is the one the
 	// band shows, and once nothing has spent for this long the band goes back
-	// to warning about the plan closest to its limit. It is as short as the
-	// read that feeds it, islandUsageEvery, or the band would hold a plan
-	// long after the agent stopped.
-	islandActiveFor = 5 * time.Second
+	// to warning about the plan closest to its limit.
+	//
+	// It is minutes, not the read's five seconds: a turn raises a plan in
+	// bursts, and the gaps between them — reading, typing, waiting on the
+	// model — are longer than a few seconds. A window as short as the read
+	// made the band flick back to the warning between every burst.
+	islandActiveFor = 2 * time.Minute
 	// islandUsageEvery is how often the plans are read while gexi runs. A
 	// plan's spend only moves while an agent calls it, and the resting band
 	// follows that move, so the read has to keep up with the window above.
@@ -329,10 +332,10 @@ func (i *island) applyStyle() {
 }
 
 func (i *island) view(c *ui.Context) {
-	providers, at, loading, moved := i.usage.snapshot()
+	providers, at, loading, active := i.usage.snapshot()
 	data := islandData{
 		providers:  shownProviders(providers),
-		moved:      moved,
+		active:     active,
 		staticID:   i.w.settings.IslandProvider,
 		at:         at,
 		loading:    loading,
@@ -426,7 +429,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 	// The shape owns the animation, and both of its contents are always
 	// built: one fades out as the other fades in, so opening and closing
 	// share the same curve and a quick reversal picks up where it was.
-	resting := staticProvider(d.providers, d.staticID, d.moved)
+	resting := staticProvider(d.providers, d.staticID, d.active)
 	// The band is split around the notch: the plan on the left, when it
 	// resets on the right, the hardware in between.
 	side := (staticW - 28 - float32(d.notchW)) / 2
@@ -533,11 +536,10 @@ func boolFloat(v bool) float32 {
 }
 
 // staticProvider is the one provider the resting band shows: the pinned
-// plan; else the one that has spent most recently, which is the plan the
-// agent in use is calling; else the fullest window across providers, so the
-// band warns about the plan closest to its limit; then the first with a
-// balance, then the first provider at all.
-func staticProvider(ps []usageProvider, pinned string, moved map[string]time.Time) *usageProvider {
+// plan; else the plan being spent right now; else the fullest window across
+// providers, so the band warns about the plan closest to its limit; then the
+// first with a balance, then the first provider at all.
+func staticProvider(ps []usageProvider, pinned, active string) *usageProvider {
 	if pinned != "" {
 		for i := range ps {
 			if ps[i].ID == pinned {
@@ -545,19 +547,12 @@ func staticProvider(ps []usageProvider, pinned string, moved map[string]time.Tim
 			}
 		}
 	}
-	var active *usageProvider
-	var newest time.Time
-	for i := range ps {
-		at, ok := moved[ps[i].ID]
-		if !ok || time.Since(at) > islandActiveFor {
-			continue
+	if active != "" {
+		for i := range ps {
+			if ps[i].ID == active {
+				return &ps[i]
+			}
 		}
-		if active == nil || at.After(newest) {
-			active, newest = &ps[i], at
-		}
-	}
-	if active != nil {
-		return active
 	}
 	var best *usageProvider
 	bestLeft := 0.0

@@ -180,6 +180,21 @@ func shownProviders(in []usageProvider) []usageProvider {
 	return out
 }
 
+const (
+	// usageMoveBy is how far a window's used share has to climb past its
+	// high-water mark to count as spend. A balance that reports a rounded or
+	// cached number bounces by a point or two between reads; a turn of an
+	// agent moves a plan by more than this.
+	usageMoveBy = 1.0
+	// usageHoldFor is how long a plan keeps the band after its last spend
+	// when another plan is spending: the other has to keep growing while
+	// this one stands still before the band moves.
+	usageHoldFor = 25 * time.Second
+	// usageResetBy is how far below its mark a window has to fall to be taken
+	// as rolled over rather than as the same window bouncing.
+	usageResetBy = 10.0
+)
+
 // usageStore fetches the providers off the UI thread and keeps the last
 // snapshot for the island to draw.
 type usageStore struct {
@@ -189,24 +204,29 @@ type usageStore struct {
 	loading   bool
 	changed   func()
 	// moved is when each plan last spent: the read that saw a window's used
-	// share climb marks the account, so the resting band can follow the plan
-	// an agent is calling right now.
+	// share climb past its high-water mark marks the account, so the resting
+	// band can follow the plan an agent is calling right now.
 	moved map[string]time.Time
+	// active is the plan the resting band follows. It changes only when
+	// another plan has spent while this one has not, so a turn's gaps do not
+	// hand the band over and back.
+	active string
+	// seen is the highest share each plan has reported per window. A read
+	// counts as spend only when it climbs past that mark, so a provider whose
+	// number bounces between reads — a balance or a rounded share — cannot
+	// take the band back and forth.
+	seen map[string]map[string]float64
 	// accounts reads the extra accounts from the settings, so one added in
 	// Settings is picked up on the next refresh.
 	accounts func() []usageAccount
 }
 
-func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool, map[string]time.Time) {
+func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]usageProvider, len(s.providers))
 	copy(out, s.providers)
-	moved := make(map[string]time.Time, len(s.moved))
-	for id, at := range s.moved {
-		moved[id] = at
-	}
-	return out, s.at, s.loading, moved
+	return out, s.at, s.loading, s.active
 }
 
 // refresh starts a read unless one is already running.
@@ -227,19 +247,28 @@ func (s *usageStore) refresh() {
 		providers := fetchUsages(accounts)
 		s.mu.Lock()
 		// The plan that spent since the last read is the one an agent is
-		// using. The first read only lays the baseline: every account would
-		// look new, and none of them has moved yet.
-		if len(s.providers) > 0 {
-			now := time.Now()
-			if s.moved == nil {
-				s.moved = map[string]time.Time{}
+		// using. A read only counts when a window climbs past the highest
+		// share seen for it, so a number that bounces cannot take the band
+		// back and forth; a window that drops well below its mark has rolled
+		// over, and the new window starts a fresh one.
+		now := time.Now()
+		if s.seen == nil {
+			s.seen = map[string]map[string]float64{}
+		}
+		if s.moved == nil {
+			s.moved = map[string]time.Time{}
+		}
+		for _, p := range providers {
+			marks := s.seen[p.ID]
+			if marks == nil {
+				marks = map[string]float64{}
+				s.seen[p.ID] = marks
 			}
-			for _, p := range providers {
-				if before, ok := providerByID(s.providers, p.ID); ok && spendMoved(before, p) {
-					s.moved[p.ID] = now
-				}
+			if noteSpend(marks, p) {
+				s.moved[p.ID] = now
 			}
 		}
+		s.active = pickActive(s.active, providers, s.moved, now)
 		s.providers = providers
 		s.at = time.Now()
 		s.loading = false
@@ -251,29 +280,61 @@ func (s *usageStore) refresh() {
 	}()
 }
 
-// providerByID finds the same account in an earlier read.
-func providerByID(ps []usageProvider, id string) (usageProvider, bool) {
-	for _, p := range ps {
-		if p.ID == id {
-			return p, true
+// noteSpend folds one read into a plan's high-water marks and reports
+// whether it spent: a window climbed past its mark by more than usageMoveBy.
+// A window that fell well below its mark rolled over, and the new window
+// takes the mark where it starts.
+func noteSpend(marks map[string]float64, p usageProvider) bool {
+	moved := false
+	for _, w := range p.Windows {
+		high, ok := marks[w.Label]
+		switch {
+		case !ok:
+			marks[w.Label] = w.Used
+		case w.Used < high-usageResetBy:
+			marks[w.Label] = w.Used
+		case w.Used > high+usageMoveBy:
+			marks[w.Label] = w.Used
+			moved = true
 		}
 	}
-	return usageProvider{}, false
+	return moved
 }
 
-// spendMoved reports whether p spent more than before: a window's used share
-// climbed by more than half a point. An account that was not in the earlier
-// read is new rather than moved, so a plan added mid-session does not take
-// the band the moment it appears.
-func spendMoved(before, after usageProvider) bool {
-	for _, w := range after.Windows {
-		for _, old := range before.Windows {
-			if old.Label == w.Label && w.Used > old.Used+0.5 {
-				return true
+// pickActive is the plan the resting band follows. The plan that spent most
+// recently takes it, but a plan holds it while it keeps spending: another
+// takes the band only once this one has been quiet for usageHoldFor, so the
+// gaps inside a turn — reading, typing, waiting on the model — do not hand
+// it over. Once nothing has spent for islandActiveFor, no plan is active and
+// the band goes back to warning about the plan closest to its limit.
+func pickActive(current string, ps []usageProvider, moved map[string]time.Time, now time.Time) string {
+	var best string
+	var bestAt time.Time
+	for _, p := range ps {
+		at, ok := moved[p.ID]
+		if !ok || (best != "" && !at.After(bestAt)) {
+			continue
+		}
+		best, bestAt = p.ID, at
+	}
+	if best == "" || now.Sub(bestAt) > islandActiveFor {
+		return ""
+	}
+	if current == best {
+		return current
+	}
+	if current != "" {
+		for _, p := range ps {
+			if p.ID != current {
+				continue
 			}
+			if at, ok := moved[current]; ok && now.Sub(at) < usageHoldFor {
+				return current
+			}
+			break
 		}
 	}
-	return false
+	return best
 }
 
 // refreshIfStale reads again only when the last read is a minute old. The
