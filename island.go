@@ -51,6 +51,20 @@ func (i *island) pickWindow(id, label string) {
 	}
 }
 
+// pickStatic pins a plan to the resting band, or "" for automatic. The
+// choice lives in the settings file, so the band comes back on it after a
+// restart.
+func (i *island) pickStatic(id string) {
+	if i.w.settings.IslandProvider == id {
+		return
+	}
+	i.w.settings.IslandProvider = id
+	i.w.settings.save()
+	if i.win != nil {
+		i.win.Invalidate()
+	}
+}
+
 // islandData is what one frame draws.
 type islandData struct {
 	providers []usageProvider
@@ -63,6 +77,9 @@ type islandData struct {
 	// picked and pick drive the per-plan window switch; nil in tests.
 	picked func(id string) string
 	pick   func(id, label string)
+	// pickStatic pins a plan to the resting band, "" for automatic; nil in
+	// tests.
+	pickStatic func(id string)
 	// expanded is whether the open panel is showing; a native glass cannot
 	// be faded with it, so it is only asked for while it is.
 	expanded bool
@@ -301,16 +318,17 @@ func (i *island) applyStyle() {
 func (i *island) view(c *ui.Context) {
 	providers, at, loading := i.usage.snapshot()
 	data := islandData{
-		providers: shownProviders(providers),
-		staticID:  i.w.settings.IslandProvider,
-		at:        at,
-		loading:   loading,
-		notchW:    i.notch.Width,
-		notchH:    i.notch.Height,
-		refresh:   i.usage.refresh,
-		picked:    i.pickedWindow,
-		pick:      i.pickWindow,
-		expanded:  i.isExpanded(),
+		providers:  shownProviders(providers),
+		staticID:   i.w.settings.IslandProvider,
+		at:         at,
+		loading:    loading,
+		notchW:     i.notch.Width,
+		notchH:     i.notch.Height,
+		refresh:    i.usage.refresh,
+		picked:     i.pickedWindow,
+		pick:       i.pickWindow,
+		pickStatic: i.pickStatic,
+		expanded:   i.isExpanded(),
 	}
 	islandContent(c, data, i.isExpanded())
 }
@@ -436,6 +454,8 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 					ui.Row(c).Height(52).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, locales.IslandNoProviders()).FontSize(11.5).TextColor(islandWhite(0.45))
 					})
+				} else {
+					staticPick(c, d)
 				}
 				for _, p := range d.providers {
 					providerBlock(c, p, d)
@@ -472,14 +492,22 @@ func staticIslandSize(notchW, notchH int) (float32, float32) {
 // expandedIslandSize sizes the open panel to its rows, so one provider does
 // not leave a blank slab under it.
 func expandedIslandSize(notchW, providers int) (float32, float32) {
-	if providers == 0 {
-		providers = 1
+	// The empty state still draws one line, so the panel keeps its height
+	// when nothing has arrived yet.
+	rows := providers
+	if rows == 0 {
+		rows = 1
 	}
 	w := float32(islandExpandedWidth)
 	if notchW > 0 && float32(notchW+430) > w {
 		w = float32(notchW + 430)
 	}
-	h := float32(12 + 20 + 8 + providers*52 + (providers-1)*8 + 12)
+	h := float32(12 + 20 + 8 + rows*52 + (rows-1)*8 + 12)
+	// The strip that picks what the resting band shows sits under the header,
+	// and only when there is something to pick.
+	if providers > 0 {
+		h += 26 + 8
+	}
 	return w, h
 }
 
@@ -596,6 +624,66 @@ func usageHeader(c *ui.Context, d islandData) {
 		}
 		if d.refresh != nil {
 			refresh.OnClick(d.refresh)
+		}
+	})
+}
+
+// staticPick chooses which plan the resting band shows. It lives in the
+// panel rather than in Settings: the choice is about what the notch shows,
+// and this is where the notch's contents are. Automatic is a chip of its
+// own, so it is a choice the panel can show rather than a setting's default.
+func staticPick(c *ui.Context, d islandData) {
+	// A pin that no longer names a plan in the panel falls back to automatic,
+	// so the strip marks the choice the band is actually making.
+	pinned := d.staticID
+	if pinned != "" {
+		found := false
+		for _, p := range d.providers {
+			if p.ID == pinned {
+				found = true
+				break
+			}
+		}
+		if !found {
+			pinned = ""
+		}
+	}
+	ui.Row(c).Height(26).Gap(6).AlignItems(ui.Center).
+		Label(locales.SettingsIslandProviderDetail()).Children(func() {
+		ui.Text(c, locales.SettingsIslandProvider()).FontSize(10).
+			TextColor(islandWhite(0.32)).PaddingEnd(2)
+		chip := func(id, label string) {
+			chosen := pinned == id
+			el := ui.ButtonBase(c).Key("islandStatic:"+id).
+				Height(22).Padding(0, 9).Radius(6).Label(label).
+				AlignItems(ui.Center).Justify(ui.Center)
+			// The border is reserved while the chip is not chosen, so the
+			// labels do not shift as the choice moves along the strip.
+			if chosen {
+				el = el.Background(islandWhite(0.10)).Border(1, islandWhite(0.9))
+			} else {
+				el = el.Border(1, ui.Transparent)
+				if el.Hovered() {
+					el = el.Background(islandWhite(0.06))
+				}
+			}
+			el.OnClick(func() {
+				if d.pickStatic != nil {
+					d.pickStatic(id)
+				}
+			}).Children(func() {
+				color := islandWhite(0.55)
+				if chosen {
+					color = islandWhite(0.95)
+				} else if el.Hovered() {
+					color = islandWhite(0.85)
+				}
+				ui.Text(c, label).FontSize(10.5).SingleLine().TextColor(color)
+			})
+		}
+		chip("", locales.AppearanceAutomatic())
+		for _, p := range d.providers {
+			chip(p.ID, p.Name)
 		}
 	})
 }

@@ -573,10 +573,6 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 			cardDivider(c, tk)
 			w.usageStyleRow(c, tk)
 		}
-		if w.usageStyle() == usageStyleNotch && len(w.usageChoices()) > 0 {
-			cardDivider(c, tk)
-			w.islandProviderRow(c, tk)
-		}
 	})
 	// The accounts are their own group, apart from how the usage is shown.
 	sectionLabel(c, tk, locales.SettingsUsageProviders())
@@ -1014,46 +1010,6 @@ func (w *workspace) usageStyleRow(c *ui.Context, tk tokens) {
 		w.startUsage()
 	}
 	w.invalidateSettings()
-}
-
-// islandProviderRow picks the plan the resting island shows. Automatic keeps
-// the one closest to its limit; a pinned provider stays on the band even when
-// another plan is fuller.
-func (w *workspace) islandProviderRow(c *ui.Context, tk tokens) {
-	auto := locales.AppearanceAutomatic()
-	labels := []string{auto}
-	ids := map[string]string{auto: ""}
-	for _, choice := range w.usageChoices() {
-		labels = append(labels, choice.Label)
-		ids[choice.Label] = choice.ID
-	}
-	if w.islandProviderSeen == "" {
-		w.islandProviderChoice = auto
-		for label, id := range ids {
-			if id == w.settings.IslandProvider {
-				w.islandProviderChoice = label
-			}
-		}
-		w.islandProviderSeen = w.islandProviderChoice
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, locales.SettingsIslandProvider()).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, locales.SettingsIslandProviderDetail()).FontSize(11).TextColor(tk.MutedForeground)
-		})
-		ui.Spacer(c)
-		settingSelect(c, tk, &w.islandProviderChoice, labels)
-	})
-	if w.islandProviderChoice == w.islandProviderSeen {
-		return
-	}
-	w.islandProviderSeen = w.islandProviderChoice
-	w.settings.IslandProvider = ids[w.islandProviderChoice]
-	w.settings.save()
-	w.invalidateSettings()
-	if w.island != nil && w.island.win != nil {
-		w.island.win.Invalidate()
-	}
 }
 
 // settingSelect is the pop-up button a settings row uses, as Rex and System

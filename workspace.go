@@ -192,10 +192,6 @@ type workspace struct {
 	// the same Seen pair.
 	terminalScrollbackChoice string
 	terminalScrollbackSeen   string
-	// islandProviderChoice is the settings page's static-provider picker,
-	// with the same Seen pair.
-	islandProviderChoice string
-	islandProviderSeen   string
 	// usageStyleChoice is the settings page's display picker, with the same
 	// Seen pair.
 	usageStyleChoice string
