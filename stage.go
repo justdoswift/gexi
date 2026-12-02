@@ -483,6 +483,7 @@ func (w *workspace) stageCardAt(c *ui.Context, tk tokens, p *pane, top float32, 
 	anim := stageCardSpring
 	if !p.stageCardShown {
 		p.stageCardShown = true
+		p.stageCardTop = top
 		if p.stageCardShrink {
 			// The pane that was on stage comes back small: it starts where
 			// the stage was, and shrinks into its card.
@@ -494,6 +495,13 @@ func (w *workspace) stageCardAt(c *ui.Context, tk tokens, p *pane, top float32, 
 			d.Delay = time.Duration(index) * 24 * time.Millisecond
 			anim = d
 		}
+		c.After(time.Millisecond)
+	} else if p.stageCardTop != top {
+		// The rail closed up under this card: it keeps the place the eye
+		// last saw it in and slides to its new slot, so the stack settles
+		// instead of the cards jumping one rung.
+		pose = ui.Pose{Y: p.stageCardTop - top}
+		p.stageCardTop = top
 		c.After(time.Millisecond)
 	}
 	wrap = wrap.AnimatePose(pose, anim)

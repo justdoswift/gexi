@@ -326,8 +326,11 @@ type pane struct {
 	stageMovingAt time.Time
 
 	// stageCardShown is false until a rail card has drawn once, so a card
-	// that has just joined the rail animates in.
+	// that has just joined the rail animates in. stageCardTop is the slot it
+	// drew at last, so a card the rail closes up under slides from where the
+	// eye last saw it instead of jumping a slot.
 	stageCardShown bool
+	stageCardTop   float32
 	// stageCardShrink asks the card that has just left the stage to start
 	// large and shrink into the rail.
 	stageCardShrink bool
