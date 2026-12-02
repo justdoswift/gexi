@@ -342,6 +342,7 @@
   "settingsRemoteAddHost": "连接到另一台 Mac",
   "settingsRemoteAdd": "添加",
   "remoteMenuHint": "远程 Mac",
+  "updateAvailableHint": "有新版本可用",
   "remoteAddTitle": "连接到另一台 Mac",
   "remoteAddBody": "在另一台 Mac 上打开 设置 › 远程，把它的地址和配对码填到这里。",
   "remoteAddName": "名称（可选）",

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -150,6 +151,9 @@ type workspace struct {
 	// sidebarList gives the project rows their identity, so one that comes,
 	// goes or is reordered glides to its place.
 	sidebarList ui.ListState
+	// updateVersion is the version the last check for updates found, "" when
+	// there is none: the footer's update button shows while it is set.
+	updateVersion string
 	// paneCellW and paneCellH are the cell size the last laid-out pane
 	// measured, which a pane restored straight into the rail takes for its
 	// own grid: no view has laid it out yet, and every pane draws the same
@@ -1498,6 +1502,17 @@ func (w *workspace) invalidate() {
 	if w.win != nil {
 		w.win.Invalidate()
 	}
+}
+
+// noteUpdate reads the version the last check found and repaints when it
+// changed, so the footer's update button comes and goes with it. Main thread.
+func (w *workspace) noteUpdate() {
+	v := updater.AvailableVersion()
+	if v == w.updateVersion {
+		return
+	}
+	w.updateVersion = v
+	w.invalidate()
 }
 
 // holdKeepRunning keeps the app out of App Nap while its window is hidden and

@@ -3508,6 +3508,16 @@ func (msgs Messages) RemoteMenuHint() string {
 	return Catalog.Format(msgs.locale, "remoteMenuHint", nil)
 }
 
+// UpdateAvailableHint says "Update available"
+// in the language the app shows.
+func UpdateAvailableHint() string { return In(i18n.Locale()).UpdateAvailableHint() }
+
+// UpdateAvailableHint says "Update available"
+// in the language of msgs.
+func (msgs Messages) UpdateAvailableHint() string {
+	return Catalog.Format(msgs.locale, "updateAvailableHint", nil)
+}
+
 // RemoteAddTitle says "Connect to another Mac"
 // in the language the app shows.
 func RemoteAddTitle() string { return In(i18n.Locale()).RemoteAddTitle() }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/loading"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -523,14 +524,21 @@ func (w *workspace) sidebar(c *ui.Context, tk tokens, width float32) {
 				})
 			})
 			w.sidebarListH = list.LayoutBounds().H
-			// The footer holds the sidebar's two menus: remote Macs on the
-			// left, settings on the right, under the list and clear of the
+			// The footer holds the sidebar's menus: remote Macs on the left,
+			// settings on the right, under the list and clear of the
 			// header's own controls. Its right padding takes back what the
 			// body no longer has, so the gear keeps its distance from the
 			// window's edge.
 			ui.Box(c).Height(1).FillWidth().Background(tk.Border)
 			ui.Row(c).Height(iconSize).Gap(2).Padding(0, 8, 0, 2).Children(func() {
 				iconMenuButton(c, tk, "monitor", w.remoteMenu, locales.RemoteMenuHint())
+				// An update that a check found sits beside the Macs, where
+				// the app's own state is, and opens the update window. It
+				// goes when the version it offered is skipped or installed.
+				if w.updateVersion != "" {
+					iconButton(c, tk, "update", updater.CheckForUpdates,
+						locales.UpdateAvailableHint())
+				}
 				ui.Spacer(c)
 				iconButton(c, tk, "setting", func() { w.openSettings() },
 					locales.ShortcutSettings()+" (⌘,)")
@@ -683,8 +691,8 @@ func (w *workspace) searchDialog(c *ui.Context, tk tokens) {
 				}
 				ui.Scroll(c).FillWidth().MaxHeight(360).Padding(6).
 					ScrollbarStyle(sidebarScrollbar).Children(func() {
-						w.searchResults(c, tk, hits)
-					})
+					w.searchResults(c, tk, hits)
+				})
 			})
 		})
 	})
@@ -913,7 +921,7 @@ func (w *workspace) remoteProjectRow(c *ui.Context, tk tokens, pr *project, g re
 	key := remoteGroupKey(pr.ID, g.project.ID)
 	open := !w.collapsed[key] || strings.TrimSpace(w.searchQuery) != ""
 	row := ui.ButtonBase(c).Height(sidebarRowHeight).
-		PaddingStart(sidebarRowInset + indent).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
+		PaddingStart(sidebarRowInset+indent).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
 		Radius(sidebarRowRadius()).MarginX(2).MarginY(rowMarginY).
 		Border(1, ui.Transparent).Justify(ui.Start).AlignItems(ui.Center).
 		Label(g.project.Name).Role(ui.RoleGroup).Expanded(open)
@@ -975,7 +983,7 @@ func (w *workspace) sessionRow(c *ui.Context, tk tokens, pr *project, s *session
 	// needs the softer end to read as a lifted piece of paper rather than a
 	// small rectangular card. With glass off it keeps the square-ish 6pt card.
 	row := ui.ButtonBase(c).Height(sidebarRowHeight).
-		PaddingStart(sidebarRowInset + indent + sidebarRowStep).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
+		PaddingStart(sidebarRowInset+indent+sidebarRowStep).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
 		Radius(sidebarRowRadius()).MarginX(2).MarginY(rowMarginY).
 		Border(1, ui.Transparent).Justify(ui.Start).AlignItems(ui.Center).
 		Label(sessionLabel(s)).Role(ui.RoleGroup).AccessSelected(sel)

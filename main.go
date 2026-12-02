@@ -21,7 +21,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.174"
+const Version = "0.0.175"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -56,6 +56,10 @@ func main() {
 	mygo.Updater.SetSource(updateNotesSource{manifestURL: updateManifestURL})
 
 	w := newWorkspace()
+
+	// The check for updates runs on its own; when it finds a version, the
+	// sidebar grows a button beside the remote Macs that opens its window.
+	updater.OnChange(w.noteUpdate)
 
 	// A banner names the pane it is about: clicking it opens that pane, also
 	// when the click is what launched the app.

@@ -24,6 +24,7 @@ let symbols: [(String, String)] = [
     ("curlybraces", "file-braces"),
     ("photo", "file-image"),
     ("lock", "file-lock"),
+    ("arrow.down.to.line", "update"),
 ]
 
 let pointSize: CGFloat = 128

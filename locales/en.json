@@ -351,6 +351,7 @@
   "settingsRemoteAddHost": "Connect to another Mac",
   "settingsRemoteAdd": "Add",
   "remoteMenuHint": "Remote Macs",
+  "updateAvailableHint": "Update available",
   "remoteAddTitle": "Connect to another Mac",
   "remoteAddBody": "On the other Mac, open Settings › Remote and enter its address and pairing code here.",
   "remoteAddName": "Name (optional)",
