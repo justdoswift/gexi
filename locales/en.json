@@ -442,6 +442,7 @@
   "settingsIslandProvider": "Static provider",
   "settingsIslandProviderDetail": "Which plan the island shows at rest. Automatic follows the one that has spent most recently.",
   "islandUsage": "Usage",
+  "islandReadFailed": "Couldn't read",
   "islandUpdating": "Updating…",
   "islandUpdated": "Updated {when}",
   "islandRefresh": "Refresh",

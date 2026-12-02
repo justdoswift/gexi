@@ -56,7 +56,9 @@ func (i *island) pickWindow(id, label string) {
 // restart.
 func (i *island) pickStatic(id string) {
 	if i.w.settings.IslandProvider == id {
-		return
+		// The lit star pressed again unpins: the band goes back to the plan
+		// closest to its limit.
+		id = ""
 	}
 	i.w.settings.IslandProvider = id
 	i.w.settings.save()
@@ -69,17 +71,15 @@ func (i *island) pickStatic(id string) {
 type islandData struct {
 	providers []usageProvider
 	staticID  string
-	// active is the plan automatic follows: the one being spent right now.
-	active  string
-	at      time.Time
-	loading bool
-	notchW  int
-	notchH  int
-	refresh func()
+	at        time.Time
+	loading   bool
+	notchW    int
+	notchH    int
+	refresh   func()
 	// picked and pick drive the per-plan window switch; nil in tests.
 	picked func(id string) string
 	pick   func(id, label string)
-	// pickStatic pins a plan to the resting band, "" for automatic; nil in
+	// pickStatic pins a plan to the resting band, or unpins it; nil in
 	// tests.
 	pickStatic func(id string)
 	// expanded is whether the open panel is showing; a native glass cannot
@@ -103,10 +103,11 @@ const (
 	// model — are longer than a few seconds. A window as short as the read
 	// made the band flick back to the warning between every burst.
 	islandActiveFor = 2 * time.Minute
-	// islandUsageEvery is how often the plans are read while gexi runs. A
-	// plan's spend only moves while an agent calls it, and the resting band
-	// follows that move, so the read has to keep up with the window above.
-	islandUsageEvery = 5 * time.Second
+	// islandUsageEvery is how often the plans are read while gexi runs. Five
+	// seconds read a provider into HTTP 429; half a minute is quick enough
+	// for a window measured in tens of seconds, and leaves each endpoint
+	// two requests a minute.
+	islandUsageEvery = 30 * time.Second
 	// islandMaxProviders is how many rows the window is tall enough for. The
 	// window never resizes: the shape grows inside it, so the surface never
 	// has to stretch a frame to new bounds.
@@ -332,10 +333,9 @@ func (i *island) applyStyle() {
 }
 
 func (i *island) view(c *ui.Context) {
-	providers, at, loading, active := i.usage.snapshot()
+	providers, at, loading := i.usage.snapshot()
 	data := islandData{
 		providers:  shownProviders(providers),
-		active:     active,
 		staticID:   i.w.settings.IslandProvider,
 		at:         at,
 		loading:    loading,
@@ -359,7 +359,7 @@ func (i *island) pointerOver() bool {
 	}
 	w, h := staticIslandSize(i.notch.Width, i.notch.Height)
 	if i.isExpanded() {
-		providers, _, _, _ := i.usage.snapshot()
+		providers, _, _ := i.usage.snapshot()
 		w, h = expandedIslandSize(i.notch.Width, len(shownProviders(providers)))
 	}
 	d := mygo.Screen.PrimaryDisplay()
@@ -429,7 +429,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 	// The shape owns the animation, and both of its contents are always
 	// built: one fades out as the other fades in, so opening and closing
 	// share the same curve and a quick reversal picks up where it was.
-	resting := staticProvider(d.providers, d.staticID, d.active)
+	resting := staticProvider(d.providers, d.staticID)
 	// The band is split around the notch: the plan on the left, when it
 	// resets on the right, the hardware in between.
 	side := (staticW - 28 - float32(d.notchW)) / 2
@@ -471,8 +471,6 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 					ui.Row(c).Height(52).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, locales.IslandNoProviders()).FontSize(11.5).TextColor(islandWhite(0.45))
 					})
-				} else {
-					staticPick(c, d)
 				}
 				for _, p := range d.providers {
 					providerBlock(c, p, d)
@@ -520,11 +518,6 @@ func expandedIslandSize(notchW, providers int) (float32, float32) {
 		w = float32(notchW + 430)
 	}
 	h := float32(12 + 20 + 8 + rows*52 + (rows-1)*8 + 12)
-	// The strip that picks what the resting band shows sits under the header,
-	// and only when there is something to pick.
-	if providers > 0 {
-		h += 26 + 8
-	}
 	return w, h
 }
 
@@ -536,20 +529,13 @@ func boolFloat(v bool) float32 {
 }
 
 // staticProvider is the one provider the resting band shows: the pinned
-// plan; else the plan being spent right now; else the fullest window across
-// providers, so the band warns about the plan closest to its limit; then the
-// first with a balance, then the first provider at all.
-func staticProvider(ps []usageProvider, pinned, active string) *usageProvider {
+// plan; else the fullest window across providers, so the band warns about the
+// plan closest to its limit; then the first with a balance, then the first
+// provider at all.
+func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 	if pinned != "" {
 		for i := range ps {
 			if ps[i].ID == pinned {
-				return &ps[i]
-			}
-		}
-	}
-	if active != "" {
-		for i := range ps {
-			if ps[i].ID == active {
 				return &ps[i]
 			}
 		}
@@ -652,63 +638,32 @@ func usageHeader(c *ui.Context, d islandData) {
 	})
 }
 
-// staticPick chooses which plan the resting band shows. It lives in the
-// panel rather than in Settings: the choice is about what the notch shows,
-// and this is where the notch's contents are. Automatic is a chip of its
-// own, so it is a choice the panel can show rather than a setting's default.
-func staticPick(c *ui.Context, d islandData) {
-	// A pin that no longer names a plan in the panel falls back to automatic,
-	// so the strip marks the choice the band is actually making.
-	pinned := d.staticID
-	if pinned != "" {
-		found := false
-		for _, p := range d.providers {
-			if p.ID == pinned {
-				found = true
-				break
-			}
-		}
-		if !found {
-			pinned = ""
-		}
+// staticStar pins this plan to the resting band, and unpins it when pressed
+// again. It is the row's only new control, and it only shows while the
+// pointer is on the row: the plan already pinned keeps its star lit, so the
+// panel says what the notch shows without asking the pointer.
+func staticStar(c *ui.Context, p usageProvider, d islandData, hovered bool) {
+	pinned := d.staticID == p.ID
+	el := ui.ButtonBase(c).Key("staticStar:" + p.ID).Width(22).Height(22).Radius(6).
+		Justify(ui.Center).AlignItems(ui.Center).Label(locales.SettingsIslandProvider())
+	glyph, color := "☆", islandWhite(0.4)
+	switch {
+	case pinned:
+		glyph, color = "★", islandWhite(0.95)
+		el = el.Background(islandWhite(0.10))
+	case el.Hovered():
+		color = islandWhite(0.9)
+		el = el.Background(islandWhite(0.06))
 	}
-	ui.Row(c).Height(26).Gap(6).AlignItems(ui.Center).
-		Label(locales.SettingsIslandProviderDetail()).Children(func() {
-		ui.Text(c, locales.SettingsIslandProvider()).FontSize(10).
-			TextColor(islandWhite(0.32)).PaddingEnd(2)
-		chip := func(id, label string) {
-			chosen := pinned == id
-			el := ui.ButtonBase(c).Key("islandStatic:"+id).
-				Height(22).Padding(0, 9).Radius(6).Label(label).
-				AlignItems(ui.Center).Justify(ui.Center)
-			// The border is reserved while the chip is not chosen, so the
-			// labels do not shift as the choice moves along the strip.
-			if chosen {
-				el = el.Background(islandWhite(0.10)).Border(1, islandWhite(0.9))
-			} else {
-				el = el.Border(1, ui.Transparent)
-				if el.Hovered() {
-					el = el.Background(islandWhite(0.06))
-				}
-			}
-			el.OnClick(func() {
-				if d.pickStatic != nil {
-					d.pickStatic(id)
-				}
-			}).Children(func() {
-				color := islandWhite(0.55)
-				if chosen {
-					color = islandWhite(0.95)
-				} else if el.Hovered() {
-					color = islandWhite(0.85)
-				}
-				ui.Text(c, label).FontSize(10.5).SingleLine().TextColor(color)
-			})
+	if !pinned && !hovered {
+		el = el.Opacity(0).IgnoreInput(true).AccessHidden(true)
+	}
+	el.OnClick(func() {
+		if d.pickStatic != nil {
+			d.pickStatic(p.ID)
 		}
-		chip("", locales.AppearanceAutomatic())
-		for _, p := range d.providers {
-			chip(p.ID, p.Name)
-		}
+	}).Children(func() {
+		ui.Text(c, glyph).FontSize(12).TextColor(color)
 	})
 }
 
@@ -718,7 +673,9 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 		picked = d.picked(p.ID)
 	}
 	shown, has := p.window(picked)
-	ui.Column(c).Height(52).Gap(4).Children(func() {
+	col := ui.Column(c).Height(52).Gap(4)
+	hovered := col.Hovered()
+	col.Children(func() {
 		// The first line is who the plan is and how it stands: the mark, the
 		// name and its tag, then what is left of the month and the selected
 		// window's pace, side by side at the right.
@@ -741,11 +698,14 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 					}
 				})
 			}
+			// The star follows the row's other control, so the right end of
+			// the row still belongs to the numbers.
+			staticStar(c, p, d, hovered)
 			ui.Spacer(c).Fill()
-			if w, ok := p.headline(); ok {
-				ui.Text(c, leftText(w)).FontSize(11).FontWeight(600).TextColor(islandWhite(0.9))
-			}
+			// What is left is the window the switch is on, so the number on
+			// the right matches the bar under it.
 			if has {
+				ui.Text(c, leftText(shown)).FontSize(11).FontWeight(600).TextColor(islandWhite(0.9))
 				if pace := paceValue(shown); pace != "" {
 					ui.Text(c, pace).FontSize(10.5).FontWeight(600).TextColor(paceColor(shown))
 				}
@@ -758,6 +718,10 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 				usageBar(c, p.ID, shown)
 			} else if p.Balance != "" {
 				ui.Text(c, p.Balance).FontSize(11).TextColor(islandWhite(0.7)).SingleLine()
+				ui.Spacer(c).Fill()
+			} else if p.Err != "" {
+				ui.Text(c, locales.IslandReadFailed()).FontSize(10.5).
+					TextColor(islandWhite(0.4)).SingleLine()
 				ui.Spacer(c).Fill()
 			} else {
 				ui.Spacer(c).Fill()

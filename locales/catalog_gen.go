@@ -4424,6 +4424,16 @@ func (msgs Messages) IslandUsage() string {
 	return Catalog.Format(msgs.locale, "islandUsage", nil)
 }
 
+// IslandReadFailed says "Couldn't read"
+// in the language the app shows.
+func IslandReadFailed() string { return In(i18n.Locale()).IslandReadFailed() }
+
+// IslandReadFailed says "Couldn't read"
+// in the language of msgs.
+func (msgs Messages) IslandReadFailed() string {
+	return Catalog.Format(msgs.locale, "islandReadFailed", nil)
+}
+
 // IslandUpdating says "Updating…"
 // in the language the app shows.
 func IslandUpdating() string { return In(i18n.Locale()).IslandUpdating() }

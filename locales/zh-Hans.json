@@ -433,6 +433,7 @@
   "settingsIslandProvider": "静态显示",
   "settingsIslandProviderDetail": "刘海静止时显示哪家套餐；自动跟着最近在用的那家走。",
   "islandUsage": "用量",
+  "islandReadFailed": "读取失败",
   "islandUpdating": "更新中…",
   "islandUpdated": "{when}更新",
   "islandRefresh": "刷新",

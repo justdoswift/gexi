@@ -173,27 +173,14 @@ func paceValue(w usageWindow) string {
 func shownProviders(in []usageProvider) []usageProvider {
 	out := in[:0:0]
 	for _, p := range in {
-		if len(p.Windows) > 0 || p.Balance != "" {
+		// A plan that could not be read keeps its row: vanishing from the
+		// panel says less than standing there with what it last knew.
+		if len(p.Windows) > 0 || p.Balance != "" || p.Err != "" {
 			out = append(out, p)
 		}
 	}
 	return out
 }
-
-const (
-	// usageMoveBy is how far a window's used share has to climb past its
-	// high-water mark to count as spend. A balance that reports a rounded or
-	// cached number bounces by a point or two between reads; a turn of an
-	// agent moves a plan by more than this.
-	usageMoveBy = 1.0
-	// usageHoldFor is how long a plan keeps the band after its last spend
-	// when another plan is spending: the other has to keep growing while
-	// this one stands still before the band moves.
-	usageHoldFor = 25 * time.Second
-	// usageResetBy is how far below its mark a window has to fall to be taken
-	// as rolled over rather than as the same window bouncing.
-	usageResetBy = 10.0
-)
 
 // usageStore fetches the providers off the UI thread and keeps the last
 // snapshot for the island to draw.
@@ -203,30 +190,17 @@ type usageStore struct {
 	at        time.Time
 	loading   bool
 	changed   func()
-	// moved is when each plan last spent: the read that saw a window's used
-	// share climb past its high-water mark marks the account, so the resting
-	// band can follow the plan an agent is calling right now.
-	moved map[string]time.Time
-	// active is the plan the resting band follows. It changes only when
-	// another plan has spent while this one has not, so a turn's gaps do not
-	// hand the band over and back.
-	active string
-	// seen is the highest share each plan has reported per window. A read
-	// counts as spend only when it climbs past that mark, so a provider whose
-	// number bounces between reads — a balance or a rounded share — cannot
-	// take the band back and forth.
-	seen map[string]map[string]float64
 	// accounts reads the extra accounts from the settings, so one added in
 	// Settings is picked up on the next refresh.
 	accounts func() []usageAccount
 }
 
-func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool, string) {
+func (s *usageStore) snapshot() ([]usageProvider, time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]usageProvider, len(s.providers))
 	copy(out, s.providers)
-	return out, s.at, s.loading, s.active
+	return out, s.at, s.loading
 }
 
 // refresh starts a read unless one is already running.
@@ -246,29 +220,18 @@ func (s *usageStore) refresh() {
 		}
 		providers := fetchUsages(accounts)
 		s.mu.Lock()
-		// The plan that spent since the last read is the one an agent is
-		// using. A read only counts when a window climbs past the highest
-		// share seen for it, so a number that bounces cannot take the band
-		// back and forth; a window that drops well below its mark has rolled
-		// over, and the new window starts a fresh one.
-		now := time.Now()
-		if s.seen == nil {
-			s.seen = map[string]map[string]float64{}
-		}
-		if s.moved == nil {
-			s.moved = map[string]time.Time{}
-		}
-		for _, p := range providers {
-			marks := s.seen[p.ID]
-			if marks == nil {
-				marks = map[string]float64{}
-				s.seen[p.ID] = marks
+		// A read that failed keeps the numbers it last had: a provider that
+		// rate-limits or drops a request must not vanish from the panel, and
+		// the band must not fall to another plan because a read errored.
+		for i, p := range providers {
+			if p.Err == "" {
+				continue
 			}
-			if noteSpend(marks, p) {
-				s.moved[p.ID] = now
+			if before, ok := providerByID(s.providers, p.ID); ok && (len(before.Windows) > 0 || before.Balance != "") {
+				p.Windows, p.Balance, p.Plan = before.Windows, before.Balance, before.Plan
+				providers[i] = p
 			}
 		}
-		s.active = pickActive(s.active, providers, s.moved, now)
 		s.providers = providers
 		s.at = time.Now()
 		s.loading = false
@@ -280,61 +243,14 @@ func (s *usageStore) refresh() {
 	}()
 }
 
-// noteSpend folds one read into a plan's high-water marks and reports
-// whether it spent: a window climbed past its mark by more than usageMoveBy.
-// A window that fell well below its mark rolled over, and the new window
-// takes the mark where it starts.
-func noteSpend(marks map[string]float64, p usageProvider) bool {
-	moved := false
-	for _, w := range p.Windows {
-		high, ok := marks[w.Label]
-		switch {
-		case !ok:
-			marks[w.Label] = w.Used
-		case w.Used < high-usageResetBy:
-			marks[w.Label] = w.Used
-		case w.Used > high+usageMoveBy:
-			marks[w.Label] = w.Used
-			moved = true
-		}
-	}
-	return moved
-}
-
-// pickActive is the plan the resting band follows. The plan that spent most
-// recently takes it, but a plan holds it while it keeps spending: another
-// takes the band only once this one has been quiet for usageHoldFor, so the
-// gaps inside a turn — reading, typing, waiting on the model — do not hand
-// it over. Once nothing has spent for islandActiveFor, no plan is active and
-// the band goes back to warning about the plan closest to its limit.
-func pickActive(current string, ps []usageProvider, moved map[string]time.Time, now time.Time) string {
-	var best string
-	var bestAt time.Time
+// providerByID finds the same account in an earlier read.
+func providerByID(ps []usageProvider, id string) (usageProvider, bool) {
 	for _, p := range ps {
-		at, ok := moved[p.ID]
-		if !ok || (best != "" && !at.After(bestAt)) {
-			continue
-		}
-		best, bestAt = p.ID, at
-	}
-	if best == "" || now.Sub(bestAt) > islandActiveFor {
-		return ""
-	}
-	if current == best {
-		return current
-	}
-	if current != "" {
-		for _, p := range ps {
-			if p.ID != current {
-				continue
-			}
-			if at, ok := moved[current]; ok && now.Sub(at) < usageHoldFor {
-				return current
-			}
-			break
+		if p.ID == id {
+			return p, true
 		}
 	}
-	return best
+	return usageProvider{}, false
 }
 
 // refreshIfStale reads again only when the last read is a minute old. The
