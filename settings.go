@@ -415,7 +415,9 @@ func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
 		if src := iconSource(settingsTabs[i].icon, colorHex(color)); src != nil {
 			ui.Image(c, src).Width(15).Height(15)
 		}
-		ui.Text(c, settingsTabs[i].title()).FontSize(13).FontWeight(300).
+		// 400 rather than 300: the pages are 13pt, and the weight that
+		// separated them from the content made them look faded instead.
+		ui.Text(c, settingsTabs[i].title()).FontSize(13).FontWeight(400).
 			TextColor(color)
 		ui.Spacer(c)
 	})
@@ -431,7 +433,7 @@ func (w *workspace) sidebarAction(c *ui.Context, tk tokens, label string, action
 		el = el.Background(tk.Active)
 	}
 	el.OnClick(action).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(300).TextColor(color).OnClick(action)
+		ui.Text(c, label).FontSize(12).FontWeight(400).TextColor(color).OnClick(action)
 	})
 }
 
