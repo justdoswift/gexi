@@ -181,3 +181,59 @@ func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
 		t.Fatalf("headroom of 4.5%% shows %q", got)
 	}
 }
+
+// TestStaticPaceColoursGapsItPrints: a gap the band still prints keeps its
+// colour, however small. The band used to grey anything within a whole point
+// of the even burn, so a plan 0.4% over showed the number in the quiet grey
+// that means level — the reading said over, the colour said nothing was
+// wrong. Only a pace that rounds to the 0% it prints is grey.
+func TestStaticPaceColoursGapsItPrints(t *testing.T) {
+	now := time.Now()
+	at := func(used float64) *usageProvider {
+		return &usageProvider{ID: "openkodo", Kind: "openkodo", Windows: []usageWindow{{
+			Label: "Month", Used: used, StartsAt: now.Add(-15 * 24 * time.Hour), ResetsAt: now.Add(15 * 24 * time.Hour),
+		}}}
+	}
+	// ink is how far the printed percentage leans red or green: the text is
+	// drawn on black, so its antialiasing scales the glyph's own hue.
+	ink := func(p *usageProvider) (text string, red, green int) {
+		view := func(c *ui.Context) {
+			ui.Row(c).Fill().Background(ui.RGB(0, 0, 0)).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				staticPace(c, p)
+			})
+		}
+		tester := ui.NewTester(view, 140, 30)
+		tester.Frame()
+		texts := tester.Texts()
+		if len(texts) != 1 {
+			t.Fatalf("the band shows %q, want one percentage", texts)
+		}
+		r, ok := tester.Find(texts[0])
+		if !ok {
+			t.Fatalf("the band's %q has no rect", texts[0])
+		}
+		img := tester.Image()
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				cr, cg, _, _ := img.At(x, y).RGBA()
+				red = max(red, int(cr>>8)-int(cg>>8))
+				green = max(green, int(cg>>8)-int(cr>>8))
+			}
+		}
+		return texts[0], red, green
+	}
+
+	if got, red, green := ink(at(50.4)); got != "0.4%" || red < 40 || green > 10 {
+		t.Fatalf("0.4%% over prints %q with red %d, green %d; want the overage red", got, red, green)
+	}
+	if got, red, green := ink(at(49.6)); got != "0.4%" || green < 40 || red > 10 {
+		t.Fatalf("0.4%% headroom prints %q with red %d, green %d; want the headroom green", got, red, green)
+	}
+	if got, red, green := ink(at(50)); got != "0%" || red > 10 || green > 10 {
+		t.Fatalf("on pace prints %q with red %d, green %d; want the quiet grey", got, red, green)
+	}
+	// A gap too small to print is level, and it says 0% rather than -0%.
+	if got, red, green := ink(at(50.04)); got != "0%" || red > 10 || green > 10 {
+		t.Fatalf("0.04%% over prints %q with red %d, green %d; want a grey 0%%", got, red, green)
+	}
+}

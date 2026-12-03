@@ -594,9 +594,11 @@ func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) 
 
 // staticPace is the right of the resting band: how far ahead of or behind
 // the month's even burn the plan is, as a bare percentage, green for
-// headroom and red for overage. Level with the burn it still shows the
-// number, in the quiet grey that says there is nothing to worry about: an
-// empty side reads as a missing reading, not as being on pace.
+// headroom and red for overage. A pace that still shows a digit keeps its
+// colour even when the gap is small — half a percent over is over — and only
+// the one that rounds to 0% is grey, which is the quiet that says there is
+// nothing to worry about: an empty side reads as a missing reading, not as
+// being on pace.
 func staticPace(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		return
@@ -605,7 +607,7 @@ func staticPace(c *ui.Context, p *usageProvider) {
 	if !ok {
 		return
 	}
-	pace, ok := w.pace()
+	pace, ok := w.shownPace()
 	if !ok {
 		return
 	}
@@ -851,16 +853,16 @@ func severityColor(used float64) ui.Color {
 }
 
 // paceColor marks the burn: green with room to spare, red over pace, and a
-// quiet grey when the spend is even with the time elapsed.
+// quiet grey only when the pace rounds to the zero the number shows.
 func paceColor(w usageWindow) ui.Color {
-	value, ok := w.pace()
+	value, ok := w.shownPace()
 	if !ok {
 		return islandWhite(0.6)
 	}
 	switch {
-	case value <= -1:
+	case value < 0:
 		return severityColor(100)
-	case value >= 1:
+	case value > 0:
 		return severityColor(0)
 	}
 	return islandWhite(0.6)
@@ -871,6 +873,11 @@ func paceColor(w usageWindow) ui.Color {
 // noise: 7.25 reads as 7.3, 9.96 as 10, 12.34 as 12, and 0.04 as 0.
 func formatPercent(p float64) string {
 	p = math.Round(p*10) / 10
+	// A negative pace that rounds away says 0, not -0: the sign of a gap too
+	// small to print is not worth a minus.
+	if p == 0 {
+		return "0%"
+	}
 	if p >= 10 || p == math.Trunc(p) {
 		return fmt.Sprintf("%.0f%%", p)
 	}

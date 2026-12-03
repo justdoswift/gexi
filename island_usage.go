@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -127,15 +128,28 @@ func (w usageWindow) pace() (value float64, ok bool) {
 	return 100*elapsed - w.Used, true
 }
 
+// shownPace is the window's pace at the precision it is written in: a tenth
+// of a percent, the last digit the band and the menu both show. A pace that
+// rounds to zero is level with the even burn; anything the number still shows
+// keeps its sign, so a plan half a percent over reads as over rather than as
+// level just because the gap is small.
+func (w usageWindow) shownPace() (value float64, ok bool) {
+	v, ok := w.pace()
+	if !ok {
+		return 0, false
+	}
+	return math.Round(v*10) / 10, true
+}
+
 // paceText is the window's room to spare or its overage against an even burn,
 // as a percentage of the limit, or that it is on pace. Empty when the window
 // has no start and so no pace.
 func paceText(w usageWindow) string {
-	value, ok := w.pace()
+	value, ok := w.shownPace()
 	if !ok {
 		return ""
 	}
-	if value > -1 && value < 1 {
+	if value == 0 {
 		return locales.IslandOnPace()
 	}
 	over := value < 0
@@ -159,7 +173,7 @@ func leftText(w usageWindow) string {
 // reads at the same precision as the band's own, so a plan's headroom is the
 // same number on both surfaces.
 func paceValue(w usageWindow) string {
-	value, ok := w.pace()
+	value, ok := w.shownPace()
 	if !ok {
 		return ""
 	}
