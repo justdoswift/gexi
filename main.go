@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"runtime/debug"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
@@ -21,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.180"
+const Version = "0.0.181"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -46,10 +47,15 @@ func main() {
 	// off the UI thread so the first restored pane does not wait on it.
 	go interactivePath()
 
-	// Daily background checks in the manner of Sparkle; the menu item below
+	// Background checks in the manner of Sparkle; the menu item below
 	// opens the same window on demand. The window shows the mark without the
 	// paper backdrop of the app icon, so it sits on the system background.
-	mygo.Use(updater.New(updater.Options{Icon: updateIcon}))
+	// Checks soon after launch and then every minute, rather than the
+	// updater's day-long default: a release goes out several times a day,
+	// and a running app would otherwise keep the footer's button dark until
+	// the next day. The manifest is small and served from the release's
+	// own download, so a minute costs little.
+	mygo.Use(updater.New(updater.Options{Icon: updateIcon, Interval: time.Minute}))
 	// The published manifest carries every version's notes; read it through
 	// a source that keeps only the versions after this one, so updating
 	// across several releases shows what each of them changed.
