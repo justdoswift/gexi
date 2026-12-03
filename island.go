@@ -594,8 +594,9 @@ func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) 
 
 // staticPace is the right of the resting band: how far ahead of or behind
 // the month's even burn the plan is, as a bare percentage, green for
-// headroom and red for overage. On pace it shows nothing: there is no
-// number to give.
+// headroom and red for overage. Level with the burn it still shows the
+// number, in the quiet grey that says there is nothing to worry about: an
+// empty side reads as a missing reading, not as being on pace.
 func staticPace(c *ui.Context, p *usageProvider) {
 	if p == nil {
 		return
@@ -605,7 +606,7 @@ func staticPace(c *ui.Context, p *usageProvider) {
 		return
 	}
 	pace, ok := w.pace()
-	if !ok || (pace > -1 && pace < 1) {
+	if !ok {
 		return
 	}
 	if pace < 0 {
@@ -865,7 +866,11 @@ func paceColor(w usageWindow) ui.Color {
 	return islandWhite(0.6)
 }
 
+// formatPercent writes a share with at most one decimal, and none when it
+// would be a zero or the number is already large enough for the decimal to be
+// noise: 7.25 reads as 7.3, 9.96 as 10, 12.34 as 12, and 0.04 as 0.
 func formatPercent(p float64) string {
+	p = math.Round(p*10) / 10
 	if p >= 10 || p == math.Trunc(p) {
 		return fmt.Sprintf("%.0f%%", p)
 	}

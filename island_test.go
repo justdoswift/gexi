@@ -71,6 +71,12 @@ func TestUsageWindowPace(t *testing.T) {
 	if got := paceText(rolling); got != "" {
 		t.Fatalf("paceText(no start) = %q, want no pace", got)
 	}
+	// The menu writes the same pace at the band's precision, so a plan's
+	// headroom is one number wherever it is read.
+	fractional := usageWindow{Used: 45.5, StartsAt: start, ResetsAt: end}
+	if got, want := paceText(fractional), locales.IslandRemaining("4.5%"); got != want {
+		t.Fatalf("paceText(4.5%% headroom) = %q, want %q", got, want)
+	}
 	if got, want := leftText(rolling), locales.IslandLeft("7%"); got != want {
 		t.Fatalf("leftText(93%% used) = %q, want %q", got, want)
 	}
@@ -140,7 +146,8 @@ func TestStaticBandFollowsThePickedWindow(t *testing.T) {
 }
 
 // TestStaticPaceShowsHeadroomAndOverage: the band's right is the month's
-// pace — green headroom or red overage — and nothing at all on pace.
+// pace — green headroom, red overage — and 0% on pace, where an empty side
+// would read as a reading that failed rather than as an even burn.
 func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
 	now := time.Now()
 	at := func(used float64) *usageProvider {
@@ -164,7 +171,13 @@ func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
 	if got := render(at(70)); len(got) != 1 || got[0] != "20%" {
 		t.Fatalf("overage of 20%% shows %q", got)
 	}
-	if got := render(at(50)); len(got) != 0 {
-		t.Fatalf("on pace still shows %q", got)
+	if got := render(at(50)); len(got) != 1 || got[0] != "0%" {
+		t.Fatalf("on pace shows %q, want 0%%", got)
+	}
+	// A pace that is not a whole number keeps its one decimal: the band read
+	// it as a whole percent while the panel rounded the same number to
+	// nothing, and half a percent is exactly the headroom worth seeing.
+	if got := render(at(45.5)); len(got) != 1 || got[0] != "4.5%" {
+		t.Fatalf("headroom of 4.5%% shows %q", got)
 	}
 }

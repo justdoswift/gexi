@@ -142,7 +142,7 @@ func paceText(w usageWindow) string {
 	if over {
 		value = -value
 	}
-	text := fmt.Sprintf("%.0f%%", value)
+	text := formatPercent(value)
 	if over {
 		return locales.IslandOverPace(text)
 	}
@@ -155,7 +155,9 @@ func leftText(w usageWindow) string {
 }
 
 // paceValue is the window's pace as a bare percentage, without the word that
-// says whether it is spare or over: the resting band colours it instead.
+// says whether it is spare or over: the resting band colours it instead. It
+// reads at the same precision as the band's own, so a plan's headroom is the
+// same number on both surfaces.
 func paceValue(w usageWindow) string {
 	value, ok := w.pace()
 	if !ok {
@@ -164,7 +166,7 @@ func paceValue(w usageWindow) string {
 	if value < 0 {
 		value = -value
 	}
-	return fmt.Sprintf("%.0f%%", value)
+	return formatPercent(value)
 }
 
 // shownProviders leaves out the plans with nothing to show: one that is not
