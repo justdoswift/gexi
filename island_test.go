@@ -277,3 +277,46 @@ func TestElapsedShareMarksTheBurn(t *testing.T) {
 		t.Fatalf("paceWord(no start) = %q, want empty", got)
 	}
 }
+
+// TestUsageTintReadsTheQuotaAndTheClock: the fill is amber a little ahead of
+// the clock, red well ahead, and it keeps the quota's own warning when the
+// spend is behind the clock but nearly gone.
+func TestUsageTintReadsTheQuotaAndTheClock(t *testing.T) {
+	now := time.Now()
+	at := func(used, elapsed float64) usageWindow {
+		start := now.Add(-time.Duration(elapsed * float64(30*24*time.Hour)))
+		return usageWindow{Used: used, StartsAt: start, ResetsAt: start.Add(30 * 24 * time.Hour)}
+	}
+	name := func(w usageWindow) string {
+		switch usageTint(w).R {
+		case 255:
+			return "red"
+		case 245:
+			return "amber"
+		}
+		return "green"
+	}
+	for _, c := range []struct {
+		used, elapsed float64
+		want          string
+	}{
+		{40, 0.50, "green"}, // behind the clock
+		{30, 0.20, "amber"}, // ten points ahead
+		{81, 0.20, "red"},   // well ahead
+		{95, 0.98, "red"},   // nearly spent, still on pace
+		{72, 0.90, "amber"}, // the quota's own warning
+	} {
+		if got := name(at(c.used, c.elapsed)); got != c.want {
+			t.Errorf("%v%% used at %v%% of the window is %s, want %s",
+				c.used, c.elapsed*100, got, c.want)
+		}
+	}
+	// The words on the row follow the bar: ten points over is amber there
+	// too, not red until the overage is large.
+	if got := paceColor(at(30, 0.20)).R; got != 245 {
+		t.Errorf("the ten point overage is written in R=%v, want amber", got)
+	}
+	if got := paceColor(at(81, 0.20)).R; got != 255 {
+		t.Errorf("the 61 point overage is written in R=%v, want red", got)
+	}
+}

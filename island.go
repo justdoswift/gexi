@@ -803,7 +803,7 @@ func usageBar(c *ui.Context, id string, w usageWindow) {
 	if used > 100 {
 		used = 100
 	}
-	tint := severityColor(w.Used)
+	tint := usageTint(w)
 	bar := ui.Row(c).Key("usageBar:" + id).Height(14).Radius(7).Fill().Clip()
 	// Switching windows slides the fill to the new share and blends its
 	// colour, so the row changes in place instead of jumping.
@@ -832,15 +832,18 @@ func usageBar(c *ui.Context, id string, w usageWindow) {
 			// Kept off the very edges: a mark at 0 or 100 would read as the
 			// bar's own border.
 			x = min(max(x, r.X+1.5), r.X+r.W-1.5)
-			// The mark stays inside the bar's height, so it reads as a line
-			// on the track rather than a tick that overhangs it.
-			p.Fill(ui.Rect{X: x - 1, Y: r.Y, W: 2, H: r.H},
-				ui.RGB(0xff, 0xff, 0xff).Alpha(0.85), 1)
+			// The share is centred, so the mark is dropped where it would
+			// strike through the digits. At that point the two are within a
+			// few points of each other and the line says nothing anyway.
+			centre := r.X + r.W/2
+			if x < centre-16 || x > centre+16 {
+				// The mark stays inside the bar's height, so it reads as a
+				// line on the track rather than a tick that overhangs it.
+				p.Fill(ui.Rect{X: x - 1, Y: r.Y, W: 2, H: r.H},
+					ui.RGB(0xff, 0xff, 0xff).Alpha(0.85), 1)
+			}
 		}
-		// The share sits at the left end, clear of the mark: centred, it sat
-		// where the mark falls whenever the spend was near the clock, and the
-		// line struck through the digits.
-	}).Justify(ui.Start).AlignItems(ui.Center).Padding(0, 8, 0, 0).Children(func() {
+	}).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, formatPercent(float64(shown))).FontSize(9).FontWeight(600).TextColor(islandWhite(0.95))
 	})
 }
@@ -868,16 +871,37 @@ func severityColor(used float64) ui.Color {
 	return ui.RGBA(76, 217, 123, 1)
 }
 
-// paceColor marks the burn: green with room to spare, red over pace, and a
-// quiet grey only when the pace rounds to the zero the number shows.
+// usageTint is the fill's colour, and it answers two questions at once: how
+// much of the quota is gone, and how far ahead of the clock the spend is. A
+// plan can be only a fifth of the way through the window with four fifths of
+// its quota spent, and the bar has to say so. A little over pace is amber; a
+// lot over is red. Whatever the quota alone already calls for still wins.
+func usageTint(w usageWindow) ui.Color {
+	if elapsed, ok := w.elapsedShare(); ok {
+		over := w.Used - float64(elapsed)*100
+		switch {
+		case over >= 20:
+			return ui.RGBA(255, 107, 107, 1)
+		case over > 0 && w.Used < 70:
+			return ui.RGBA(245, 184, 75, 1)
+		}
+	}
+	return severityColor(w.Used)
+}
+
+// paceColor marks the burn: green with room to spare, amber a little over
+// pace and red well over, so the words match the bar beside them. A quiet grey
+// is only for the pace that rounds to the zero the number shows.
 func paceColor(w usageWindow) ui.Color {
 	value, ok := w.shownPace()
 	if !ok {
 		return islandWhite(0.6)
 	}
 	switch {
+	case value <= -20:
+		return ui.RGBA(255, 107, 107, 1)
 	case value < 0:
-		return severityColor(100)
+		return ui.RGBA(245, 184, 75, 1)
 	case value > 0:
 		return severityColor(0)
 	}
