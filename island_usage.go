@@ -111,6 +111,18 @@ func (p usageProvider) headline() (usageWindow, bool) {
 // window with no start has no even burn to compare with, so it has no pace:
 // its share left is not its pace.
 func (w usageWindow) pace() (value float64, ok bool) {
+	elapsed, ok := w.elapsedShare()
+	if !ok {
+		return 0, false
+	}
+	return 100*elapsed - w.Used, true
+}
+
+// elapsedShare is how much of the window's time has run, from 0 to 1: the
+// point on the bar where an even burn would have this much used. A window
+// whose start is unknown has no such point, so it reports false and the bar
+// draws no mark.
+func (w usageWindow) elapsedShare() (float64, bool) {
 	if w.StartsAt.IsZero() || w.ResetsAt.IsZero() {
 		return 0, false
 	}
@@ -125,7 +137,7 @@ func (w usageWindow) pace() (value float64, ok bool) {
 	if elapsed > 1 {
 		elapsed = 1
 	}
-	return 100*elapsed - w.Used, true
+	return elapsed, true
 }
 
 // shownPace is the window's pace at the precision it is written in: a tenth
@@ -166,6 +178,29 @@ func paceText(w usageWindow) string {
 // leftText is the share of the window still unspent.
 func leftText(w usageWindow) string {
 	return locales.IslandLeft(formatPercent(w.remaining()))
+}
+
+// paceWord is the window's pace in a word and a number, for the panel row:
+// "ahead 16%" reads against the bar's mark, where a bare 16% next to
+// "59% left" read as a second remainder. Empty when the window has no start,
+// and "level" when the gap rounds away.
+func paceWord(w usageWindow) string {
+	value, ok := w.shownPace()
+	if !ok {
+		return ""
+	}
+	if value == 0 {
+		return locales.IslandOnPace()
+	}
+	over := value < 0
+	if over {
+		value = -value
+	}
+	text := formatPercent(value)
+	if over {
+		return locales.IslandOverPace(text)
+	}
+	return locales.IslandAhead(text)
 }
 
 // paceValue is the window's pace as a bare percentage, without the word that

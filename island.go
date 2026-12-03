@@ -709,7 +709,7 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 			// the right matches the bar under it.
 			if has {
 				ui.Text(c, leftText(shown)).FontSize(11).FontWeight(600).TextColor(islandWhite(0.9))
-				if pace := paceValue(shown); pace != "" {
+				if pace := paceWord(shown); pace != "" {
 					ui.Text(c, pace).FontSize(10.5).FontWeight(600).TextColor(paceColor(shown))
 				}
 			}
@@ -814,17 +814,33 @@ func usageBar(c *ui.Context, id string, w usageWindow) {
 		// The track is the same quiet chip the panel already uses: white at
 		// eight percent, nothing drawn round it.
 		p.Fill(r, islandWhite(0.08), 7)
-		if shown <= 0 {
-			return
+		if shown > 0 {
+			fill := ui.Rect{X: r.X, Y: r.Y, W: r.W * shown / 100, H: r.H}
+			if fill.W < 2 {
+				fill.W = 2
+			}
+			p.Fill(fill, col, 7)
+			p.Fill(ui.Rect{X: fill.X + 1, Y: fill.Y + 1, W: fill.W - 2, H: 1},
+				ui.RGB(0xff, 0xff, 0xff).Alpha(0.16), 0.5)
 		}
-		fill := ui.Rect{X: r.X, Y: r.Y, W: r.W * shown / 100, H: r.H}
-		if fill.W < 2 {
-			fill.W = 2
+		// The mark is where an even burn would have the window by now: the
+		// fill ends left of it while there is slack, past it once the spend
+		// is ahead of the clock. It is a line rather than a tinted gap so
+		// the bar keeps one colour and one meaning.
+		if elapsed, ok := w.elapsedShare(); ok {
+			x := r.X + r.W*float32(elapsed)
+			// Kept off the very edges: a mark at 0 or 100 would read as the
+			// bar's own border.
+			x = min(max(x, r.X+1.5), r.X+r.W-1.5)
+			// The mark stays inside the bar's height, so it reads as a line
+			// on the track rather than a tick that overhangs it.
+			p.Fill(ui.Rect{X: x - 1, Y: r.Y, W: 2, H: r.H},
+				ui.RGB(0xff, 0xff, 0xff).Alpha(0.85), 1)
 		}
-		p.Fill(fill, col, 7)
-		p.Fill(ui.Rect{X: fill.X + 1, Y: fill.Y + 1, W: fill.W - 2, H: 1},
-			ui.RGB(0xff, 0xff, 0xff).Alpha(0.16), 0.5)
-	}).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		// The share sits at the left end, clear of the mark: centred, it sat
+		// where the mark falls whenever the spend was near the clock, and the
+		// line struck through the digits.
+	}).Justify(ui.Start).AlignItems(ui.Center).Padding(0, 8, 0, 0).Children(func() {
 		ui.Text(c, formatPercent(float64(shown))).FontSize(9).FontWeight(600).TextColor(islandWhite(0.95))
 	})
 }

@@ -418,6 +418,7 @@
   "islandNoUsage": "暂无用量数据",
   "islandResets": "{when}重置",
   "islandRemaining": "余量 {value}",
+  "islandAhead": "富余 {value}",
   "islandOverPace": "超量 {value}",
   "islandOnPace": "持平",
   "islandLeft": "剩余 {value}",

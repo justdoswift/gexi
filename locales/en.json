@@ -427,6 +427,7 @@
   "islandNoUsage": "No usage data",
   "islandResets": "resets {when}",
   "islandRemaining": "headroom {value}",
+  "islandAhead": "ahead {value}",
   "islandOverPace": "over {value}",
   "islandOnPace": "on pace",
   "islandLeft": "{value} left",

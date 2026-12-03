@@ -4276,6 +4276,16 @@ func (msgs Messages) IslandRemaining(value string) string {
 	return Catalog.Format(msgs.locale, "islandRemaining", map[string]any{"value": value})
 }
 
+// IslandAhead says "ahead {value}"
+// in the language the app shows.
+func IslandAhead(value string) string { return In(i18n.Locale()).IslandAhead(value) }
+
+// IslandAhead says "ahead {value}"
+// in the language of msgs.
+func (msgs Messages) IslandAhead(value string) string {
+	return Catalog.Format(msgs.locale, "islandAhead", map[string]any{"value": value})
+}
+
 // IslandOverPace says "over {value}"
 // in the language the app shows.
 func IslandOverPace(value string) string { return In(i18n.Locale()).IslandOverPace(value) }

@@ -237,3 +237,43 @@ func TestStaticPaceColoursGapsItPrints(t *testing.T) {
 		t.Fatalf("0.04%% over prints %q with red %d, green %d; want a grey 0%%", got, red, green)
 	}
 }
+
+// TestElapsedShareMarksTheBurn: the bar's mark is where an even burn would be
+// by now, so it has to be the time elapsed and nothing else. A window whose
+// start is unknown has no such point and must report none rather than draw a
+// mark at zero.
+func TestElapsedShareMarksTheBurn(t *testing.T) {
+	now := time.Now()
+	half := usageWindow{Used: 41, StartsAt: now.Add(-15 * 24 * time.Hour), ResetsAt: now.Add(15 * 24 * time.Hour)}
+	if got, ok := half.elapsedShare(); !ok || math.Abs(got-0.5) > 0.01 {
+		t.Fatalf("elapsedShare = %v, %v; want about 0.5", got, ok)
+	}
+	// The pace and the mark come from the same number: 50% of the time gone
+	// and 41% used is 9 points of slack, which the row writes as 富余.
+	if pace, _ := half.shownPace(); math.Abs(pace-9) > 0.2 {
+		t.Fatalf("shownPace = %v, want 9 points of slack", pace)
+	}
+	if got, want := paceWord(half), locales.IslandAhead("9%"); got != want {
+		t.Fatalf("paceWord = %q, want %q", got, want)
+	}
+
+	// A window that has just reset shows the mark at the very left, and one
+	// about to reset at the very right: the bar clamps it off its own edge.
+	fresh := usageWindow{Used: 0, StartsAt: now, ResetsAt: now.Add(30 * 24 * time.Hour)}
+	if got, ok := fresh.elapsedShare(); !ok || got > 0.001 {
+		t.Fatalf("a window that just reset is %v into its span", got)
+	}
+	old := usageWindow{Used: 90, StartsAt: now.Add(-31 * 24 * time.Hour), ResetsAt: now.Add(-24 * time.Hour)}
+	if got, ok := old.elapsedShare(); !ok || got != 1 {
+		t.Fatalf("a window past its end is %v into its span, want 1", got)
+	}
+
+	// No start, no mark.
+	rolling := usageWindow{Used: 93}
+	if got, ok := rolling.elapsedShare(); ok {
+		t.Fatalf("a window with no start reported %v into its span", got)
+	}
+	if got := paceWord(rolling); got != "" {
+		t.Fatalf("paceWord(no start) = %q, want empty", got)
+	}
+}
