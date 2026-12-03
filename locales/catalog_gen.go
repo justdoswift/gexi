@@ -3348,11 +3348,11 @@ func (msgs Messages) SettingsRemoteAllow() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteAllow", nil)
 }
 
-// SettingsRemoteAllowDetail says "Other Macs and phones on the same network can view your sessions and type in them."
+// SettingsRemoteAllowDetail says "Only paired Macs and phones can view sessions and type in them, over the same network or your tailnet."
 // in the language the app shows.
 func SettingsRemoteAllowDetail() string { return In(i18n.Locale()).SettingsRemoteAllowDetail() }
 
-// SettingsRemoteAllowDetail says "Other Macs and phones on the same network can view your sessions and type in them."
+// SettingsRemoteAllowDetail says "Only paired Macs and phones can view sessions and type in them, over the same network or your tailnet."
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteAllowDetail() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteAllowDetail", nil)
@@ -3366,36 +3366,6 @@ func SettingsRemoteFailed(error string) string { return In(i18n.Locale()).Settin
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteFailed(error string) string {
 	return Catalog.Format(msgs.locale, "settingsRemoteFailed", map[string]any{"error": error})
-}
-
-// SettingsRemoteNoNetwork says "No network address yet."
-// in the language the app shows.
-func SettingsRemoteNoNetwork() string { return In(i18n.Locale()).SettingsRemoteNoNetwork() }
-
-// SettingsRemoteNoNetwork says "No network address yet."
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteNoNetwork() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteNoNetwork", nil)
-}
-
-// SettingsRemoteAddress says "Address"
-// in the language the app shows.
-func SettingsRemoteAddress() string { return In(i18n.Locale()).SettingsRemoteAddress() }
-
-// SettingsRemoteAddress says "Address"
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteAddress() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteAddress", nil)
-}
-
-// SettingsRemoteCopy says "Copy"
-// in the language the app shows.
-func SettingsRemoteCopy() string { return In(i18n.Locale()).SettingsRemoteCopy() }
-
-// SettingsRemoteCopy says "Copy"
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteCopy() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteCopy", nil)
 }
 
 // SettingsRemoteCode says "Pairing code"
@@ -3428,16 +3398,6 @@ func (msgs Messages) SettingsRemoteRegenerate() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteRegenerate", nil)
 }
 
-// SettingsRemoteNoDevices says "No device has paired yet."
-// in the language the app shows.
-func SettingsRemoteNoDevices() string { return In(i18n.Locale()).SettingsRemoteNoDevices() }
-
-// SettingsRemoteNoDevices says "No device has paired yet."
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteNoDevices() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteNoDevices", nil)
-}
-
 // SettingsRemoteRemove says "Remove"
 // in the language the app shows.
 func SettingsRemoteRemove() string { return In(i18n.Locale()).SettingsRemoteRemove() }
@@ -3456,6 +3416,16 @@ func SettingsRemoteHosts() string { return In(i18n.Locale()).SettingsRemoteHosts
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteHosts() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteHosts", nil)
+}
+
+// SettingsRemoteDevices says "Paired devices"
+// in the language the app shows.
+func SettingsRemoteDevices() string { return In(i18n.Locale()).SettingsRemoteDevices() }
+
+// SettingsRemoteDevices says "Paired devices"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteDevices() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteDevices", nil)
 }
 
 // SettingsRemoteNoHosts says "No Mac added yet."
@@ -3518,6 +3488,138 @@ func (msgs Messages) UpdateAvailableHint() string {
 	return Catalog.Format(msgs.locale, "updateAvailableHint", nil)
 }
 
+// SettingsTailnet says "Tailscale"
+// in the language the app shows.
+func SettingsTailnet() string { return In(i18n.Locale()).SettingsTailnet() }
+
+// SettingsTailnet says "Tailscale"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnet() string {
+	return Catalog.Format(msgs.locale, "settingsTailnet", nil)
+}
+
+// SettingsTailnetOn says "Connected"
+// in the language the app shows.
+func SettingsTailnetOn() string { return In(i18n.Locale()).SettingsTailnetOn() }
+
+// SettingsTailnetOn says "Connected"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetOn() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetOn", nil)
+}
+
+// SettingsTailnetOff says "Not connected"
+// in the language the app shows.
+func SettingsTailnetOff() string { return In(i18n.Locale()).SettingsTailnetOff() }
+
+// SettingsTailnetOff says "Not connected"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetOff() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetOff", nil)
+}
+
+// SettingsTailnetMissing says "Tailscale was not found. Install it and sign in, and the Macs on your tailnet are listed here."
+// in the language the app shows.
+func SettingsTailnetMissing() string { return In(i18n.Locale()).SettingsTailnetMissing() }
+
+// SettingsTailnetMissing says "Tailscale was not found. Install it and sign in, and the Macs on your tailnet are listed here."
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetMissing() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetMissing", nil)
+}
+
+// SettingsTailnetLoggedOut says "Tailscale is installed but not signed in."
+// in the language the app shows.
+func SettingsTailnetLoggedOut() string { return In(i18n.Locale()).SettingsTailnetLoggedOut() }
+
+// SettingsTailnetLoggedOut says "Tailscale is installed but not signed in."
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetLoggedOut() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetLoggedOut", nil)
+}
+
+// SettingsTailnetStopped says "Tailscale is not running."
+// in the language the app shows.
+func SettingsTailnetStopped() string { return In(i18n.Locale()).SettingsTailnetStopped() }
+
+// SettingsTailnetStopped says "Tailscale is not running."
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetStopped() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetStopped", nil)
+}
+
+// SettingsTailnetFailed says "Could not read Tailscale's status: {error}"
+// in the language the app shows.
+func SettingsTailnetFailed(error string) string {
+	return In(i18n.Locale()).SettingsTailnetFailed(error)
+}
+
+// SettingsTailnetFailed says "Could not read Tailscale's status: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsTailnetFailed", map[string]any{"error": error})
+}
+
+// SettingsTailnetOffline says "Offline"
+// in the language the app shows.
+func SettingsTailnetOffline() string { return In(i18n.Locale()).SettingsTailnetOffline() }
+
+// SettingsTailnetOffline says "Offline"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetOffline() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetOffline", nil)
+}
+
+// SettingsTailnetAdd says "Add"
+// in the language the app shows.
+func SettingsTailnetAdd() string { return In(i18n.Locale()).SettingsTailnetAdd() }
+
+// SettingsTailnetAdd says "Add"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetAdd() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetAdd", nil)
+}
+
+// SettingsTailnetAdded says "Added"
+// in the language the app shows.
+func SettingsTailnetAdded() string { return In(i18n.Locale()).SettingsTailnetAdded() }
+
+// SettingsTailnetAdded says "Added"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetAdded() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetAdded", nil)
+}
+
+// SettingsTailnetRefresh says "Refresh"
+// in the language the app shows.
+func SettingsTailnetRefresh() string { return In(i18n.Locale()).SettingsTailnetRefresh() }
+
+// SettingsTailnetRefresh says "Refresh"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetRefresh() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetRefresh", nil)
+}
+
+// RemoteAddTailnetNone says "No Mac available. Sign both Macs in to the same Tailscale account first."
+// in the language the app shows.
+func RemoteAddTailnetNone() string { return In(i18n.Locale()).RemoteAddTailnetNone() }
+
+// RemoteAddTailnetNone says "No Mac available. Sign both Macs in to the same Tailscale account first."
+// in the language of msgs.
+func (msgs Messages) RemoteAddTailnetNone() string {
+	return Catalog.Format(msgs.locale, "remoteAddTailnetNone", nil)
+}
+
+// RemoteAddTailnet says "Macs on your tailnet"
+// in the language the app shows.
+func RemoteAddTailnet() string { return In(i18n.Locale()).RemoteAddTailnet() }
+
+// RemoteAddTailnet says "Macs on your tailnet"
+// in the language of msgs.
+func (msgs Messages) RemoteAddTailnet() string {
+	return Catalog.Format(msgs.locale, "remoteAddTailnet", nil)
+}
+
 // RemoteAddTitle says "Connect to another Mac"
 // in the language the app shows.
 func RemoteAddTitle() string { return In(i18n.Locale()).RemoteAddTitle() }
@@ -3528,44 +3630,14 @@ func (msgs Messages) RemoteAddTitle() string {
 	return Catalog.Format(msgs.locale, "remoteAddTitle", nil)
 }
 
-// RemoteAddBody says "On the other Mac, open Settings › Remote and enter its address and pairing code here."
+// RemoteAddBody says "Pick a Mac from the list, then enter the 6-digit code shown in its Remote settings."
 // in the language the app shows.
 func RemoteAddBody() string { return In(i18n.Locale()).RemoteAddBody() }
 
-// RemoteAddBody says "On the other Mac, open Settings › Remote and enter its address and pairing code here."
+// RemoteAddBody says "Pick a Mac from the list, then enter the 6-digit code shown in its Remote settings."
 // in the language of msgs.
 func (msgs Messages) RemoteAddBody() string {
 	return Catalog.Format(msgs.locale, "remoteAddBody", nil)
-}
-
-// RemoteAddName says "Name (optional)"
-// in the language the app shows.
-func RemoteAddName() string { return In(i18n.Locale()).RemoteAddName() }
-
-// RemoteAddName says "Name (optional)"
-// in the language of msgs.
-func (msgs Messages) RemoteAddName() string {
-	return Catalog.Format(msgs.locale, "remoteAddName", nil)
-}
-
-// RemoteAddNamePlaceholder says "Mac mini"
-// in the language the app shows.
-func RemoteAddNamePlaceholder() string { return In(i18n.Locale()).RemoteAddNamePlaceholder() }
-
-// RemoteAddNamePlaceholder says "Mac mini"
-// in the language of msgs.
-func (msgs Messages) RemoteAddNamePlaceholder() string {
-	return Catalog.Format(msgs.locale, "remoteAddNamePlaceholder", nil)
-}
-
-// RemoteAddAddress says "Address"
-// in the language the app shows.
-func RemoteAddAddress() string { return In(i18n.Locale()).RemoteAddAddress() }
-
-// RemoteAddAddress says "Address"
-// in the language of msgs.
-func (msgs Messages) RemoteAddAddress() string {
-	return Catalog.Format(msgs.locale, "remoteAddAddress", nil)
 }
 
 // RemoteAddCode says "Pairing code"
@@ -3578,11 +3650,11 @@ func (msgs Messages) RemoteAddCode() string {
 	return Catalog.Format(msgs.locale, "remoteAddCode", nil)
 }
 
-// RemoteAddAddressMissing says "Write the other Mac's address."
+// RemoteAddAddressMissing says "Pick a Mac from the list first."
 // in the language the app shows.
 func RemoteAddAddressMissing() string { return In(i18n.Locale()).RemoteAddAddressMissing() }
 
-// RemoteAddAddressMissing says "Write the other Mac's address."
+// RemoteAddAddressMissing says "Pick a Mac from the list first."
 // in the language of msgs.
 func (msgs Messages) RemoteAddAddressMissing() string {
 	return Catalog.Format(msgs.locale, "remoteAddAddressMissing", nil)
@@ -3838,286 +3910,6 @@ func (msgs Messages) RenameConfirm() string {
 	return Catalog.Format(msgs.locale, "renameConfirm", nil)
 }
 
-// SettingsRelaySection says "Self-hosted relay"
-// in the language the app shows.
-func SettingsRelaySection() string { return In(i18n.Locale()).SettingsRelaySection() }
-
-// SettingsRelaySection says "Self-hosted relay"
-// in the language of msgs.
-func (msgs Messages) SettingsRelaySection() string {
-	return Catalog.Format(msgs.locale, "settingsRelaySection", nil)
-}
-
-// SettingsRelayEnable says "Use a relay"
-// in the language the app shows.
-func SettingsRelayEnable() string { return In(i18n.Locale()).SettingsRelayEnable() }
-
-// SettingsRelayEnable says "Use a relay"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayEnable() string {
-	return Catalog.Format(msgs.locale, "settingsRelayEnable", nil)
-}
-
-// SettingsRelayEnableDetail says "Keep a link to a server you run, so this Mac is reachable from anywhere without a public address or a router rule."
-// in the language the app shows.
-func SettingsRelayEnableDetail() string { return In(i18n.Locale()).SettingsRelayEnableDetail() }
-
-// SettingsRelayEnableDetail says "Keep a link to a server you run, so this Mac is reachable from anywhere without a public address or a router rule."
-// in the language of msgs.
-func (msgs Messages) SettingsRelayEnableDetail() string {
-	return Catalog.Format(msgs.locale, "settingsRelayEnableDetail", nil)
-}
-
-// SettingsRelayEdit says "Edit"
-// in the language the app shows.
-func SettingsRelayEdit() string { return In(i18n.Locale()).SettingsRelayEdit() }
-
-// SettingsRelayEdit says "Edit"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayEdit() string {
-	return Catalog.Format(msgs.locale, "settingsRelayEdit", nil)
-}
-
-// SettingsRelayAddressLabel says "Relay address"
-// in the language the app shows.
-func SettingsRelayAddressLabel() string { return In(i18n.Locale()).SettingsRelayAddressLabel() }
-
-// SettingsRelayAddressLabel says "Relay address"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayAddressLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRelayAddressLabel", nil)
-}
-
-// SettingsRelayTunnelLabel says "Tunnel"
-// in the language the app shows.
-func SettingsRelayTunnelLabel() string { return In(i18n.Locale()).SettingsRelayTunnelLabel() }
-
-// SettingsRelayTunnelLabel says "Tunnel"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayTunnelLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRelayTunnelLabel", nil)
-}
-
-// SettingsRelayURLLabel says "Client address"
-// in the language the app shows.
-func SettingsRelayURLLabel() string { return In(i18n.Locale()).SettingsRelayURLLabel() }
-
-// SettingsRelayURLLabel says "Client address"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayURLLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRelayURLLabel", nil)
-}
-
-// SettingsRelayStatusLabel says "Status"
-// in the language the app shows.
-func SettingsRelayStatusLabel() string { return In(i18n.Locale()).SettingsRelayStatusLabel() }
-
-// SettingsRelayStatusLabel says "Status"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayStatusLabel() string {
-	return Catalog.Format(msgs.locale, "settingsRelayStatusLabel", nil)
-}
-
-// SettingsRelayOnline says "Connected"
-// in the language the app shows.
-func SettingsRelayOnline() string { return In(i18n.Locale()).SettingsRelayOnline() }
-
-// SettingsRelayOnline says "Connected"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayOnline() string {
-	return Catalog.Format(msgs.locale, "settingsRelayOnline", nil)
-}
-
-// SettingsRelayConnecting says "Connecting"
-// in the language the app shows.
-func SettingsRelayConnecting() string { return In(i18n.Locale()).SettingsRelayConnecting() }
-
-// SettingsRelayConnecting says "Connecting"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayConnecting() string {
-	return Catalog.Format(msgs.locale, "settingsRelayConnecting", nil)
-}
-
-// SettingsRelayOffline says "Not running"
-// in the language the app shows.
-func SettingsRelayOffline() string { return In(i18n.Locale()).SettingsRelayOffline() }
-
-// SettingsRelayOffline says "Not running"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayOffline() string {
-	return Catalog.Format(msgs.locale, "settingsRelayOffline", nil)
-}
-
-// SettingsRelayIncomplete says "Fill in the relay address, tunnel, token and fingerprint first."
-// in the language the app shows.
-func SettingsRelayIncomplete() string { return In(i18n.Locale()).SettingsRelayIncomplete() }
-
-// SettingsRelayIncomplete says "Fill in the relay address, tunnel, token and fingerprint first."
-// in the language of msgs.
-func (msgs Messages) SettingsRelayIncomplete() string {
-	return Catalog.Format(msgs.locale, "settingsRelayIncomplete", nil)
-}
-
-// SettingsRelayReconnecting says "Reconnecting…"
-// in the language the app shows.
-func SettingsRelayReconnecting() string { return In(i18n.Locale()).SettingsRelayReconnecting() }
-
-// SettingsRelayReconnecting says "Reconnecting…"
-// in the language of msgs.
-func (msgs Messages) SettingsRelayReconnecting() string {
-	return Catalog.Format(msgs.locale, "settingsRelayReconnecting", nil)
-}
-
-// SettingsRelayClosed says "The relay closed the connection."
-// in the language the app shows.
-func SettingsRelayClosed() string { return In(i18n.Locale()).SettingsRelayClosed() }
-
-// SettingsRelayClosed says "The relay closed the connection."
-// in the language of msgs.
-func (msgs Messages) SettingsRelayClosed() string {
-	return Catalog.Format(msgs.locale, "settingsRelayClosed", nil)
-}
-
-// RelayDialogTitle says "Self-hosted relay"
-// in the language the app shows.
-func RelayDialogTitle() string { return In(i18n.Locale()).RelayDialogTitle() }
-
-// RelayDialogTitle says "Self-hosted relay"
-// in the language of msgs.
-func (msgs Messages) RelayDialogTitle() string {
-	return Catalog.Format(msgs.locale, "relayDialogTitle", nil)
-}
-
-// RelayDialogBody says "Run gexi-relay on a server you own, then paste what `gexi-relay init` prints."
-// in the language the app shows.
-func RelayDialogBody() string { return In(i18n.Locale()).RelayDialogBody() }
-
-// RelayDialogBody says "Run gexi-relay on a server you own, then paste what `gexi-relay init` prints."
-// in the language of msgs.
-func (msgs Messages) RelayDialogBody() string {
-	return Catalog.Format(msgs.locale, "relayDialogBody", nil)
-}
-
-// RelayAddressPlaceholder says "relay.example.com:47825"
-// in the language the app shows.
-func RelayAddressPlaceholder() string { return In(i18n.Locale()).RelayAddressPlaceholder() }
-
-// RelayAddressPlaceholder says "relay.example.com:47825"
-// in the language of msgs.
-func (msgs Messages) RelayAddressPlaceholder() string {
-	return Catalog.Format(msgs.locale, "relayAddressPlaceholder", nil)
-}
-
-// RelayTunnelPlaceholder says "mac"
-// in the language the app shows.
-func RelayTunnelPlaceholder() string { return In(i18n.Locale()).RelayTunnelPlaceholder() }
-
-// RelayTunnelPlaceholder says "mac"
-// in the language of msgs.
-func (msgs Messages) RelayTunnelPlaceholder() string {
-	return Catalog.Format(msgs.locale, "relayTunnelPlaceholder", nil)
-}
-
-// RelayURLPlaceholder says "https://relay.example.com"
-// in the language the app shows.
-func RelayURLPlaceholder() string { return In(i18n.Locale()).RelayURLPlaceholder() }
-
-// RelayURLPlaceholder says "https://relay.example.com"
-// in the language of msgs.
-func (msgs Messages) RelayURLPlaceholder() string {
-	return Catalog.Format(msgs.locale, "relayURLPlaceholder", nil)
-}
-
-// RelayTokenPlaceholder says "Token from gexi-relay init"
-// in the language the app shows.
-func RelayTokenPlaceholder() string { return In(i18n.Locale()).RelayTokenPlaceholder() }
-
-// RelayTokenPlaceholder says "Token from gexi-relay init"
-// in the language of msgs.
-func (msgs Messages) RelayTokenPlaceholder() string {
-	return Catalog.Format(msgs.locale, "relayTokenPlaceholder", nil)
-}
-
-// RelayFingerprintPlaceholder says "SHA-256 fingerprint"
-// in the language the app shows.
-func RelayFingerprintPlaceholder() string { return In(i18n.Locale()).RelayFingerprintPlaceholder() }
-
-// RelayFingerprintPlaceholder says "SHA-256 fingerprint"
-// in the language of msgs.
-func (msgs Messages) RelayFingerprintPlaceholder() string {
-	return Catalog.Format(msgs.locale, "relayFingerprintPlaceholder", nil)
-}
-
-// RelayTokenLabel says "Token"
-// in the language the app shows.
-func RelayTokenLabel() string { return In(i18n.Locale()).RelayTokenLabel() }
-
-// RelayTokenLabel says "Token"
-// in the language of msgs.
-func (msgs Messages) RelayTokenLabel() string {
-	return Catalog.Format(msgs.locale, "relayTokenLabel", nil)
-}
-
-// RelayFingerprintLabel says "Certificate fingerprint"
-// in the language the app shows.
-func RelayFingerprintLabel() string { return In(i18n.Locale()).RelayFingerprintLabel() }
-
-// RelayFingerprintLabel says "Certificate fingerprint"
-// in the language of msgs.
-func (msgs Messages) RelayFingerprintLabel() string {
-	return Catalog.Format(msgs.locale, "relayFingerprintLabel", nil)
-}
-
-// RelayAddressMissing says "Enter the relay address."
-// in the language the app shows.
-func RelayAddressMissing() string { return In(i18n.Locale()).RelayAddressMissing() }
-
-// RelayAddressMissing says "Enter the relay address."
-// in the language of msgs.
-func (msgs Messages) RelayAddressMissing() string {
-	return Catalog.Format(msgs.locale, "relayAddressMissing", nil)
-}
-
-// RelayTunnelMissing says "Enter the tunnel name."
-// in the language the app shows.
-func RelayTunnelMissing() string { return In(i18n.Locale()).RelayTunnelMissing() }
-
-// RelayTunnelMissing says "Enter the tunnel name."
-// in the language of msgs.
-func (msgs Messages) RelayTunnelMissing() string {
-	return Catalog.Format(msgs.locale, "relayTunnelMissing", nil)
-}
-
-// RelayTokenMissing says "Enter the tunnel token."
-// in the language the app shows.
-func RelayTokenMissing() string { return In(i18n.Locale()).RelayTokenMissing() }
-
-// RelayTokenMissing says "Enter the tunnel token."
-// in the language of msgs.
-func (msgs Messages) RelayTokenMissing() string {
-	return Catalog.Format(msgs.locale, "relayTokenMissing", nil)
-}
-
-// RelayFingerprintMissing says "The fingerprint must be 64 hex characters; copy the one gexi-relay printed."
-// in the language the app shows.
-func RelayFingerprintMissing() string { return In(i18n.Locale()).RelayFingerprintMissing() }
-
-// RelayFingerprintMissing says "The fingerprint must be 64 hex characters; copy the one gexi-relay printed."
-// in the language of msgs.
-func (msgs Messages) RelayFingerprintMissing() string {
-	return Catalog.Format(msgs.locale, "relayFingerprintMissing", nil)
-}
-
-// RelaySave says "Save"
-// in the language the app shows.
-func RelaySave() string { return In(i18n.Locale()).RelaySave() }
-
-// RelaySave says "Save"
-// in the language of msgs.
-func (msgs Messages) RelaySave() string {
-	return Catalog.Format(msgs.locale, "relaySave", nil)
-}
-
 // SettingsRemoteCodeValid says "Valid for 10 minutes."
 // in the language the app shows.
 func SettingsRemoteCodeValid() string { return In(i18n.Locale()).SettingsRemoteCodeValid() }
@@ -4126,16 +3918,6 @@ func SettingsRemoteCodeValid() string { return In(i18n.Locale()).SettingsRemoteC
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteCodeValid() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteCodeValid", nil)
-}
-
-// SettingsRemoteCodeExpired says "Expired; make a new one."
-// in the language the app shows.
-func SettingsRemoteCodeExpired() string { return In(i18n.Locale()).SettingsRemoteCodeExpired() }
-
-// SettingsRemoteCodeExpired says "Expired; make a new one."
-// in the language of msgs.
-func (msgs Messages) SettingsRemoteCodeExpired() string {
-	return Catalog.Format(msgs.locale, "settingsRemoteCodeExpired", nil)
 }
 
 // SettingsPermissions says "Permissions"
@@ -4322,16 +4104,6 @@ func PermissionsRestartHint() string { return In(i18n.Locale()).PermissionsResta
 // in the language of msgs.
 func (msgs Messages) PermissionsRestartHint() string {
 	return Catalog.Format(msgs.locale, "permissionsRestartHint", nil)
-}
-
-// RemoteViaRelay says "Connecting through {host}."
-// in the language the app shows.
-func RemoteViaRelay(host string) string { return In(i18n.Locale()).RemoteViaRelay(host) }
-
-// RemoteViaRelay says "Connecting through {host}."
-// in the language of msgs.
-func (msgs Messages) RemoteViaRelay(host string) string {
-	return Catalog.Format(msgs.locale, "remoteViaRelay", map[string]any{"host": host})
 }
 
 // RemoteCodeOnlyHint says "Enter the 6-digit code shown on the other Mac or phone."

@@ -8,6 +8,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 )
 
 // streamBackend plays the host's panes for the stream test: each read hands
@@ -72,6 +75,10 @@ func (s *streamBackend) remoteDispatch(req controlRequest) controlResponse {
 	if raw, ok := req.Params["rows"]; ok {
 		_ = json.Unmarshal(raw, &rows)
 	}
+	// The host's own grid is 120x40 whatever the client's card holds: a
+	// client that sent a size would show up in s.sizes, and the host never
+	// takes one.
+	cols, rows = 120, 40
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reads++
@@ -139,7 +146,7 @@ func TestRemoteStreamPushesFrames(t *testing.T) {
 	stop := make(chan struct{})
 
 	// The mirror starts with a snapshot of the host's screen.
-	v, ok := rc.nextPushedView(p, stop, 80, 24, true)
+	v, ok := rc.nextPushedView(p, stop, true)
 	if !ok {
 		t.Fatal("first pushed view: stream did not come up")
 	}
@@ -148,7 +155,7 @@ func TestRemoteStreamPushesFrames(t *testing.T) {
 	}
 
 	// The next chunk arrives over the same connection, without asking.
-	next, ok := rc.nextPushedView(p, stop, 80, 24, false)
+	next, ok := rc.nextPushedView(p, stop, false)
 	if !ok {
 		t.Fatal("second frame: stream did not come up")
 	}
@@ -174,7 +181,7 @@ func TestRemoteStreamPushesFrames(t *testing.T) {
 	// check.
 	start := time.Now()
 	backend.poke()
-	quick, ok := rc.nextPushedView(p, stop, 80, 24, false)
+	quick, ok := rc.nextPushedView(p, stop, false)
 	if !ok {
 		t.Fatal("write after quiet: stream did not come up")
 	}
@@ -206,7 +213,7 @@ func TestRemoteStreamRejectsUnpaired(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 
-	if _, ok := rc.nextPushedView(p, stop, 80, 24, true); ok {
+	if _, ok := rc.nextPushedView(p, stop, true); ok {
 		t.Fatal("an unpaired device should not get frames")
 	}
 }
@@ -234,5 +241,65 @@ func TestMergeViews(t *testing.T) {
 	}
 	if merged.Data != "ycd" {
 		t.Fatalf("data after a reset frame = %q, want the output that followed it", merged.Data)
+	}
+}
+
+// The host's grid must survive: this Mac's view only supplies cell metrics.
+// This builds the pane the way the app does, so a terminal created without
+// ResizeByConn fails here rather than only on screen.
+func TestRemoteMirrorKeepsHostGrid(t *testing.T) {
+	ws := &workspace{settings: defaultSettings()}
+	rc := &remoteConn{ws: ws, host: remoteHost{Address: "h:1"}}
+	p := rc.newPane(&session{remote: &remoteSessionLink{panes: map[string]*pane{}}}, "p")
+	if p == nil || p.term == nil {
+		t.Fatal("the remote pane did not build a terminal")
+	}
+	defer p.term.Close()
+	defer p.remote.sink.Close()
+
+	// What the host streamed: a 100x30 screen.
+	p.term.Resize(100, 30)
+
+	// Draw it in a card far smaller than the host's screen. A view would
+	// normally resize the screen to its own grid; the mirror must keep the
+	// host's 100x30 so both windows hold the same lines.
+	tester := ui.NewTester(func(c *ui.Context) {
+		terminal.View(c, p.term).Width(320).Height(180)
+	}, 320, 180)
+	tester.Frame()
+	tester.Advance(200 * time.Millisecond)
+	tester.Frame()
+	if c, r := p.term.Size(); c != 100 || r != 30 {
+		t.Fatalf("the card reflowed the mirror to %dx%d, want the host's 100x30", c, r)
+	}
+}
+
+// mirrorSize is the host's grid in this Mac's cells, so the drawn text is
+// this Mac's font size rather than a scaled-down copy.
+func TestMirrorSizeUsesLocalCells(t *testing.T) {
+	ws := &workspace{paneCellW: 8, paneCellH: 17}
+	p := &pane{remote: &remotePaneLink{viewW: 800, viewH: 400}}
+	sink := newRemoteSink(nil, "p", make(chan struct{}, 1))
+	defer sink.Close()
+	term, err := terminal.New(terminal.Options{Conn: sink, ResizeByConn: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	term.Resize(100, 30)
+	p.term = term
+
+	w, h := mirrorSize(ws, p)
+	if want := 2*panePadX + 8*100; w != want {
+		t.Fatalf("width = %v, want %v (100 cols at 8pt)", w, want)
+	}
+	if want := 2*panePadY + 17*30; h != want {
+		t.Fatalf("height = %v, want %v (30 rows at 17pt)", h, want)
+	}
+
+	// Before any grid arrives the host's own view size is used, not a guess.
+	empty := &pane{remote: &remotePaneLink{viewW: 800, viewH: 400}}
+	if w, h := mirrorSize(ws, empty); w != 800 || h != 400 {
+		t.Fatalf("unsized mirror = %vx%v, want the host view 800x400", w, h)
 	}
 }

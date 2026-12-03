@@ -36,24 +36,20 @@ const (
 type streamRequest struct {
 	Op       string `json:"op"`
 	Pane     string `json:"pane"`
-	Cols     int    `json:"cols"`
-	Rows     int    `json:"rows"`
 	Snapshot bool   `json:"snapshot"`
 }
 
 // streamWatch is one pane the client sees: the read offset this side keeps
-// for it, the grid the client fits it at, and what the last frame said, so a
-// resize with no output still goes out.
+// for it, and what the last frame said, so a title or a directory that
+// changed with no output still goes out.
 type streamWatch struct {
 	id       string
-	cols     int
-	rows     int
 	offset   int64
 	snapshot bool
 
-	// dirty carries a change the client asked for: a new grid, or a mirror
-	// that starts over. A pane with nothing to say waits on the program's
-	// output instead, so a quiet mirror costs the main thread nothing.
+	// dirty carries a change the client asked for: a mirror that starts
+	// over. A pane with nothing to say waits on the program's output
+	// instead, so a quiet mirror costs the main thread nothing.
 	dirty     chan struct{}
 	sent      bool
 	lastCols  int
@@ -120,7 +116,7 @@ func (h *remoteHandler) stream(rw http.ResponseWriter, r *http.Request) {
 			}
 			switch req.Op {
 			case "watch":
-				s.watch(req.Pane, req.Cols, req.Rows, req.Snapshot)
+				s.watch(req.Pane, req.Snapshot)
 			case "unwatch":
 				s.unwatch(req.Pane)
 			}
@@ -141,7 +137,7 @@ func (h *remoteHandler) stream(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *streamServer) watch(pane string, cols, rows int, snapshot bool) {
+func (s *streamServer) watch(pane string, snapshot bool) {
 	if pane == "" {
 		return
 	}
@@ -157,10 +153,6 @@ func (s *streamServer) watch(pane string, cols, rows int, snapshot bool) {
 		go s.runPane(pane, w)
 	}
 	changed := false
-	if cols > 0 && rows > 0 && (w.cols != cols || w.rows != rows) {
-		w.cols, w.rows = cols, rows
-		changed = true
-	}
 	if snapshot && !w.snapshot {
 		w.snapshot = true
 		changed = true
@@ -232,9 +224,6 @@ func (s *streamServer) frame(pane string, watching *streamWatch) bool {
 		return false
 	}
 	params := map[string]any{"pane": pane, "offset": w.offset}
-	if w.cols > 0 && w.rows > 0 {
-		params["cols"], params["rows"] = w.cols, w.rows
-	}
 	if w.snapshot {
 		params["snapshot"] = true
 	}

@@ -127,12 +127,17 @@ connections; allow it, or the address will not answer. The connection is plain
 HTTP guarded by the token pairing handed out; it is not meant for networks you
 do not trust.
 
-**Settings → Remote → Self-hosted relay** reaches the same Mac from anywhere
-through a relay you run yourself (`cmd/gexi-relay`, also in `deploy/relay`).
-The Mac dials out to the relay over TLS and pins its certificate, so no public
-address or router rule is needed, and clients no longer share a network with
-it. The relay only forwards to the gexi that claimed its tunnel; pairing codes
-and device tokens still live on the Mac. See `deploy/relay/README.md`.
+**Tailscale** reaches the same Mac from anywhere. With both Macs signed in to
+the same tailnet, Settings → Remote lists the Macs on it, and adding one pairs
+with the usual six-digit code; from then on the link dials the Mac's tailnet
+address, which does not change with the network. No public address, port
+forward, or server of ours is involved: Tailscale carries the link over
+WireGuard and gexi reads the peer list from `tailscale status`.
+
+Another Mac's pane is drawn on its host's grid in this Mac's font: the two
+windows hold the same rows and columns, and text is never scaled down to fit.
+A card smaller than the screen scrolls rather than reflowing the terminal on
+the other end.
 
 ### Worktrees and pull requests
 

@@ -19,10 +19,11 @@ import (
 	"time"
 )
 
-// Remote access, on the local network: another gexi, or a phone's browser,
-// reaches this Mac with a pairing code and then talks the same JSON protocol
-// the control socket speaks. There is no relay, no ssh, and no public port:
-// both ends sit on the same Wi-Fi, and only a paired device gets in.
+// Remote access: another gexi, or a phone's browser, reaches this Mac with a
+// pairing code and then talks the same JSON protocol the control socket
+// speaks. Over one Wi-Fi it dials the LAN address; between networks it dials
+// the Mac's tailnet address, which Tailscale keeps reachable without a port
+// forward or a server of ours. Only a paired device gets in either way.
 
 const remotePort = 47823
 
@@ -44,11 +45,15 @@ type remoteHost struct {
 	Name    string `json:"name"`
 	Address string `json:"address"`
 	Token   string `json:"token"`
+	// Tailnet is the Mac's name on the user's tailnet, kept apart from Name:
+	// the user may rename the host here, and the tailnet address is still
+	// the one to dial when it moves.
+	Tailnet string `json:"tailnet,omitempty"`
 	// LAN are the addresses the Mac had on its own networks when we paired;
-	// the link tries them before the relay, and drops them when it moves.
+	// the link tries the tailnet first, then these, and drops them when it
+	// moves.
 	LAN []string `json:"lan,omitempty"`
-	// Secure dials the host over TLS, as a self-hosted relay or any other
-	// https:// address does.
+	// Secure dials the host over TLS, as an https:// address does.
 	Secure bool `json:"secure,omitempty"`
 }
 
@@ -157,8 +162,8 @@ func (h *remoteHandler) pair(rw http.ResponseWriter, r *http.Request) {
 		TokenHash: hashRemoteToken(token),
 		PairedAt:  time.Now().Format(time.RFC3339),
 	})
-	// The Mac's LAN addresses come back with the token, so a client that
-	// paired through the relay can try the local network first next time.
+	// The Mac's LAN addresses come back with the token, so a client can try
+	// the local network first next time.
 	writeJSON(rw, http.StatusOK, map[string]any{
 		"token":     token,
 		"host":      h.backend.remoteName(),
@@ -458,17 +463,14 @@ func (w *workspace) setRemoteEnabled(on bool) {
 		w.regenerateRemoteCodeLocked()
 	}
 	w.settings.save()
-	// The relay may still need the server: turning LAN access off must not
-	// take it away from a link that is up.
 	w.syncRemoteServer()
 	w.invalidate()
 	w.invalidateSettings()
 }
 
-// remoteServerNeeded reports whether anything is asking for this Mac's HTTP
-// server: the local network, or a self-hosted relay.
+// remoteServerNeeded reports whether this Mac's HTTP server should be up.
 func (w *workspace) remoteServerNeeded() bool {
-	return w.settings.RemoteEnabled || w.settings.RelayEnabled
+	return w.settings.RemoteEnabled
 }
 
 // syncRemoteServer starts or stops the server to match the settings.
@@ -548,9 +550,7 @@ func (w *workspace) remoteOnMain(fn func()) {
 
 func (w *workspace) remoteEnabled() bool {
 	var on bool
-	// A relay serves the same pages: a Mac reachable only through one is
-	// still on, even with the LAN switch off (or hidden).
-	w.remoteOnMain(func() { on = w.settings.RemoteEnabled || w.settings.RelayEnabled })
+	w.remoteOnMain(func() { on = w.settings.RemoteEnabled })
 	return on
 }
 

@@ -13,11 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -43,8 +42,7 @@ type remoteClient struct {
 	Name    string
 	Address string
 	Token   string
-	// Secure dials the host over TLS: a self-hosted relay or any other
-	// address the user reached with https://.
+	// Secure dials the host over TLS, as an https:// address does.
 	Secure bool
 }
 
@@ -190,7 +188,7 @@ type remoteStreamView struct {
 var remoteProbeHTTP = &http.Client{Timeout: 700 * time.Millisecond}
 
 // reachable reports whether addr answers as this host, over plain HTTP: the
-// LAN addresses a Mac reports are its own server, not the relay.
+// LAN addresses a Mac reports are its own server.
 func (c remoteClient) reachable(addr string) bool {
 	body, err := json.Marshal(map[string]any{
 		"id": newID(), "method": "ping", "params": map[string]any{},
@@ -334,7 +332,7 @@ func pairRemoteHost(address string, secure bool, code, name string) (remoteHost,
 // normalizeRemoteAddress takes what the user typed and makes an address the
 // client can dial: host:port, with the remote port when they left it out.
 // The scheme decides both TLS and the port a bare host gets, so an https://
-// relay address never falls back to the cleartext port.
+// https:// address never falls back to the cleartext port.
 func normalizeRemoteAddress(raw string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -371,20 +369,6 @@ func defaultPortFor(secure bool) string {
 	return strconv.Itoa(remotePort)
 }
 
-// relayClientURL is where another device reaches this Mac when it goes
-// through the self-hosted relay, and empty when it does not.
-func (w *workspace) relayClientURL() string {
-	// A build that knows a relay answers at it even when this Mac is not the
-	// one hosting the tunnel: the code is still all a device types.
-	if builtinRelayURL != "" {
-		return builtinRelayURL
-	}
-	if !w.settings.RelayEnabled || !w.settings.relay().ready() {
-		return ""
-	}
-	return strings.TrimSpace(w.settings.RelayURL)
-}
-
 // remoteAddressLabel is how a saved host's address reads in a menu or a list:
 // with the scheme when it is the one that decides TLS.
 func remoteAddressLabel(host remoteHost) string {
@@ -410,6 +394,9 @@ func (w *workspace) openHostDialog() {
 	} else {
 		w.hostCode = ""
 	}
+	// The Macs on the tailnet are the list to pick from, so the dialog is
+	// ready with them instead of asking for an address first.
+	w.refreshTailnet()
 	w.invalidate()
 }
 
@@ -426,32 +413,61 @@ func isPairingCode(s string) bool {
 }
 
 func (w *workspace) hostDialog(c *ui.Context, tk tokens) {
-	// A relay makes the address redundant: another device reaches this Mac
-	// there, so the dialog asks for the code alone.
-	relay := w.relayClientURL()
 	dialogFrame(c, tk, &w.hostOpen, 460, func() {
-		body := locales.RemoteAddBody()
-		if relay != "" {
-			body = ""
-		}
-		dialogHeading(c, tk, locales.RemoteAddTitle(), body)
+		dialogHeading(c, tk, locales.RemoteAddTitle(), locales.RemoteAddBody())
 		dialogBody(c, func() {
-			field := func(label, placeholder string, value *string) {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					dialogLabel(c, tk, label)
-					dialogInput(c, tk, value, placeholder)
-				})
+			// One Mac to pick, one code to type. Its name and address come
+			// from the tailnet, so neither is a field: a list of Macs is
+			// shorter to read than an address to copy, and it cannot be
+			// mistyped.
+			peers := w.tailnetPeers()
+			pickable := make([]tailscalePeerHost, 0, len(peers))
+			for _, peer := range peers {
+				if !peer.Self {
+					pickable = append(pickable, peer)
+				}
 			}
-			if relay != "" {
-				ui.Column(c).FillWidth().Children(func() {
-					dialogInput(c, tk, &w.hostCode, locales.RemoteAddCode()).
-						OnSubmit(func() { w.submitHost() })
-				})
+			if len(pickable) == 0 {
+				ui.Text(c, locales.RemoteAddTailnetNone()).FontSize(11).
+					TextColor(tk.MutedForeground)
 				dialogError(c, tk, w.hostErr)
 				return
 			}
-			field(locales.RemoteAddName(), locales.RemoteAddNamePlaceholder(), &w.hostName)
-			field(locales.RemoteAddAddress(), "192.168.1.23:"+strconv.Itoa(remotePort), &w.hostAddr)
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				dialogLabel(c, tk, locales.RemoteAddTailnet())
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					for _, peer := range pickable {
+						entry := peer
+						chosen := entry.Address == w.hostAddr
+						// The picked Mac is marked by a check as well as a
+						// surface: a wash alone is two shades off the
+						// dialog's own background and reads as nothing.
+						row := ui.Row(c).FillWidth().Height(30).Radius(6).Padding(0, 8, 0, 8).
+							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer)
+						if chosen {
+							row = row.Background(tk.Control)
+						}
+						row.OnClick(func() {
+							w.hostAddr = entry.Address
+							w.hostName = entry.Name
+							w.invalidate()
+						}).Children(func() {
+							ui.Box(c).Width(12).Height(12).Children(func() {
+								if chosen {
+									ui.Text(c, "✓").FontSize(11).FontWeight(600).
+										TextColor(tk.SystemAccent)
+								}
+							})
+							ui.Text(c, entry.Name).FontSize(12.5).TextColor(tk.Foreground).SingleLine()
+							ui.Spacer(c)
+							if !entry.Online {
+								ui.Text(c, locales.SettingsTailnetOffline()).FontSize(10).
+									TextColor(tk.MutedForeground)
+							}
+						})
+					}
+				})
+			})
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				dialogLabel(c, tk, locales.RemoteAddCode())
 				dialogInput(c, tk, &w.hostCode, "000000").OnSubmit(func() { w.submitHost() })
@@ -478,10 +494,6 @@ func (w *workspace) submitHost() {
 		return
 	}
 	raw := w.hostAddr
-	if strings.TrimSpace(raw) == "" {
-		// The relay's address stands in for one the user did not type.
-		raw = w.relayClientURL()
-	}
 	address, secure := normalizeRemoteAddress(raw)
 	code := strings.TrimSpace(w.hostCode)
 	name := strings.TrimSpace(w.hostName)
@@ -507,6 +519,9 @@ func (w *workspace) submitHost() {
 				w.invalidate()
 				return
 			}
+			// The tailnet name travels with the host: the address it was
+			// paired at is a lease, the name is not.
+			host.Tailnet = w.tailnetNameFor(host.Address)
 			w.addRemoteHost(host)
 			w.hostOpen = false
 			w.invalidate()
@@ -570,16 +585,10 @@ type remotePaneLink struct {
 	worktree     *remoteWorktree
 	worktreeBusy string
 	sink         *remoteSink
-	// viewW and viewH are the size the host laid its pane's view out at, and
-	// gridCols and gridRows the grid that size was drawn from: the mirror is
-	// shown at exactly that screen.
-	viewW, viewH       float32
-	gridCols, gridRows int
-	// cellW and cellH are a cell's size in DIPs, measured from those, and
-	// wantCols and wantRows the grid this card fits, sent with the watch so
-	// the other Mac takes it while its window is not the one in use.
-	cellW, cellH       float32
-	wantCols, wantRows atomic.Int32
+	// viewW and viewH are the size the host laid its pane's view out at, kept
+	// for a pane whose grid has not arrived yet: the mirror is then drawn at
+	// exactly that screen rather than at a guess.
+	viewW, viewH float32
 	// stream is the pane's poll loop while the canvas shows it, nil while it
 	// is off stage.
 	stream chan struct{}
@@ -612,8 +621,8 @@ type remoteConn struct {
 	streamRetry time.Time
 
 	// address is the route the calls go to now, and routeAt is when the
-	// routes were last tried: the LAN first, the relay when it does not
-	// answer.
+	// routes were last tried: the tailnet first, then the LAN, then the
+	// address it was saved with.
 	address string
 	routeAt time.Time
 }
@@ -732,9 +741,10 @@ func (rc *remoteConn) refreshLoop() {
 	}
 }
 
-// chooseRoute keeps the link on the route that answers: the Mac's LAN
-// address when this machine shares its network, the relay otherwise. It
-// rechecks now and then, and at once after a route fails.
+// chooseRoute keeps the link on the route that answers. A host saved with a
+// LAN address is first tried where its name says it is on the tailnet: the
+// same Mac reached through WireGuard works from any network, and its LAN
+// address only works under the same roof.
 func (rc *remoteConn) chooseRoute() {
 	if rc.address == "" {
 		rc.setRoute(rc.host.Address, rc.host.Secure)
@@ -744,6 +754,12 @@ func (rc *remoteConn) chooseRoute() {
 		return
 	}
 	rc.routeAt = time.Now()
+	if addr := rc.ws.tailnetAddressFor(rc.host); addr != "" {
+		if rc.client.reachable(addr) {
+			rc.setRoute(addr, false)
+			return
+		}
+	}
 	for _, addr := range rc.host.LAN {
 		if rc.client.reachable(addr) {
 			rc.setRoute(addr, false)
@@ -755,7 +771,7 @@ func (rc *remoteConn) chooseRoute() {
 
 // setRoute points the link at addr. A stream is redialed when the route
 // changes under it, so a Mac that comes home moves its mirrors to the LAN
-// too instead of keeping the relay's round trip.
+// too instead of keeping the longer route.
 func (rc *remoteConn) setRoute(addr string, secure bool) {
 	if rc.client.Address == addr && rc.client.Secure == secure {
 		rc.address = addr
@@ -787,7 +803,7 @@ func (rc *remoteConn) refresh() {
 	var sessions []remoteSession
 	err := rc.client.call("session.list", nil, &sessions)
 	if err != nil && rc.address != rc.host.Address {
-		// The LAN route just died; the relay is the one to try.
+		// The LAN route just died; the saved address is the one to try.
 		rc.setRoute(rc.host.Address, rc.host.Secure)
 		rc.routeAt = time.Time{}
 		rc.chooseRoute()
@@ -952,15 +968,21 @@ func (rc *remoteConn) newPane(s *session, paneID string) *pane {
 	}
 	sink := newRemoteSink(rc, paneID, p.remote.wake)
 	lightTheme, darkTheme := rc.ws.terminalThemes()
+	// ResizeByConn keeps the screen on the grid the host drew: the view
+	// only says how big a cell is here, so the other Mac's 80x24 stays
+	// 80x24 and this Mac draws it in its own font. Without it the view
+	// resized the screen to the card, and the two Macs reflowed each
+	// other's terminal.
 	term, err := terminal.New(terminal.Options{
-		Conn:        sink,
-		Scrollback:  4 << 20,
-		ImageLimit:  32 << 20,
-		Transparent: true,
-		Theme:       lightTheme,
-		DarkTheme:   darkTheme,
-		Font:        rc.ws.terminalTextFont(),
-		Padding:     terminal.Padding{X: 12, Y: 10},
+		Conn:         sink,
+		ResizeByConn: true,
+		Scrollback:   4 << 20,
+		ImageLimit:   32 << 20,
+		Transparent:  true,
+		Theme:        lightTheme,
+		DarkTheme:    darkTheme,
+		Font:         rc.ws.terminalTextFont(),
+		Padding:      terminal.Padding{X: 12, Y: 10},
 	})
 	if err != nil {
 		_ = sink.Close()
@@ -1072,20 +1094,17 @@ func (rc *remoteConn) streamLoop(p *pane, stop chan struct{}) {
 		default:
 		}
 		var view remoteStreamView
-		wantCols, wantRows := int(p.remote.wantCols.Load()), int(p.remote.wantRows.Load())
 		params := map[string]any{
 			"pane":     p.remote.id,
 			"offset":   offset,
 			"snapshot": snapshot,
 		}
-		if wantCols > 0 && wantRows > 0 {
-			params["cols"], params["rows"] = wantCols, wantRows
-		}
-		// The host keeps its own screen size: this pane is laid out like a
-		// local one, at this window's size, and the bytes are shown in it.
+		// The host keeps its own grid: this pane shows that screen in this
+		// Mac's cells, so nothing about this window's size goes to the host
+		// and no window resized here reflows the terminal there.
 		pushed := false
 		err := error(nil)
-		if v, ok := rc.nextPushedView(p, stop, wantCols, wantRows, snapshot); ok {
+		if v, ok := rc.nextPushedView(p, stop, snapshot); ok {
 			view = v
 			pushed = true
 		} else {
@@ -1113,10 +1132,8 @@ func (rc *remoteConn) streamLoop(p *pane, stop chan struct{}) {
 		if view.ViewW != viewW || view.ViewH != viewH {
 			w, h := view.ViewW, view.ViewH
 			viewW, viewH = w, h
-			gc, gr := cols, rows
 			rc.update(func() {
 				p.remote.viewW, p.remote.viewH = w, h
-				p.remote.gridCols, p.remote.gridRows = gc, gr
 			})
 		}
 		if view.Reset {
@@ -1735,48 +1752,26 @@ type remoteSink struct {
 	once   sync.Once
 }
 
-// wantGrid is the terminal size the card aw by ah fits: what the other Mac's
-// pane is asked to take while this window is the one in use.
-func (l *remotePaneLink) wantGrid(aw, ah float32) (int, int) {
-	cw, ch := l.cellW, l.cellH
-	if cw <= 0 {
-		cw = 7.55
-	}
-	if ch <= 0 {
-		ch = 19.2
-	}
-	cols := int((aw-24)/cw) - 1
-	rows := int((ah-20)/ch) - 1
-	if cols < 10 {
-		cols = 10
-	}
-	if rows < 3 {
-		rows = 3
-	}
-	return cols, rows
-}
-
-// measureCell takes a cell's size from the first stream that names the
-// host's view: the same font draws both ends.
-func (l *remotePaneLink) measureCell() {
-	if l.cellW == 0 && l.viewW > 24 && l.gridCols > 0 {
-		l.cellW = (l.viewW - 24) / float32(l.gridCols)
-	}
-	if l.cellH == 0 && l.viewH > 20 && l.gridRows > 0 {
-		l.cellH = (l.viewH - 20) / float32(l.gridRows)
-	}
-}
-
-// mirrorSize is the size the other Mac's screen is drawn at here: the size
-// that Mac laid its view out at, and a guess before the first stream names
-// it.
-func mirrorSize(p *pane) (float32, float32) {
-	if p != nil && p.remote != nil && p.remote.viewW > 0 && p.remote.viewH > 0 {
-		return p.remote.viewW, p.remote.viewH
+// mirrorSize is the size the other Mac's screen is drawn at here: its grid,
+// in this Mac's cells. The grid is the host's, so the two windows hold the
+// same rows and columns and every line breaks in the same place; the cell is
+// this Mac's, so the text is this Mac's own size instead of a scaled-down
+// copy of the host's. A pane that has not heard its grid yet is drawn at the
+// size the host last laid its view out at.
+func mirrorSize(w *workspace, p *pane) (float32, float32) {
+	if p == nil {
+		return 0, 0
 	}
 	cols, rows := 0, 0
-	if p != nil && p.term != nil {
+	if p.term != nil {
 		cols, rows = p.term.Size()
+	}
+	if cols > 0 && rows > 0 && w != nil && w.paneCellW > 0 && w.paneCellH > 0 {
+		return 2*panePadX + w.paneCellW*float32(cols),
+			2*panePadY + w.paneCellH*float32(rows)
+	}
+	if p.remote != nil && p.remote.viewW > 0 && p.remote.viewH > 0 {
+		return p.remote.viewW, p.remote.viewH
 	}
 	return float32(max(cols, 80))*7.55 + 24, float32(max(rows, 24))*19.2 + 20
 }
@@ -1797,9 +1792,10 @@ func newRemoteSink(rc *remoteConn, paneID string, wake chan struct{}) *remoteSin
 // Resize makes the sink a sized connection: the terminal keeps the size the
 // host gave it, and the view tells the host's grid, not its own, where the
 // cells go.
-// Resize is where a local pane's pty would be told the size. The mirror
-// takes the card's size itself, like any other terminal view, so there is
-// nothing to tell and nothing leaves this Mac.
+// Resize is where a local pane's pty would be told the size. The screen here
+// keeps the grid the host drew, and the view only measures its cells, so
+// there is nothing to tell and nothing leaves this Mac: a window resized
+// here never reflows the terminal on the other end.
 func (c *remoteSink) Resize(cols, rows int) error { return nil }
 
 func (c *remoteSink) Read(p []byte) (int, error) {

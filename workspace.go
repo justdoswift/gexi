@@ -396,24 +396,14 @@ type workspace struct {
 	hostCode       string
 	hostErr        string
 	hostBusy       bool
-
-	// Self-hosted relay: the link this Mac keeps to a server the user runs,
-	// its status for the settings page, and the dialog that edits it.
-	relay         *relayLink
-	relayState    string
-	relayDetail   string
-	relayOpen     bool
-	relayAdvanced bool
-	// relayProvisioned says the Mac's relay came from relay.json, so the
-	// settings page leaves it out entirely.
-	relayProvisioned bool
-	relayHost        bool
-	relayErr         string
-	relayAddr        string
-	relayTunnel      string
-	relayURL         string
-	relayToken       string
-	relayPrint       string
+	// tailnet is what `tailscale status` last reported, read off the main
+	// thread: the peers it lists are the Macs the add dialog offers. err is
+	// why it could not be read, which the page says instead of an empty
+	// list.
+	tailnet     tailscaleStatus
+	tailnetAt   time.Time
+	tailnetErr  string
+	tailnetBusy bool
 
 	// Permissions: the rows Settings › Permissions draws, whether they have
 	// been checked this run, and whether a check is in flight.
@@ -436,11 +426,6 @@ func newWorkspace() *workspace {
 		remoteConns:      map[string]*remoteConn{},
 		worktreeRestores: map[string][]string{},
 	}
-	// A build that knows a relay hides the relay settings everywhere; only
-	// the Mac named in relay_builtin.go hides the LAN switch too, because
-	// only it is reachable through the relay.
-	w.relayProvisioned = builtinRelayURL != ""
-	w.relayHost = builtinRelayEnabled()
 	w.appActive.Store(true)
 	return w
 }
@@ -1571,7 +1556,7 @@ func (w *workspace) flashAction(message, label string, action func()) {
 
 // onMain runs fn on the UI thread and waits, so the control server can read
 // and change the model without touching it off-thread. The UI thread's own
-// callbacks call it too, as starting the relay does: RunOnMain runs fn on the
+// callbacks call it too, as a page's own read does: RunOnMain runs fn on the
 // spot there instead of posting it to a queue only that thread can drain,
 // which would wait forever. The redraw is posted either way.
 func (w *workspace) onMain(fn func()) {

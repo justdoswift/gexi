@@ -85,16 +85,6 @@ type appSettings struct {
 	RemoteCodeAt  string         `json:"remoteCodeAt"`
 	RemoteDevices []remoteDevice `json:"remoteDevices"`
 	RemoteHosts   []remoteHost   `json:"remoteHosts"`
-
-	// The self-hosted relay: a server the user runs, which this Mac keeps a
-	// link to so it can be reached without a public address or a router
-	// rule. RelayURL is what clients type, shown only so it can be copied.
-	RelayEnabled     bool   `json:"relayEnabled"`
-	RelayAddress     string `json:"relayAddress"`
-	RelayTunnel      string `json:"relayTunnel"`
-	RelayToken       string `json:"relayToken"`
-	RelayFingerprint string `json:"relayFingerprint"`
-	RelayURL         string `json:"relayURL"`
 }
 
 const (
@@ -173,10 +163,7 @@ func loadSettings() appSettings {
 	}
 	// Remote access needs the code clients pair with; a settings file from
 	// before the feature, or a hand-edited one, gets a fresh code.
-	// A build with a relay compiled in is already on: no settings page
-	// turns it on, and no file on the Mac is needed for it.
-	applyBuiltinRelay(&s)
-	if (s.RemoteEnabled || s.RelayEnabled) && len(s.RemoteCode) != 6 {
+	if s.RemoteEnabled && len(s.RemoteCode) != 6 {
 		s.RemoteCode = newPairingCode()
 		s.RemoteCodeAt = time.Now().Format(time.RFC3339)
 	}
@@ -616,67 +603,83 @@ func (w *workspace) notificationsPage(c *ui.Context, tk tokens) {
 	})
 }
 
-// remotePage is Settings › Remote: this Mac's own server, and the Macs it
-// reaches.
+// remotePage is Settings › Remote. It answers two questions and nothing
+// else: may another device reach this Mac, and which Macs may this one open.
+// A Mac is reached at its tailnet name, so there is no address to read or
+// type, and nothing of ours sits in the middle.
 func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 	sectionLabel(c, tk, locales.SettingsRemoteThisMac())
 	settingsCard(c, tk, func() {
-		// A build with a relay compiled in is always reachable through it,
-		// so the LAN toggle would only be a switch that changes nothing the
-		// page above it shows.
-		if !w.relayHost {
-			w.settingRowView(c, tk, settingRow{
-				title:  locales.SettingsRemoteAllow(),
-				detail: locales.SettingsRemoteAllowDetail(),
-				on:     w.settings.RemoteEnabled,
-				toggle: func() { w.setRemoteEnabled(!w.settings.RemoteEnabled) },
-			})
-			cardDivider(c, tk)
+		detail := locales.SettingsRemoteAllowDetail()
+		if w.remoteErr != "" {
+			detail = locales.SettingsRemoteFailed(w.remoteErr)
 		}
+		w.settingRowView(c, tk, settingRow{
+			title:  locales.SettingsRemoteAllow(),
+			detail: detail,
+			on:     w.settings.RemoteEnabled,
+			toggle: func() { w.setRemoteEnabled(!w.settings.RemoteEnabled) },
+		})
 		if !w.remoteServerNeeded() {
 			return
 		}
-		if w.settings.RemoteEnabled || w.relayClientURL() != "" {
-			w.remoteAddressRow(c, tk)
-			cardDivider(c, tk)
-		}
 		cardDivider(c, tk)
 		w.remoteCodeRow(c, tk)
-		cardDivider(c, tk)
-		if len(w.settings.RemoteDevices) == 0 {
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Text(c, locales.SettingsRemoteNoDevices()).FontSize(12).
-					TextColor(tk.MutedForeground)
-			})
-			return
-		}
-		for _, device := range w.settings.RemoteDevices {
-			id := device.ID
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, device.Name).FontSize(13).TextColor(tk.Foreground)
-					ui.Text(c, remotePairedLabel(device.PairedAt)).FontSize(11).
-						TextColor(tk.MutedForeground)
-				})
-				ui.Spacer(c)
-				outlineButton(c, tk, locales.SettingsRemoteRemove(), func() {
-					w.removeRemoteDevice(id)
-					w.invalidateSettings()
-				})
-			})
-		}
 	})
 
+	// One list of Macs: the tailnet's, the ones already paired, and the door
+	// to another one. Splitting them into three sections made the page read
+	// like a form when the answer is usually one row.
 	sectionLabel(c, tk, locales.SettingsRemoteHosts())
 	settingsCard(c, tk, func() {
-		if len(w.settings.RemoteHosts) == 0 {
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
-					TextColor(tk.MutedForeground)
+		peers := w.tailnetPeers()
+		pickable := make([]tailscalePeerHost, 0, len(peers))
+		for _, peer := range peers {
+			if !peer.Self {
+				pickable = append(pickable, peer)
+			}
+		}
+		added := map[string]bool{}
+		for _, host := range w.settings.RemoteHosts {
+			added[host.Address] = true
+		}
+		rows := 0
+		for _, peer := range pickable {
+			entry := peer
+			// A Mac already paired is listed once, under the hosts below:
+			// the tailnet list is what can be added, and a name that appears
+			// twice with two different buttons reads as two Macs.
+			if added[entry.Address] {
+				continue
+			}
+			if rows > 0 {
+				cardDivider(c, tk)
+			}
+			rows++
+			ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
+				ui.Column(c).Gap(1).Children(func() {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, entry.Name).FontSize(13).TextColor(tk.Foreground).SingleLine()
+						if !entry.Online {
+							ui.Text(c, locales.SettingsTailnetOffline()).FontSize(10).
+								TextColor(tk.MutedForeground)
+						}
+					})
+					ui.Text(c, entry.Address).FontSize(11).
+						TextColor(tk.MutedForeground).SingleLine()
+				})
+				ui.Spacer(c)
+				outlineButton(c, tk, locales.SettingsTailnetAdd(), func() {
+					w.addTailnetHost(entry)
+				})
 			})
 		}
 		for _, entry := range w.settings.RemoteHosts {
 			host := entry
+			if rows > 0 {
+				cardDivider(c, tk)
+			}
+			rows++
 			ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
 				ui.Column(c).Gap(1).Children(func() {
 					ui.Text(c, host.Name).FontSize(13).TextColor(tk.Foreground)
@@ -692,6 +695,12 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 				})
 			})
 		}
+		if rows == 0 {
+			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
+				ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
+					TextColor(tk.MutedForeground)
+			})
+		}
 		cardDivider(c, tk)
 		ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
 			ui.Text(c, locales.SettingsRemoteAddHost()).FontSize(13).
@@ -701,63 +710,26 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 		})
 	})
 
-	// The relay's plumbing stays folded away: a Mac that has one set up
-	// only ever needs the code; the rest is setup nobody reads twice.
-	relayIncomplete := w.settings.RelayEnabled && !w.settings.relay().ready()
-	if !w.relayProvisioned {
-		ui.Row(c).Padding(2, 2, 6, 0).Children(func() {
-			ui.Text(c, locales.SettingsAdvanced()).FontSize(11).
-				TextColor(tk.MutedForeground).Cursor(ui.CursorPointer).
-				OnClick(func() {
-					w.relayAdvanced = !w.relayAdvanced
-					w.invalidateSettings()
-				})
-		})
-	}
-	if !w.relayProvisioned && (w.relayAdvanced || relayIncomplete) {
-		sectionLabel(c, tk, locales.SettingsRelaySection())
+	// Paired devices are what may reach this Mac: a Mac on the tailnet still
+	// needs one, so the list stays where it can be revoked.
+	if len(w.settings.RemoteDevices) > 0 {
+		sectionLabel(c, tk, locales.SettingsRemoteDevices())
 		settingsCard(c, tk, func() {
-			w.settingRowView(c, tk, settingRow{
-				title:  locales.SettingsRelayEnable(),
-				detail: locales.SettingsRelayEnableDetail(),
-				on:     w.settings.RelayEnabled,
-				toggle: func() { w.setRelayEnabled(!w.settings.RelayEnabled) },
-			})
-			if !w.settings.RelayEnabled {
-				return
-			}
-			cardDivider(c, tk)
-			status, color := w.relayStatus(tk)
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Text(c, status).FontSize(13).TextColor(color)
-					detail := w.settings.RelayAddress
-					if w.settings.RelayTunnel != "" {
-						detail += "  ·  " + w.settings.RelayTunnel
-					}
-					if w.relayDetail != "" {
-						detail += "  ·  " + w.relayDetail
-					}
-					ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground).
-						SingleLine()
-				})
-				ui.Spacer(c)
-				outlineButton(c, tk, locales.SettingsRelayEdit(), func() {
-					w.openRelayDialog()
-				})
-			})
-			if w.settings.RelayURL != "" {
-				cardDivider(c, tk)
+			for i, device := range w.settings.RemoteDevices {
+				if i > 0 {
+					cardDivider(c, tk)
+				}
+				id := device.ID
 				ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-					ui.Column(c).Gap(2).Children(func() {
-						ui.Text(c, locales.SettingsRelayURLLabel()).FontSize(13).
-							TextColor(tk.Foreground)
-						ui.Text(c, w.settings.RelayURL).FontSize(11).
-							TextColor(tk.MutedForeground).SingleLine()
+					ui.Column(c).Gap(1).Children(func() {
+						ui.Text(c, device.Name).FontSize(13).TextColor(tk.Foreground)
+						ui.Text(c, remotePairedLabel(device.PairedAt)).FontSize(11).
+							TextColor(tk.MutedForeground)
 					})
 					ui.Spacer(c)
-					outlineButton(c, tk, locales.SettingsRemoteCopy(), func() {
-						writeClipboard(w.settings.RelayURL)
+					outlineButton(c, tk, locales.SettingsRemoteRemove(), func() {
+						w.removeRemoteDevice(id)
+						w.invalidateSettings()
 					})
 				})
 			}
@@ -765,65 +737,30 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 	}
 }
 
-// remoteAddressRow is where another device reaches this Mac, with the
-// addresses in reach and a copy button.
-func (w *workspace) remoteAddressRow(c *ui.Context, tk tokens) {
-	addresses := lanAddresses()
-	// With a relay up, that address is the one another device types: the
-	// LAN ones would only work under the same roof, and the local port
-	// failing to bind does not change it.
-	throughRelay := false
-	if relay := w.relayClientURL(); relay != "" {
-		addresses = []string{relay}
-		throughRelay = true
-	}
-	detail := strings.Join(addresses, "  ")
-	color := tk.MutedForeground
-	if w.remoteErr != "" && !throughRelay {
-		detail = locales.SettingsRemoteFailed(w.remoteErr)
-		color = tk.Waiting
-	} else if len(addresses) == 0 {
-		detail = locales.SettingsRemoteNoNetwork()
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, locales.SettingsRemoteAddress()).FontSize(13).
-				TextColor(tk.Foreground)
-			ui.Text(c, detail).FontSize(11).TextColor(color)
-		})
-		ui.Spacer(c)
-		if (w.remoteErr == "" || throughRelay) && len(addresses) > 0 {
-			outlineButton(c, tk, locales.SettingsRemoteCopy(), func() {
-				writeClipboard(addresses[0])
-			})
-		}
-	})
-}
-
-// remoteCodeRow shows the six digits a client pairs with.
+// remoteCodeRow shows the six digits a client pairs with, or one button that
+// makes them: an expired code has nothing to show, so the row does not draw
+// dashes and an apology for them.
 func (w *workspace) remoteCodeRow(c *ui.Context, tk tokens) {
 	fresh := codeFresh(w.settings.RemoteCodeAt)
-	code := w.settings.RemoteCode
-	detail := locales.SettingsRemoteCodeDetail()
-	detailColor := tk.MutedForeground
-	if fresh {
-		detail += " " + locales.SettingsRemoteCodeValid()
-	} else {
-		// A code left on screen stops working, so the row stops showing
-		// digits that would not pair anyone.
-		code = "------"
-		detail = locales.SettingsRemoteCodeExpired()
-		detailColor = tk.Waiting
-	}
 	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
 			ui.Text(c, locales.SettingsRemoteCode()).FontSize(13).
 				TextColor(tk.Foreground)
-			ui.Text(c, detail).FontSize(11).TextColor(detailColor)
+			detail := locales.SettingsRemoteCodeDetail()
+			if fresh {
+				detail += " " + locales.SettingsRemoteCodeValid()
+			}
+			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground)
 		})
 		ui.Spacer(c)
-		ui.Text(c, code).Font("SF Mono, Menlo, monospace").
-			FontSize(18).TextColor(tk.Foreground)
+		if fresh {
+			ui.Text(c, w.settings.RemoteCode).Font("SF Mono, Menlo, monospace").
+				FontSize(18).TextColor(tk.Foreground)
+			outlineButton(c, tk, locales.SettingsRemoteRegenerate(), func() {
+				w.regenerateRemoteCode()
+			})
+			return
+		}
 		outlineButton(c, tk, locales.SettingsRemoteRegenerate(), func() {
 			w.regenerateRemoteCode()
 		})

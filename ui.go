@@ -224,9 +224,6 @@ func (w *workspace) view(c *ui.Context) {
 	if w.searchOpen {
 		w.searchDialog(c, tk)
 	}
-	if w.relayOpen {
-		w.relayDialog(c, tk)
-	}
 	if w.commitOpen {
 		w.commitDialog(c, tk)
 	}
@@ -1882,33 +1879,21 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 					el = ui.Text(c, p.wakeErr.Error()).Fill()
 				}
 			} else if p.remote != nil {
-				// A pane on another Mac shows that Mac's screen at that
-				// Mac's grid: scaled down to fit when the card is smaller,
-				// centered when it is bigger, so every part of the screen
-				// stays visible at a readable size. The grid this card fits
-				// goes with the watch, and the other Mac takes it while its
-				// own window is not in use.
+				// A pane on another Mac holds that Mac's grid in this Mac's
+				// cells: same rows and columns, same line breaks, drawn at
+				// this Mac's own font size rather than scaled to fit. The
+				// screen is centred when the card is larger and scrolls when
+				// it is smaller, so text is never shrunk into illegibility.
 				area := ui.Box(c).Fill().Clip()
 				area.Children(func() {
 					aw, ah := area.Bounds().W, area.Bounds().H
-					if aw > 0 && ah > 0 {
-						p.remote.measureCell()
-						cols, rows := p.remote.wantGrid(aw, ah)
-						p.remote.wantCols.Store(int32(cols))
-						p.remote.wantRows.Store(int32(rows))
+					natW, natH := mirrorSize(w, p)
+					left, top := float32(0), float32(0)
+					if natW > 0 && natH > 0 && aw > natW && ah > natH {
+						left, top = (aw-natW)/2, (ah-natH)/2
 					}
-					natW, natH := mirrorSize(p)
-					// That Mac's screen whole in this card: scaled down when
-					// its grid is wider or taller than the card, which it is
-					// while this window owns the grid, rather than cut off.
-					scale := float32(1)
-					if natW > 0 && natH > 0 && aw > 0 && ah > 0 {
-						scale = min(1, aw/natW, ah/natH)
-					}
-					left, top := (aw-natW*scale)/2, (ah-natH*scale)/2
 					el = terminal.View(c, p.term).Width(natW).Height(natH).
-						Absolute().Left(left).Top(top).
-						TransformOrigin(0, 0).Scale(scale, scale)
+						Absolute().Left(left).Top(top)
 				})
 				el = area
 			} else {
