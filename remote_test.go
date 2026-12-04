@@ -73,6 +73,8 @@ func (f *fakeRemoteBackend) paramsOf(name string) map[string]json.RawMessage {
 
 func (f *fakeRemoteBackend) remoteName() string { return "test-mac" }
 
+func (f *fakeRemoteBackend) tailnetNode() *tailnetNode { return nil }
+
 func (f *fakeRemoteBackend) remoteWake(string) (<-chan struct{}, func()) {
 	return make(chan struct{}), func() {}
 }

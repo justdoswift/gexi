@@ -3318,21 +3318,21 @@ func (msgs Messages) SettingsRemoteThisMac() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteThisMac", nil)
 }
 
-// SettingsRemoteAllow says "Allow this Mac to be reached"
+// SettingsRemoteAllow says "Allow other devices"
 // in the language the app shows.
 func SettingsRemoteAllow() string { return In(i18n.Locale()).SettingsRemoteAllow() }
 
-// SettingsRemoteAllow says "Allow this Mac to be reached"
+// SettingsRemoteAllow says "Allow other devices"
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteAllow() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteAllow", nil)
 }
 
-// SettingsRemoteAllowDetail says "Only paired Macs and phones can view sessions and type in them, over the same network or your tailnet."
+// SettingsRemoteAllowDetail says "Connected devices can view sessions and type in them."
 // in the language the app shows.
 func SettingsRemoteAllowDetail() string { return In(i18n.Locale()).SettingsRemoteAllowDetail() }
 
-// SettingsRemoteAllowDetail says "Only paired Macs and phones can view sessions and type in them, over the same network or your tailnet."
+// SettingsRemoteAllowDetail says "Connected devices can view sessions and type in them."
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteAllowDetail() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteAllowDetail", nil)
@@ -3358,11 +3358,11 @@ func (msgs Messages) SettingsRemoteCode() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteCode", nil)
 }
 
-// SettingsRemoteCodeDetail says "Enter it on the other Mac or phone."
+// SettingsRemoteCodeDetail says "Enter it on the other device."
 // in the language the app shows.
 func SettingsRemoteCodeDetail() string { return In(i18n.Locale()).SettingsRemoteCodeDetail() }
 
-// SettingsRemoteCodeDetail says "Enter it on the other Mac or phone."
+// SettingsRemoteCodeDetail says "Enter it on the other device."
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteCodeDetail() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteCodeDetail", nil)
@@ -3408,11 +3408,11 @@ func (msgs Messages) SettingsRemoteDevices() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteDevices", nil)
 }
 
-// SettingsRemoteNoHosts says "No Mac added yet."
+// SettingsRemoteNoHosts says "No Mac yet."
 // in the language the app shows.
 func SettingsRemoteNoHosts() string { return In(i18n.Locale()).SettingsRemoteNoHosts() }
 
-// SettingsRemoteNoHosts says "No Mac added yet."
+// SettingsRemoteNoHosts says "No Mac yet."
 // in the language of msgs.
 func (msgs Messages) SettingsRemoteNoHosts() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteNoHosts", nil)
@@ -3488,11 +3488,11 @@ func (msgs Messages) SettingsTailnetOn() string {
 	return Catalog.Format(msgs.locale, "settingsTailnetOn", nil)
 }
 
-// SettingsTailnetOff says "Not connected"
+// SettingsTailnetOff says "Off"
 // in the language the app shows.
 func SettingsTailnetOff() string { return In(i18n.Locale()).SettingsTailnetOff() }
 
-// SettingsTailnetOff says "Not connected"
+// SettingsTailnetOff says "Off"
 // in the language of msgs.
 func (msgs Messages) SettingsTailnetOff() string {
 	return Catalog.Format(msgs.locale, "settingsTailnetOff", nil)
@@ -3508,11 +3508,11 @@ func (msgs Messages) SettingsTailnetMissing() string {
 	return Catalog.Format(msgs.locale, "settingsTailnetMissing", nil)
 }
 
-// SettingsTailnetLoggedOut says "Tailscale is installed but not signed in."
+// SettingsTailnetLoggedOut says "Not signed in"
 // in the language the app shows.
 func SettingsTailnetLoggedOut() string { return In(i18n.Locale()).SettingsTailnetLoggedOut() }
 
-// SettingsTailnetLoggedOut says "Tailscale is installed but not signed in."
+// SettingsTailnetLoggedOut says "Not signed in"
 // in the language of msgs.
 func (msgs Messages) SettingsTailnetLoggedOut() string {
 	return Catalog.Format(msgs.locale, "settingsTailnetLoggedOut", nil)
@@ -3580,41 +3580,41 @@ func (msgs Messages) SettingsTailnetRefresh() string {
 	return Catalog.Format(msgs.locale, "settingsTailnetRefresh", nil)
 }
 
-// RemoteAddTailnetNone says "No Mac available. Sign both Macs in to the same Tailscale account first."
+// RemoteAddTailnetNone says "No other Mac on it."
 // in the language the app shows.
 func RemoteAddTailnetNone() string { return In(i18n.Locale()).RemoteAddTailnetNone() }
 
-// RemoteAddTailnetNone says "No Mac available. Sign both Macs in to the same Tailscale account first."
+// RemoteAddTailnetNone says "No other Mac on it."
 // in the language of msgs.
 func (msgs Messages) RemoteAddTailnetNone() string {
 	return Catalog.Format(msgs.locale, "remoteAddTailnetNone", nil)
 }
 
-// RemoteAddTailnet says "Macs on your tailnet"
+// RemoteAddTailnet says "On your tailnet"
 // in the language the app shows.
 func RemoteAddTailnet() string { return In(i18n.Locale()).RemoteAddTailnet() }
 
-// RemoteAddTailnet says "Macs on your tailnet"
+// RemoteAddTailnet says "On your tailnet"
 // in the language of msgs.
 func (msgs Messages) RemoteAddTailnet() string {
 	return Catalog.Format(msgs.locale, "remoteAddTailnet", nil)
 }
 
-// RemoteAddTitle says "Connect to another Mac"
+// RemoteAddTitle says "Connect a Mac"
 // in the language the app shows.
 func RemoteAddTitle() string { return In(i18n.Locale()).RemoteAddTitle() }
 
-// RemoteAddTitle says "Connect to another Mac"
+// RemoteAddTitle says "Connect a Mac"
 // in the language of msgs.
 func (msgs Messages) RemoteAddTitle() string {
 	return Catalog.Format(msgs.locale, "remoteAddTitle", nil)
 }
 
-// RemoteAddBody says "Pick a Mac from the list, then enter the 6-digit code shown in its Remote settings."
+// RemoteAddBody says "Pick one, or type an address."
 // in the language the app shows.
 func RemoteAddBody() string { return In(i18n.Locale()).RemoteAddBody() }
 
-// RemoteAddBody says "Pick a Mac from the list, then enter the 6-digit code shown in its Remote settings."
+// RemoteAddBody says "Pick one, or type an address."
 // in the language of msgs.
 func (msgs Messages) RemoteAddBody() string {
 	return Catalog.Format(msgs.locale, "remoteAddBody", nil)
@@ -3630,11 +3630,11 @@ func (msgs Messages) RemoteAddCode() string {
 	return Catalog.Format(msgs.locale, "remoteAddCode", nil)
 }
 
-// RemoteAddAddressMissing says "Pick a Mac from the list first."
+// RemoteAddAddressMissing says "Pick a Mac or type an address."
 // in the language the app shows.
 func RemoteAddAddressMissing() string { return In(i18n.Locale()).RemoteAddAddressMissing() }
 
-// RemoteAddAddressMissing says "Pick a Mac from the list first."
+// RemoteAddAddressMissing says "Pick a Mac or type an address."
 // in the language of msgs.
 func (msgs Messages) RemoteAddAddressMissing() string {
 	return Catalog.Format(msgs.locale, "remoteAddAddressMissing", nil)
@@ -4544,4 +4544,154 @@ func IslandNoProviders() string { return In(i18n.Locale()).IslandNoProviders() }
 // in the language of msgs.
 func (msgs Messages) IslandNoProviders() string {
 	return Catalog.Format(msgs.locale, "islandNoProviders", nil)
+}
+
+// SettingsRemoteAddress says "Reach this Mac at"
+// in the language the app shows.
+func SettingsRemoteAddress() string { return In(i18n.Locale()).SettingsRemoteAddress() }
+
+// SettingsRemoteAddress says "Reach this Mac at"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteAddress() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteAddress", nil)
+}
+
+// SettingsRemoteAddressDetail says "Enter this address on the other Mac."
+// in the language the app shows.
+func SettingsRemoteAddressDetail() string { return In(i18n.Locale()).SettingsRemoteAddressDetail() }
+
+// SettingsRemoteAddressDetail says "Enter this address on the other Mac."
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteAddressDetail() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteAddressDetail", nil)
+}
+
+// SettingsRemoteNoAddress says "No local address yet. Join a network first."
+// in the language the app shows.
+func SettingsRemoteNoAddress() string { return In(i18n.Locale()).SettingsRemoteNoAddress() }
+
+// SettingsRemoteNoAddress says "No local address yet. Join a network first."
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteNoAddress() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteNoAddress", nil)
+}
+
+// RemoteAddAddress says "Address"
+// in the language the app shows.
+func RemoteAddAddress() string { return In(i18n.Locale()).RemoteAddAddress() }
+
+// RemoteAddAddress says "Address"
+// in the language of msgs.
+func (msgs Messages) RemoteAddAddress() string {
+	return Catalog.Format(msgs.locale, "remoteAddAddress", nil)
+}
+
+// RemoteAddAddressPlaceholder says "such as 192.168.1.23:47823"
+// in the language the app shows.
+func RemoteAddAddressPlaceholder() string { return In(i18n.Locale()).RemoteAddAddressPlaceholder() }
+
+// RemoteAddAddressPlaceholder says "such as 192.168.1.23:47823"
+// in the language of msgs.
+func (msgs Messages) RemoteAddAddressPlaceholder() string {
+	return Catalog.Format(msgs.locale, "remoteAddAddressPlaceholder", nil)
+}
+
+// SettingsTailnetStarting says "Connecting to Tailscale…"
+// in the language the app shows.
+func SettingsTailnetStarting() string { return In(i18n.Locale()).SettingsTailnetStarting() }
+
+// SettingsTailnetStarting says "Connecting to Tailscale…"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetStarting() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetStarting", nil)
+}
+
+// SettingsTailnetLogin says "Sign in to Tailscale"
+// in the language the app shows.
+func SettingsTailnetLogin() string { return In(i18n.Locale()).SettingsTailnetLogin() }
+
+// SettingsTailnetLogin says "Sign in to Tailscale"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetLogin() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetLogin", nil)
+}
+
+// SettingsTailnetLoginDetail says "Press Sign In, then use your Tailscale account in the page it opens."
+// in the language the app shows.
+func SettingsTailnetLoginDetail() string { return In(i18n.Locale()).SettingsTailnetLoginDetail() }
+
+// SettingsTailnetLoginDetail says "Press Sign In, then use your Tailscale account in the page it opens."
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetLoginDetail() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetLoginDetail", nil)
+}
+
+// SettingsTailnetSignIn says "Sign In"
+// in the language the app shows.
+func SettingsTailnetSignIn() string { return In(i18n.Locale()).SettingsTailnetSignIn() }
+
+// SettingsTailnetSignIn says "Sign In"
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetSignIn() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetSignIn", nil)
+}
+
+// SettingsRemoteTailnetDetail says "Works from any network."
+// in the language the app shows.
+func SettingsRemoteTailnetDetail() string { return In(i18n.Locale()).SettingsRemoteTailnetDetail() }
+
+// SettingsRemoteTailnetDetail says "Works from any network."
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteTailnetDetail() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteTailnetDetail", nil)
+}
+
+// SettingsTailnetEmpty says "No other Mac on your tailnet yet."
+// in the language the app shows.
+func SettingsTailnetEmpty() string { return In(i18n.Locale()).SettingsTailnetEmpty() }
+
+// SettingsTailnetEmpty says "No other Mac on your tailnet yet."
+// in the language of msgs.
+func (msgs Messages) SettingsTailnetEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsTailnetEmpty", nil)
+}
+
+// SettingsRemoteFallback says "Connect with a code"
+// in the language the app shows.
+func SettingsRemoteFallback() string { return In(i18n.Locale()).SettingsRemoteFallback() }
+
+// SettingsRemoteFallback says "Connect with a code"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteFallback() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteFallback", nil)
+}
+
+// SettingsRemoteFallbackDetail says "For a phone, or without Tailscale."
+// in the language the app shows.
+func SettingsRemoteFallbackDetail() string { return In(i18n.Locale()).SettingsRemoteFallbackDetail() }
+
+// SettingsRemoteFallbackDetail says "For a phone, or without Tailscale."
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteFallbackDetail() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteFallbackDetail", nil)
+}
+
+// SettingsRemoteFallbackShow says "Show"
+// in the language the app shows.
+func SettingsRemoteFallbackShow() string { return In(i18n.Locale()).SettingsRemoteFallbackShow() }
+
+// SettingsRemoteFallbackShow says "Show"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteFallbackShow() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteFallbackShow", nil)
+}
+
+// SettingsRemoteFallbackHide says "Hide"
+// in the language the app shows.
+func SettingsRemoteFallbackHide() string { return In(i18n.Locale()).SettingsRemoteFallbackHide() }
+
+// SettingsRemoteFallbackHide says "Hide"
+// in the language of msgs.
+func (msgs Messages) SettingsRemoteFallbackHide() string {
+	return Catalog.Format(msgs.locale, "settingsRemoteFallbackHide", nil)
 }

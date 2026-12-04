@@ -602,16 +602,22 @@ func (w *workspace) notificationsPage(c *ui.Context, tk tokens) {
 	})
 }
 
-// remotePage is Settings › Remote. It answers two questions and nothing
-// else: may another device reach this Mac, and which Macs may this one open.
-// A Mac is reached at its tailnet name, so there is no address to read or
-// type, and nothing of ours sits in the middle.
+// remotePage is Settings › Remote. Two questions, each one row: may another
+// device reach this Mac, and which Macs may this one open. A Mac on the
+// tailnet is trusted by its node, so it needs no code and no address; the
+// code and the LAN address appear only when the tailnet cannot vouch for a
+// device, which is the phone case and the no-tailnet case.
 func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 	sectionLabel(c, tk, locales.SettingsRemoteThisMac())
 	settingsCard(c, tk, func() {
+		// A listener that could not open is only the whole story when the
+		// tailnet is not serving either: with it up, the LAN port is one of
+		// two ways in, and a taken port is not "remote access is broken".
 		detail := locales.SettingsRemoteAllowDetail()
 		if w.remoteErr != "" {
-			detail = locales.SettingsRemoteFailed(w.remoteErr)
+			if _, on := w.tailnetState(); !on {
+				detail = locales.SettingsRemoteFailed(w.remoteErr)
+			}
 		}
 		w.settingRowView(c, tk, settingRow{
 			title:  locales.SettingsRemoteAllow(),
@@ -623,7 +629,22 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 			return
 		}
 		cardDivider(c, tk)
-		w.remoteCodeRow(c, tk)
+		w.tailnetRow(c, tk)
+		// A tailnet that is up needs nothing else here. One that is not
+		// keeps the code and the LAN address folded behind a single row:
+		// the usual answer is "sign in", and the other two are the way in
+		// when the tailnet is not an option.
+		if _, on := w.tailnetState(); on {
+			return
+		}
+		cardDivider(c, tk)
+		w.remoteFallbackRow(c, tk)
+		if w.remoteFallback {
+			cardDivider(c, tk)
+			w.remoteCodeRow(c, tk)
+			cardDivider(c, tk)
+			w.remoteAddressRow(c, tk)
+		}
 	})
 
 	// One list of Macs: the tailnet's, the ones already paired, and the door
@@ -696,8 +717,26 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 		}
 		if rows == 0 {
 			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
-					TextColor(tk.MutedForeground)
+				ui.Column(c).Gap(2).FillWidth().Children(func() {
+					ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
+						TextColor(tk.MutedForeground)
+					// Say which half is missing: no tailnet list, or a
+					// tailnet with no other Mac on it yet.
+					if state, on := w.tailnetState(); on {
+						ui.Text(c, locales.SettingsTailnetEmpty()).FontSize(11).
+							TextColor(tk.MutedForeground)
+					} else {
+						ui.Text(c, state).FontSize(11).TextColor(tk.MutedForeground)
+					}
+				})
+			})
+		}
+		// A click on a row that could not connect says why here: the row has
+		// no dialog of its own to report into.
+		if w.hostErr != "" && !w.hostOpen {
+			cardDivider(c, tk)
+			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
+				ui.Text(c, w.hostErr).FontSize(11).TextColor(tk.Waiting).SingleLine()
 			})
 		}
 		cardDivider(c, tk)
@@ -763,6 +802,53 @@ func (w *workspace) remoteCodeRow(c *ui.Context, tk tokens) {
 		outlineButton(c, tk, locales.SettingsRemoteRegenerate(), func() {
 			w.regenerateRemoteCode()
 		})
+	})
+}
+
+// remoteFallbackRow is the one line that opens the other way in: a code and
+// a LAN address, for a device the tailnet cannot vouch for. It is folded by
+// default so the page stays two rows on the usual path.
+func (w *workspace) remoteFallbackRow(c *ui.Context, tk tokens) {
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
+		ui.Column(c).Gap(2).FillWidth().Children(func() {
+			ui.Text(c, locales.SettingsRemoteFallback()).FontSize(13).TextColor(tk.Foreground)
+			if !w.remoteFallback {
+				ui.Text(c, locales.SettingsRemoteFallbackDetail()).FontSize(11).
+					TextColor(tk.MutedForeground)
+			}
+		})
+		ui.Spacer(c)
+		label := locales.SettingsRemoteFallbackShow()
+		if w.remoteFallback {
+			label = locales.SettingsRemoteFallbackHide()
+		}
+		outlineButton(c, tk, label, func() {
+			w.remoteFallback = !w.remoteFallback
+			w.invalidateSettings()
+		})
+	})
+}
+
+// remoteAddressRow says where another Mac dials this one. Without it the
+// page told the user to allow access and gave a code, but never an address
+// to type on the other side, so the same network could not be used by hand
+// when the tailnet was not there.
+func (w *workspace) remoteAddressRow(c *ui.Context, tk tokens) {
+	addrs := lanAddresses()
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
+		ui.Column(c).Gap(2).FillWidth().Children(func() {
+			ui.Text(c, locales.SettingsRemoteAddress()).FontSize(13).TextColor(tk.Foreground)
+			detail := locales.SettingsRemoteAddressDetail()
+			if len(addrs) == 0 {
+				detail = locales.SettingsRemoteNoAddress()
+			}
+			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground)
+		})
+		ui.Spacer(c)
+		if len(addrs) > 0 {
+			ui.Text(c, addrs[0]).Font("SF Mono, Menlo, monospace").
+				FontSize(12).TextColor(tk.Foreground).SingleLine()
+		}
 	})
 }
 

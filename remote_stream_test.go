@@ -53,6 +53,8 @@ func (s *streamBackend) remoteDevices() []remoteDevice {
 func (s *streamBackend) remoteAddDevice(remoteDevice) {}
 func (s *streamBackend) remoteName() string           { return "stream-host" }
 
+func (s *streamBackend) tailnetNode() *tailnetNode { return nil }
+
 func (s *streamBackend) remoteDispatch(req controlRequest) controlResponse {
 	if req.Method == "pane.send" {
 		return controlResponse{ID: req.ID, OK: true, Result: map[string]any{"pane": "p1"}}

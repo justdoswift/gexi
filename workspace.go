@@ -391,15 +391,20 @@ type workspace struct {
 	remoteProjects []*project
 	hostOpen       bool
 	hostName       string
-	hostAddr       string
-	hostCode       string
-	hostErr        string
-	hostBusy       bool
-	// tailnet is what `tailscale status` last reported, read off the main
-	// thread: the peers it lists are the Macs the add dialog offers. err is
-	// why it could not be read, which the page says instead of an empty
-	// list.
-	tailnet     tailscaleStatus
+	// remoteFallback unfolds the code and LAN address on Settings › Remote:
+	// the way in for a device the tailnet cannot vouch for.
+	remoteFallback bool
+	// hostNeedsCode shows the code field in the add dialog: the host asked
+	// for one, which means it could not vouch for this Mac by its node.
+	hostNeedsCode bool
+	hostAddr      string
+	hostCode      string
+	hostErr       string
+	hostBusy      bool
+	// tailnet is the app's own node, nil while remote access is off. Its
+	// peers are the Macs the add dialog offers; err is why the last read
+	// failed, which the page says instead of an empty list.
+	tailnet     *tailnetNode
 	tailnetAt   time.Time
 	tailnetErr  string
 	tailnetBusy bool

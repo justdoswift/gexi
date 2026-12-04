@@ -173,6 +173,7 @@ func main() {
 		w.startWorktreeMonitor()
 		w.startGitMonitor()
 		w.startRemoteServer()
+		w.startTailnet()
 		w.startRemoteClients()
 		stop := startControl(w)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {

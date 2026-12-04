@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -30,11 +31,63 @@ import (
 // they do on the host.
 
 var (
-	remoteHTTP = &http.Client{Timeout: 15 * time.Second}
+	remoteHTTP = &http.Client{Timeout: 15 * time.Second, Transport: remoteTransport}
 	// remoteStreamHTTP waits out a pane.stream hold, which runs longer than
 	// an ordinary call and must not be cut off mid-quiet.
-	remoteStreamHTTP = &http.Client{Timeout: 60 * time.Second}
+	remoteStreamHTTP = &http.Client{Timeout: 60 * time.Second, Transport: remoteTransport}
 )
+
+// remoteTransport reaches a tailnet peer through this Mac's own node and
+// everything else through the system. A tsnet address is in the CGNAT block,
+// which the kernel has no route to: a plain dial would sit there until it
+// timed out, which is what made a tailnet host look "unreachable".
+var remoteTransport = &http.Transport{
+	DialContext:         dialRemote,
+	MaxIdleConnsPerHost: 4,
+	IdleConnTimeout:     90 * time.Second,
+}
+
+// tailnetDialer is the node's Dial, set while the node runs.
+var tailnetDialer struct {
+	mu sync.Mutex
+	n  *tailnetNode
+}
+
+func setTailnetDialer(n *tailnetNode) {
+	tailnetDialer.mu.Lock()
+	tailnetDialer.n = n
+	tailnetDialer.mu.Unlock()
+}
+
+func dialRemote(ctx context.Context, network, addr string) (net.Conn, error) {
+	if isTailnetAddr(addr) {
+		tailnetDialer.mu.Lock()
+		n := tailnetDialer.n
+		tailnetDialer.mu.Unlock()
+		if n != nil {
+			return n.dial(ctx, network, addr)
+		}
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, network, addr)
+}
+
+// isTailnetAddr reports whether an address is one of the tailnet's own: the
+// IPv4 CGNAT block Tailscale hands out, or its IPv6 prefix.
+func isTailnetAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
+	}
+	return strings.HasPrefix(ip.String(), "fd7a:115c:a1e0:")
+}
 
 var errRemoteNotPaired = errors.New("this Mac is no longer paired; add it again")
 
@@ -386,16 +439,14 @@ func (w *workspace) openHostDialog() {
 	w.hostBusy = false
 	w.hostName = ""
 	w.hostAddr = ""
-	// The usual path is copy the code on the other Mac and walk over: take
-	// it from the clipboard when it already looks like one.
-	code := strings.TrimSpace(readClipboard())
-	if isPairingCode(code) {
-		w.hostCode = code
-	} else {
-		w.hostCode = ""
-	}
-	// The Macs on the tailnet are the list to pick from, so the dialog is
-	// ready with them instead of asking for an address first.
+	w.hostCode = ""
+	// The code is not asked for until a host says it needs one, which is
+	// only true off the tailnet.
+	w.hostNeedsCode = false
+	// Opening the dialog is a reason to be on the tailnet: the list it
+	// offers is the node's own view, and adding a Mac needs this Mac's node
+	// to dial it afterwards.
+	w.startTailnet()
 	w.refreshTailnet()
 	w.invalidate()
 }
@@ -414,64 +465,17 @@ func isPairingCode(s string) bool {
 
 func (w *workspace) hostDialog(c *ui.Context, tk tokens) {
 	dialogFrame(c, tk, &w.hostOpen, 460, func() {
-		dialogHeading(c, tk, locales.RemoteAddTitle(), locales.RemoteAddBody())
+		// One line, one field. A Mac on the tailnet is picked on the Remote
+		// page and needs nothing typed; this dialog is for an address, and
+		// the code only replaces the field when the host asks for one.
+		dialogHeading(c, tk, locales.RemoteAddTitle(), "")
 		dialogBody(c, func() {
-			// One Mac to pick, one code to type. Its name and address come
-			// from the tailnet, so neither is a field: a list of Macs is
-			// shorter to read than an address to copy, and it cannot be
-			// mistyped.
-			peers := w.tailnetPeers()
-			pickable := make([]tailscalePeerHost, 0, len(peers))
-			for _, peer := range peers {
-				if !peer.Self {
-					pickable = append(pickable, peer)
-				}
-			}
-			if len(pickable) == 0 {
-				ui.Text(c, locales.RemoteAddTailnetNone()).FontSize(11).
-					TextColor(tk.MutedForeground)
-				dialogError(c, tk, w.hostErr)
-				return
-			}
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				dialogLabel(c, tk, locales.RemoteAddTailnet())
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					for _, peer := range pickable {
-						entry := peer
-						chosen := entry.Address == w.hostAddr
-						// The picked Mac is marked by a check as well as a
-						// surface: a wash alone is two shades off the
-						// dialog's own background and reads as nothing.
-						row := ui.Row(c).FillWidth().Height(30).Radius(6).Padding(0, 8, 0, 8).
-							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer)
-						if chosen {
-							row = row.Background(tk.Control)
-						}
-						row.OnClick(func() {
-							w.hostAddr = entry.Address
-							w.hostName = entry.Name
-							w.invalidate()
-						}).Children(func() {
-							ui.Box(c).Width(12).Height(12).Children(func() {
-								if chosen {
-									ui.Text(c, "✓").FontSize(11).FontWeight(600).
-										TextColor(tk.SystemAccent)
-								}
-							})
-							ui.Text(c, entry.Name).FontSize(12.5).TextColor(tk.Foreground).SingleLine()
-							ui.Spacer(c)
-							if !entry.Online {
-								ui.Text(c, locales.SettingsTailnetOffline()).FontSize(10).
-									TextColor(tk.MutedForeground)
-							}
-						})
-					}
-				})
-			})
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				dialogLabel(c, tk, locales.RemoteAddCode())
+			if w.hostNeedsCode {
 				dialogInput(c, tk, &w.hostCode, "000000").OnSubmit(func() { w.submitHost() })
-			})
+			} else {
+				dialogInput(c, tk, &w.hostAddr, locales.RemoteAddAddressPlaceholder()).
+					OnSubmit(func() { w.submitHost() })
+			}
 			dialogError(c, tk, w.hostErr)
 		})
 		label := locales.RemoteConnect()
@@ -495,14 +499,14 @@ func (w *workspace) submitHost() {
 	}
 	raw := w.hostAddr
 	address, secure := normalizeRemoteAddress(raw)
-	code := strings.TrimSpace(w.hostCode)
 	name := strings.TrimSpace(w.hostName)
 	if address == "" {
 		w.hostErr = locales.RemoteAddAddressMissing()
 		w.invalidate()
 		return
 	}
-	if !isPairingCode(code) {
+	code := strings.TrimSpace(w.hostCode)
+	if w.hostNeedsCode && !isPairingCode(code) {
 		w.hostErr = locales.RemoteAddCodeMissing()
 		w.invalidate()
 		return
@@ -515,8 +519,18 @@ func (w *workspace) submitHost() {
 		w.onMain(func() {
 			w.hostBusy = false
 			if err != nil {
+				// The host says so itself: a Mac off the tailnet wants a
+				// code, and the field appears then rather than up front.
+				if strings.Contains(err.Error(), "pairing code") {
+					w.hostNeedsCode = true
+				}
+				// A row on the page has no dialog to report into: the error
+				// goes where the page already shows a listener's failure, so
+				// a click that cannot connect says so instead of nothing.
 				w.hostErr = err.Error()
+				w.remoteErr = err.Error()
 				w.invalidate()
+				w.invalidateSettings()
 				return
 			}
 			// The tailnet name travels with the host: the address it was

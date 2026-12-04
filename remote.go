@@ -94,6 +94,10 @@ type remoteBackend interface {
 	// mirror costs a main-thread visit per output instead of per tick.
 	remoteWake(pane string) (<-chan struct{}, func())
 	remoteName() string
+	// tailnetNode is the app's own node, or nil while remote access is off.
+	// Its WhoIs is what turns a tailnet connection into a device without a
+	// pairing code.
+	tailnetNode() *tailnetNode
 }
 
 type remoteHandler struct {
@@ -125,7 +129,11 @@ func (h *remoteHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	h.mux.ServeHTTP(rw, r)
 }
 
-// pair takes the code the host shows and turns it into a long-lived token.
+// pair turns a connection into a long-lived token. A connection that came
+// over the tailnet needs no code: the node it came from is already the proof
+// of who it is, and its name is the device's name. Anything else — a phone's
+// browser on the same Wi-Fi — still has to read the six digits off this Mac,
+// because a LAN address says nothing about who is at the other end.
 func (h *remoteHandler) pair(rw http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(rw, http.StatusMethodNotAllowed, map[string]any{"error": "POST only"})
@@ -133,11 +141,6 @@ func (h *remoteHandler) pair(rw http.ResponseWriter, r *http.Request) {
 	}
 	if !h.backend.remoteEnabled() {
 		writeJSON(rw, http.StatusForbidden, map[string]any{"error": "remote access is off"})
-		return
-	}
-	ip := clientIP(r)
-	if !h.limiter.allow(ip) {
-		writeJSON(rw, http.StatusTooManyRequests, map[string]any{"error": "too many tries; wait a minute"})
 		return
 	}
 	var body struct {
@@ -148,17 +151,28 @@ func (h *remoteHandler) pair(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, http.StatusBadRequest, map[string]any{"error": "bad request"})
 		return
 	}
-	want := h.backend.remoteCode()
-	if want == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(body.Code)), []byte(want)) != 1 {
-		h.limiter.fail(ip)
-		writeJSON(rw, http.StatusUnauthorized, map[string]any{"error": "wrong pairing code"})
-		return
+	name := ""
+	if peer, ok := h.tailnetPeer(r); ok {
+		name = peer
+	} else {
+		ip := clientIP(r)
+		if !h.limiter.allow(ip) {
+			writeJSON(rw, http.StatusTooManyRequests, map[string]any{"error": "too many tries; wait a minute"})
+			return
+		}
+		want := h.backend.remoteCode()
+		if want == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(body.Code)), []byte(want)) != 1 {
+			h.limiter.fail(ip)
+			writeJSON(rw, http.StatusUnauthorized, map[string]any{"error": "wrong pairing code"})
+			return
+		}
+		h.limiter.reset(ip)
+		name = deviceLabel(body.Device)
 	}
-	h.limiter.reset(ip)
 	token := newRemoteToken()
 	h.backend.remoteAddDevice(remoteDevice{
 		ID:        newID(),
-		Name:      deviceLabel(body.Device),
+		Name:      name,
 		TokenHash: hashRemoteToken(token),
 		PairedAt:  time.Now().Format(time.RFC3339),
 	})
@@ -169,6 +183,18 @@ func (h *remoteHandler) pair(rw http.ResponseWriter, r *http.Request) {
 		"host":      h.backend.remoteName(),
 		"addresses": lanAddresses(),
 	})
+}
+
+// tailnetPeer reports the name of the tailnet node a request came from, and
+// whether it came over the tailnet at all. The node's WhoIs answers it from
+// the connection's address: a peer that is not on this tailnet has none.
+func (h *remoteHandler) tailnetPeer(r *http.Request) (string, bool) {
+	n := h.backend.tailnetNode()
+	if n == nil {
+		return "", false
+	}
+	name, ok := n.peerName(r.RemoteAddr)
+	return name, ok
 }
 
 // rpc is the control protocol over HTTP: one request, one response.
@@ -438,6 +464,9 @@ func (w *workspace) startRemoteServer() {
 		IdleTimeout:       30 * time.Second,
 	}
 	w.remoteSrv = srv
+	// A node that was already up has no listener yet: serving it is part of
+	// turning remote access on, not of starting the node.
+	w.serveTailnet()
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			w.remoteOnMain(func() {
@@ -448,15 +477,39 @@ func (w *workspace) startRemoteServer() {
 	}()
 }
 
+// stopRemoteServer closes the listeners. The node is not part of this: it
+// stays up while this Mac reaches another one, so driving a Mac does not
+// require allowing this one to be driven.
 func (w *workspace) stopRemoteServer() {
-	if w.remoteSrv == nil {
-		return
+	if w.remoteSrv != nil {
+		_ = w.remoteSrv.Close()
+		w.remoteSrv = nil
 	}
-	_ = w.remoteSrv.Close()
-	w.remoteSrv = nil
+	if n := w.tailnet; n != nil {
+		n.stopServing()
+	}
 }
 
-// setRemoteEnabled turns the LAN server on or off. Main thread.
+// serveTailnet puts the tailnet node behind the same handler as the LAN
+// listener, on the node's own address. It runs after the node is up, so a
+// node that still needs a sign-in simply has no listener yet.
+func (w *workspace) serveTailnet() {
+	n := w.tailnet
+	if n == nil || w.remoteSrv == nil {
+		return
+	}
+	handler := w.remoteSrv.Handler
+	go func() {
+		if err := n.serveHTTP(handler); err != nil {
+			w.remoteOnMain(func() {
+				w.remoteErr = err.Error()
+				w.invalidateSettings()
+			})
+		}
+	}()
+}
+
+// setRemoteEnabled turns the remote servers on or off. Main thread.
 func (w *workspace) setRemoteEnabled(on bool) {
 	w.settings.RemoteEnabled = on
 	if on && !codeFresh(w.settings.RemoteCodeAt) {
@@ -468,18 +521,25 @@ func (w *workspace) setRemoteEnabled(on bool) {
 	w.invalidateSettings()
 }
 
-// remoteServerNeeded reports whether this Mac's HTTP server should be up.
-func (w *workspace) remoteServerNeeded() bool {
-	return w.settings.RemoteEnabled
-}
-
-// syncRemoteServer starts or stops the server to match the settings.
+// syncRemoteServer brings the LAN listener and the tailnet node in line with
+// remote access. Turning it on starts the node on its own goroutine, so the
+// window does not wait for control to answer.
 func (w *workspace) syncRemoteServer() {
 	if w.remoteServerNeeded() {
 		w.startRemoteServer()
 	} else {
 		w.stopRemoteServer()
 	}
+	if w.tailnetNeeded() {
+		w.startTailnet()
+	} else {
+		w.stopTailnet()
+	}
+}
+
+// remoteServerNeeded reports whether this Mac's HTTP server should be up.
+func (w *workspace) remoteServerNeeded() bool {
+	return w.settings.RemoteEnabled
 }
 
 func (w *workspace) regenerateRemoteCode() {
@@ -588,6 +648,9 @@ func (w *workspace) remoteDispatch(req controlRequest) controlResponse {
 }
 
 func (w *workspace) remoteName() string { return deviceName() }
+
+// tailnetNode is the app's own node, or nil while remote access is off.
+func (w *workspace) tailnetNode() *tailnetNode { return w.tailnet }
 
 // remoteWake waits for the pane's program to write. A pane that is gone
 // parks on a channel that never fires, and the caller's idle check covers it.
