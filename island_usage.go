@@ -60,6 +60,38 @@ func (w usageWindow) remaining() float64 {
 	return left
 }
 
+// moneyLeft is what is left of the window's dollar allowance.
+func (w usageWindow) moneyLeft() float64 {
+	left := w.LimitUSD - w.UsedUSD
+	if left < 0 {
+		return 0
+	}
+	return left
+}
+
+// hasMoney is whether the window can be read in dollars at all. A plan that
+// only reports a percentage has no allowance to subtract from.
+func (w usageWindow) hasMoney() bool {
+	return w.HasMoney && w.LimitUSD > 0
+}
+
+// formatMoney is a dollar amount as the notch writes it: cents, so $12.40
+// left does not read as $12.
+func formatMoney(v float64) string {
+	return fmt.Sprintf("$%.2f", v)
+}
+
+// leftValue is the window's remainder in the unit the notch is set to: the
+// share still unspent, or what is left of the dollar allowance. A window
+// without a dollar allowance keeps its share, so a percent-only plan still
+// reads when the notch is in dollars.
+func (w usageWindow) leftValue(money bool) string {
+	if money && w.hasMoney() {
+		return formatMoney(w.moneyLeft())
+	}
+	return formatPercent(w.remaining())
+}
+
 // worst is the window closest to its limit: the one with the least left.
 func (p usageProvider) worst() (usageWindow, bool) {
 	var worst usageWindow
@@ -154,9 +186,9 @@ func (w usageWindow) shownPace() (value float64, ok bool) {
 }
 
 // paceText is the window's room to spare or its overage against an even burn,
-// as a percentage of the limit, or that it is on pace. Empty when the window
-// has no start and so no pace.
-func paceText(w usageWindow) string {
+// as a percentage of the limit, or as dollars of a dollar allowance, or that
+// it is on pace. Empty when the window has no start and so no pace.
+func paceText(w usageWindow, money bool) string {
 	value, ok := w.shownPace()
 	if !ok {
 		return ""
@@ -165,26 +197,24 @@ func paceText(w usageWindow) string {
 		return locales.IslandOnPace()
 	}
 	over := value < 0
-	if over {
-		value = -value
-	}
-	text := formatPercent(value)
+	text, _ := paceValue(w, money)
 	if over {
 		return locales.IslandOverPace(text)
 	}
 	return locales.IslandRemaining(text)
 }
 
-// leftText is the share of the window still unspent.
-func leftText(w usageWindow) string {
-	return locales.IslandLeft(formatPercent(w.remaining()))
+// leftText is the share of the window still unspent, or what is left of its
+// dollar allowance.
+func leftText(w usageWindow, money bool) string {
+	return locales.IslandLeft(w.leftValue(money))
 }
 
 // paceWord is the window's pace in a word and a number, for the panel row:
 // "ahead 16%" reads against the bar's mark, where a bare 16% next to
 // "59% left" read as a second remainder. Empty when the window has no start,
 // and "level" when the gap rounds away.
-func paceWord(w usageWindow) string {
+func paceWord(w usageWindow, money bool) string {
 	value, ok := w.shownPace()
 	if !ok {
 		return ""
@@ -193,29 +223,30 @@ func paceWord(w usageWindow) string {
 		return locales.IslandOnPace()
 	}
 	over := value < 0
-	if over {
-		value = -value
-	}
-	text := formatPercent(value)
+	text, _ := paceValue(w, money)
 	if over {
 		return locales.IslandOverPace(text)
 	}
 	return locales.IslandAhead(text)
 }
 
-// paceValue is the window's pace as a bare percentage, without the word that
+// paceValue is the window's pace as a bare amount, without the word that
 // says whether it is spare or over: the resting band colours it instead. It
 // reads at the same precision as the band's own, so a plan's headroom is the
-// same number on both surfaces.
-func paceValue(w usageWindow) string {
+// same number on both surfaces. A dollar window's pace is the same share of
+// its allowance, in dollars.
+func paceValue(w usageWindow, money bool) (string, bool) {
 	value, ok := w.shownPace()
 	if !ok {
-		return ""
+		return "", false
 	}
 	if value < 0 {
 		value = -value
 	}
-	return formatPercent(value)
+	if money && w.hasMoney() {
+		return formatMoney(value / 100 * w.LimitUSD), true
+	}
+	return formatPercent(value), true
 }
 
 // shownProviders leaves out the plans with nothing to show: one that is not

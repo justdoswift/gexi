@@ -82,6 +82,12 @@ type islandData struct {
 	// pickStatic pins a plan to the resting band, or unpins it; nil in
 	// tests.
 	pickStatic func(id string)
+	// money is whether the notch reads in dollars: what is left of a plan's
+	// allowance instead of the share.
+	money bool
+	// setMoney switches that reading from the panel's own toggle; nil in
+	// tests.
+	setMoney func(bool)
 	// expanded is whether the open panel is showing; a native glass cannot
 	// be faded with it, so it is only asked for while it is.
 	expanded bool
@@ -345,6 +351,8 @@ func (i *island) view(c *ui.Context) {
 		picked:     i.pickedWindow,
 		pick:       i.pickWindow,
 		pickStatic: i.pickStatic,
+		money:      i.w.settings.islandMoney(),
+		setMoney:   i.w.setIslandMoney,
 		expanded:   i.isExpanded(),
 	}
 	islandContent(c, data, i.isExpanded())
@@ -448,11 +456,11 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 				Width(staticW).Height(staticH).PaddingX(14).AlignItems(ui.Center).
 				Opacity(1 - open).Children(func() {
 				ui.Row(c).Width(side).Clip().AlignItems(ui.Center).Children(func() {
-					staticSummary(c, resting, d.picked)
+					staticSummary(c, resting, d.picked, d.money)
 				})
 				ui.Row(c).Width(float32(d.notchW))
 				ui.Row(c).Width(side).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					staticPace(c, resting)
+					staticPace(c, resting, d.money)
 				})
 			})
 			ui.Column(c).Key("islandExpanded").Absolute().Left(0).Top(islandTopInset).
@@ -566,10 +574,11 @@ func staticProvider(ps []usageProvider, pinned string) *usageProvider {
 }
 
 // staticSummary is the left of the resting band: the plan's mark and what
-// is left of its tightest window, as a bare percentage. The band answers
-// "how much is left", not "how fast it is going", so it reads the same
-// number the panel's rows do.
-func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) {
+// is left of its tightest window, as a bare percentage or, when the notch is
+// set to dollars, what is left of its allowance. The band answers "how much
+// is left", not "how fast it is going", so it reads the same number the
+// panel's rows do.
+func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string, money bool) {
 	if p == nil {
 		ui.Spacer(c).Fill()
 		return
@@ -584,7 +593,7 @@ func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) 
 			ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)
 		}
 		if has {
-			ui.Text(c, formatPercent(w.remaining())).FontSize(9.5).FontWeight(600).
+			ui.Text(c, w.leftValue(money)).FontSize(9.5).FontWeight(600).
 				TextColor(islandWhite(0.9)).SingleLine()
 		} else if p.Balance != "" {
 			ui.Text(c, p.Balance).FontSize(9.5).FontWeight(600).TextColor(islandWhite(0.9)).SingleLine()
@@ -599,7 +608,7 @@ func staticSummary(c *ui.Context, p *usageProvider, picked func(string) string) 
 // the one that rounds to 0% is grey, which is the quiet that says there is
 // nothing to worry about: an empty side reads as a missing reading, not as
 // being on pace.
-func staticPace(c *ui.Context, p *usageProvider) {
+func staticPace(c *ui.Context, p *usageProvider, money bool) {
 	if p == nil {
 		return
 	}
@@ -607,20 +616,18 @@ func staticPace(c *ui.Context, p *usageProvider) {
 	if !ok {
 		return
 	}
-	pace, ok := w.shownPace()
+	pace, ok := paceValue(w, money)
 	if !ok {
 		return
 	}
-	if pace < 0 {
-		pace = -pace
-	}
-	ui.Text(c, formatPercent(pace)).FontSize(10).FontWeight(600).
+	ui.Text(c, pace).FontSize(10).FontWeight(600).
 		TextColor(paceColor(w)).SingleLine()
 }
 
 func usageHeader(c *ui.Context, d islandData) {
-	ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(20).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, locales.IslandUsage()).FontSize(11).FontWeight(600).TextColor(islandWhite(0.45))
+		unitSwitch(c, d.money, d.setMoney)
 		ui.Spacer(c).Fill()
 		switch {
 		case d.loading:
@@ -708,8 +715,8 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 			// What is left is the window the switch is on, so the number on
 			// the right matches the bar under it.
 			if has {
-				ui.Text(c, leftText(shown)).FontSize(11).FontWeight(600).TextColor(islandWhite(0.9))
-				if pace := paceWord(shown); pace != "" {
+				ui.Text(c, leftText(shown, d.money)).FontSize(11).FontWeight(600).TextColor(islandWhite(0.9))
+				if pace := paceWord(shown, d.money); pace != "" {
 					ui.Text(c, pace).FontSize(10.5).FontWeight(600).TextColor(paceColor(shown))
 				}
 			}
@@ -736,6 +743,40 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 				}
 			})
 		})
+	})
+}
+
+// unitSwitch flips what the panel reads: the share left, or the dollars left
+// of a plan's allowance. It sits at the header's left, beside the title, so
+// the reading it changes is the one the rows below show.
+func unitSwitch(c *ui.Context, money bool, set func(bool)) {
+	options := []struct {
+		money bool
+		label string
+		word  string
+	}{{false, "%", locales.IslandUnitPercent()}, {true, "$", locales.IslandUnitDollars()}}
+	ui.Row(c).Height(16).Padding(1).Radius(8).Background(islandWhite(0.06)).Gap(2).Children(func() {
+		for _, opt := range options {
+			chosen := opt.money == money
+			el := ui.ButtonBase(c).Key("islandUnit:"+opt.label).Height(14).Padding(0, 6).Radius(7).Label(opt.word)
+			if !chosen && el.Hovered() {
+				el = el.Background(islandWhite(0.08))
+			}
+			if chosen {
+				el = el.Background(islandWhite(0.14))
+			}
+			el.OnClick(func() {
+				if set != nil && !chosen {
+					set(opt.money)
+				}
+			}).Children(func() {
+				color := islandWhite(0.5)
+				if chosen {
+					color = islandWhite(0.95)
+				}
+				ui.Text(c, opt.label).FontSize(9).FontWeight(600).TextColor(color)
+			})
+		}
 	})
 }
 

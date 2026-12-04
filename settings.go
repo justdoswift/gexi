@@ -42,6 +42,10 @@ type appSettings struct {
 	// menu bar item. Empty follows the Mac: the island with a notch, the
 	// menu without one.
 	UsageStyle string `json:"usageStyle"`
+	// IslandUnit is what the notch reads: "" for the share of the allowance
+	// left, "money" for what is left of it in dollars. A plan that reports
+	// no dollars keeps its share.
+	IslandUnit string `json:"islandUnit"`
 	// UsageAccounts are the usage sources added in Settings › Usage, beside
 	// the ones the CLI and Magpie already hold.
 	UsageAccounts []usageAccount `json:"usageAccounts"`
@@ -224,6 +228,9 @@ func (s appSettings) save() {
 const (
 	usageStyleNotch = "notch"
 	usageStyleMenu  = "menu"
+	// islandUnitMoney makes the notch read what is left in dollars; the
+	// default empty value reads the share left.
+	islandUnitMoney = "money"
 )
 
 // usageStyle is where usage shows on this Mac: the island in a notch, or a
@@ -233,6 +240,11 @@ func (w *workspace) usageStyle() string {
 		return usageStyleMenu
 	}
 	return usageStyleNotch
+}
+
+// islandMoney is whether the notch reads in dollars.
+func (s appSettings) islandMoney() bool {
+	return s.IslandUnit == islandUnitMoney
 }
 
 // The settings window is one page per tab: a symbol and a name in the sidebar,
@@ -558,6 +570,10 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 		if nativeNotch().Has {
 			cardDivider(c, tk)
 			w.usageStyleRow(c, tk)
+			if w.usageStyle() == usageStyleNotch {
+				cardDivider(c, tk)
+				w.islandUnitRow(c, tk)
+			}
 		}
 	})
 	// The accounts are their own group, apart from how the usage is shown.
@@ -1034,16 +1050,57 @@ func (w *workspace) usageStyleRow(c *ui.Context, tk tokens) {
 	w.invalidateSettings()
 }
 
+// islandUnitRow picks what the notch reads: the share of the allowance
+// left, or what is left of it in dollars. A plan that reports no dollars
+// keeps its share whichever way this is set.
+func (w *workspace) islandUnitRow(c *ui.Context, tk tokens) {
+	percent := locales.IslandUnitPercent()
+	dollars := locales.IslandUnitDollars()
+	labels := []string{percent, dollars}
+	if w.islandUnitSeen == "" {
+		w.islandUnitChoice = percent
+		if w.settings.islandMoney() {
+			w.islandUnitChoice = dollars
+		}
+		w.islandUnitSeen = w.islandUnitChoice
+	}
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, locales.SettingsIslandUnit()).FontSize(13).TextColor(tk.Foreground)
+			ui.Text(c, locales.SettingsIslandUnitDetail()).FontSize(11).TextColor(tk.MutedForeground)
+		})
+		ui.Spacer(c)
+		settingSelect(c, tk, &w.islandUnitChoice, labels)
+	})
+	if w.islandUnitChoice == w.islandUnitSeen {
+		return
+	}
+	w.setIslandMoney(w.islandUnitChoice == dollars)
+}
+
+// setIslandMoney switches what the notch reads and keeps both places that
+// offer the choice — the settings row and the panel's own toggle — in step.
+func (w *workspace) setIslandMoney(money bool) {
+	w.settings.IslandUnit = ""
+	w.islandUnitChoice = locales.IslandUnitPercent()
+	if money {
+		w.settings.IslandUnit = islandUnitMoney
+		w.islandUnitChoice = locales.IslandUnitDollars()
+	}
+	w.islandUnitSeen = w.islandUnitChoice
+	w.settings.save()
+	if w.island != nil && w.island.win != nil {
+		w.island.win.Invalidate()
+	}
+	w.invalidateSettings()
+}
+
 // settingSelect is the pop-up button a settings row uses, as Rex and System
 // Settings draw one on macOS: the chosen value and a small round up/down
 // arrow at the row's end, with the app's own glass menu below it rather than
 // the toolkit's flat panel.
 func settingSelect(c *ui.Context, tk tokens, selected *string, options []string) {
 	sel := ui.SelectBase(c, selected)
-	accent := c.Preferences().Accent
-	if accent.A == 0 {
-		accent = tk.SystemAccent
-	}
 	// A settings row's pop-up is not a bezel: it is the chosen value and a
 	// small round arrow at the row's end, as Rex and System Settings draw it.
 	trigger := sel.Trigger.Height(26).Padding(0, 2).Gap(8).
@@ -1069,6 +1126,16 @@ func settingSelect(c *ui.Context, tk tokens, selected *string, options []string)
 			})
 		})
 	})
+	selectMenu(c, tk, sel, options, selected)
+}
+
+// selectMenu is a select's popup: the app's own glass rather than the
+// toolkit's flat panel, with a check beside the chosen option.
+func selectMenu(c *ui.Context, tk tokens, sel ui.SelectParts[string], options []string, selected *string) {
+	accent := c.Preferences().Accent
+	if accent.A == 0 {
+		accent = tk.SystemAccent
+	}
 	sel.Popup(func(panel ui.Element) {
 		panel = panel.Radius(12).NoShadow().
 			Shadow(0, 8, 24, -4, ui.RGB(0, 0, 0).Alpha(0.18))
@@ -1312,6 +1379,7 @@ func (w *workspace) openUsageAdd() {
 	w.usageAddOpen = true
 	w.usageAddName = ""
 	w.usageAddKind = "opencode"
+	w.usageKindChoice = "OpenCode"
 	w.usageAddKey = ""
 	w.usageAddURL = ""
 	w.usageAddErr = ""
@@ -1360,48 +1428,44 @@ func (w *workspace) usageAddDialog(c *ui.Context, tk tokens) {
 	})
 }
 
-// usageKindPicker is the five kinds an account can be, as a segmented row.
+// usageKindPicker is the account's provider, as a pop-up of the kinds. It is
+// a dialog field, so it takes the form's field shape — the chosen kind and a
+// chevron — instead of the settings rows' compact pop-up.
 func (w *workspace) usageKindPicker(c *ui.Context, tk tokens) {
-	kinds := [][]struct{ id, label string }{
-		{
-			{"opencode", "OpenCode"},
-			{"openkodo", "OpenKodo"},
-			{"vercel", "Vercel"},
-			{"ollama", "Ollama"},
-		},
-		{
-			{"deepseek", "DeepSeek"},
-			{"commandcode", "Command Code"},
-			{"custom", locales.SettingsUsageCustom()},
-		},
+	kinds := []struct{ id, label string }{
+		{"opencode", "OpenCode"},
+		{"openkodo", "OpenKodo"},
+		{"vercel", "Vercel"},
+		{"ollama", "Ollama"},
+		{"deepseek", "DeepSeek"},
+		{"commandcode", "Command Code"},
+		{"custom", locales.SettingsUsageCustom()},
 	}
-	ui.Column(c).Gap(4).Children(func() {
-		for _, row := range kinds {
-			ui.Row(c).Height(28).Padding(2).Radius(8).Background(tk.Foreground.Alpha(0.05)).Gap(2).Children(func() {
-				for _, kind := range row {
-					id, label := kind.id, kind.label
-					selected := w.usageAddKind == id
-					el := ui.ButtonBase(c).Height(24).Padding(0, 9).Radius(6).Label(label)
-					if selected {
-						el = el.Background(tk.Raised)
-					}
-					el.OnClick(func() {
-						w.usageAddKind = id
-						w.usageAddErr = ""
-						w.usageTestMsg = ""
-						w.usageTestErr = false
-						w.invalidateSettings()
-					}).Children(func() {
-						color := tk.MutedForeground
-						if selected {
-							color = tk.Foreground
-						}
-						ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(color)
-					})
-				}
-			})
+	labels := make([]string, len(kinds))
+	idOf := make(map[string]string, len(kinds))
+	for i, kind := range kinds {
+		labels[i] = kind.label
+		idOf[kind.label] = kind.id
+	}
+	sel := ui.SelectBase(c, &w.usageKindChoice)
+	trigger := sel.Trigger.Height(34).FillWidth().Padding(0, 10).Radius(chromeRadius).
+		Background(tk.Foreground.Alpha(0.06)).
+		Border(1, tk.Foreground.Alpha(0.12)).
+		Justify(ui.SpaceBetween).AlignItems(ui.Center)
+	trigger.Children(func() {
+		ui.Text(c, w.usageKindChoice).FontSize(13).TextColor(tk.Foreground).SingleLine()
+		if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+			ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
 		}
 	})
+	selectMenu(c, tk, sel, labels, &w.usageKindChoice)
+	if id, ok := idOf[w.usageKindChoice]; ok && id != w.usageAddKind {
+		w.usageAddKind = id
+		w.usageAddErr = ""
+		w.usageTestMsg = ""
+		w.usageTestErr = false
+		w.invalidateSettings()
+	}
 }
 
 // testUsageAccount reads the custom endpoint with the dialog's key, so a

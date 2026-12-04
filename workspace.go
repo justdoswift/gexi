@@ -199,13 +199,19 @@ type workspace struct {
 	// Seen pair.
 	usageStyleChoice string
 	usageStyleSeen   string
+	// islandUnitChoice is the notch's unit picker, with the same Seen pair.
+	islandUnitChoice string
+	islandUnitSeen   string
 	// The add-account dialog's fields.
 	usageAddOpen bool
 	usageAddName string
 	usageAddKind string
-	usageAddKey  string
-	usageAddURL  string
-	usageAddErr  string
+	// usageKindChoice is the kind picker's chosen label, which the pop-up
+	// writes and the dialog reads back as usageAddKind.
+	usageKindChoice string
+	usageAddKey     string
+	usageAddURL     string
+	usageAddErr     string
 	// The custom provider's test button: whether a check is running, what it
 	// said, and whether it failed.
 	usageTestBusy bool

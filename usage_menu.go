@@ -113,12 +113,12 @@ func usageMenuProvider(p usageProvider) *mygo.MenuItem {
 		item.Badge = p.Balance
 		return item
 	}
-	item.Badge = leftText(w)
+	item.Badge = leftText(w, false)
 	for _, one := range p.Windows {
 		item.Submenu = append(item.Submenu, &mygo.MenuItem{
 			Label:    one.Label,
-			Subtitle: paceText(one),
-			Badge:    leftText(one),
+			Subtitle: paceText(one, false),
+			Badge:    leftText(one, false),
 			Disabled: true,
 		})
 	}

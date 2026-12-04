@@ -4156,6 +4156,46 @@ func (msgs Messages) UsageStyleMenu() string {
 	return Catalog.Format(msgs.locale, "usageStyleMenu", nil)
 }
 
+// SettingsIslandUnit says "Notch shows"
+// in the language the app shows.
+func SettingsIslandUnit() string { return In(i18n.Locale()).SettingsIslandUnit() }
+
+// SettingsIslandUnit says "Notch shows"
+// in the language of msgs.
+func (msgs Messages) SettingsIslandUnit() string {
+	return Catalog.Format(msgs.locale, "settingsIslandUnit", nil)
+}
+
+// SettingsIslandUnitDetail says "The share of the allowance left, or the dollars left when the plan reports them."
+// in the language the app shows.
+func SettingsIslandUnitDetail() string { return In(i18n.Locale()).SettingsIslandUnitDetail() }
+
+// SettingsIslandUnitDetail says "The share of the allowance left, or the dollars left when the plan reports them."
+// in the language of msgs.
+func (msgs Messages) SettingsIslandUnitDetail() string {
+	return Catalog.Format(msgs.locale, "settingsIslandUnitDetail", nil)
+}
+
+// IslandUnitPercent says "Percent"
+// in the language the app shows.
+func IslandUnitPercent() string { return In(i18n.Locale()).IslandUnitPercent() }
+
+// IslandUnitPercent says "Percent"
+// in the language of msgs.
+func (msgs Messages) IslandUnitPercent() string {
+	return Catalog.Format(msgs.locale, "islandUnitPercent", nil)
+}
+
+// IslandUnitDollars says "Dollars"
+// in the language the app shows.
+func IslandUnitDollars() string { return In(i18n.Locale()).IslandUnitDollars() }
+
+// IslandUnitDollars says "Dollars"
+// in the language of msgs.
+func (msgs Messages) IslandUnitDollars() string {
+	return Catalog.Format(msgs.locale, "islandUnitDollars", nil)
+}
+
 // SettingsIslandProvider says "Static provider"
 // in the language the app shows.
 func SettingsIslandProvider() string { return In(i18n.Locale()).SettingsIslandProvider() }

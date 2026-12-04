@@ -58,7 +58,7 @@ func TestUsageWindowPace(t *testing.T) {
 		}
 	}
 	onPace := usageWindow{Used: 50, StartsAt: start, ResetsAt: end}
-	if got := paceText(onPace); got != locales.IslandOnPace() {
+	if got := paceText(onPace, false); got != locales.IslandOnPace() {
 		t.Fatalf("paceText(on pace) = %q, want %q", got, locales.IslandOnPace())
 	}
 
@@ -68,17 +68,33 @@ func TestUsageWindowPace(t *testing.T) {
 	if _, ok := rolling.pace(); ok {
 		t.Fatal("a window with no start reported a pace")
 	}
-	if got := paceText(rolling); got != "" {
+	if got := paceText(rolling, false); got != "" {
 		t.Fatalf("paceText(no start) = %q, want no pace", got)
 	}
 	// The menu writes the same pace at the band's precision, so a plan's
 	// headroom is one number wherever it is read.
 	fractional := usageWindow{Used: 45.5, StartsAt: start, ResetsAt: end}
-	if got, want := paceText(fractional), locales.IslandRemaining("4.5%"); got != want {
+	if got, want := paceText(fractional, false), locales.IslandRemaining("4.5%"); got != want {
 		t.Fatalf("paceText(4.5%% headroom) = %q, want %q", got, want)
 	}
-	if got, want := leftText(rolling), locales.IslandLeft("7%"); got != want {
+	if got, want := leftText(rolling, false), locales.IslandLeft("7%"); got != want {
 		t.Fatalf("leftText(93%% used) = %q, want %q", got, want)
+	}
+
+	// The same window in dollars reads what is left of the allowance, and
+	// its pace as the same share of that allowance: 40% of $100 used leaves
+	// $60, and ten points of headroom is $10.
+	dollar := usageWindow{HasMoney: true, Used: 40, UsedUSD: 40, LimitUSD: 100, StartsAt: start, ResetsAt: end}
+	if got, want := leftText(dollar, true), locales.IslandLeft("$60.00"); got != want {
+		t.Fatalf("leftText($60 left) = %q, want %q", got, want)
+	}
+	if got, want := paceText(dollar, true), locales.IslandRemaining("$10.00"); got != want {
+		t.Fatalf("paceText($10 headroom) = %q, want %q", got, want)
+	}
+	// A window that reports only a percentage keeps its share in dollars
+	// mode: there is no allowance to subtract from.
+	if got, want := leftText(rolling, true), locales.IslandLeft("7%"); got != want {
+		t.Fatalf("leftText(no dollars) = %q, want %q", got, want)
 	}
 
 	// A rolling window runs back from its reset, so once the start is known
@@ -132,7 +148,7 @@ func TestStaticBandFollowsThePickedWindow(t *testing.T) {
 	}}
 	view := func(c *ui.Context) {
 		ui.Column(c).Width(200).Height(30).Children(func() {
-			staticSummary(c, p, func(string) string { return "Month" })
+			staticSummary(c, p, func(string) string { return "Month" }, false)
 		})
 	}
 	tester := ui.NewTester(view, 220, 40)
@@ -142,6 +158,52 @@ func TestStaticBandFollowsThePickedWindow(t *testing.T) {
 	}
 	if tester.HasText("72%") {
 		t.Fatalf("the band still shows the tightest window; it shows %q", tester.Texts())
+	}
+}
+
+// TestStaticBandReadsDollarsWhenAsked: the notch's unit is a setting, and a
+// plan with a dollar allowance reads what is left of it; a plan that only
+// reports percentages keeps its share.
+func TestStaticBandReadsDollarsWhenAsked(t *testing.T) {
+	render := func(p *usageProvider, money bool) []string {
+		view := func(c *ui.Context) {
+			ui.Column(c).Width(200).Height(30).Children(func() {
+				staticSummary(c, p, nil, money)
+			})
+		}
+		tester := ui.NewTester(view, 220, 40)
+		tester.Frame()
+		return tester.Texts()
+	}
+	dollar := &usageProvider{ID: "vercel", Kind: "vercel", Windows: []usageWindow{{
+		Label: "Token Pass", Used: 40, HasMoney: true, UsedUSD: 60, LimitUSD: 150,
+	}}}
+	if got := render(dollar, true); len(got) != 1 || got[0] != "$90.00" {
+		t.Fatalf("dollars mode shows %q, want $90.00", got)
+	}
+	if got := render(dollar, false); len(got) != 1 || got[0] != "60%" {
+		t.Fatalf("percent mode shows %q, want 60%%", got)
+	}
+	percentOnly := &usageProvider{ID: "opencode", Kind: "opencode", Windows: []usageWindow{{Label: "Month", Used: 40}}}
+	if got := render(percentOnly, true); len(got) != 1 || got[0] != "60%" {
+		t.Fatalf("a percent-only plan in dollars mode shows %q, want 60%%", got)
+	}
+}
+
+// TestUnitSwitchFlipsTheReading: the panel's own % / $ toggle asks for the
+// unit that was pressed, so the notch can switch without a trip to Settings.
+func TestUnitSwitchFlipsTheReading(t *testing.T) {
+	var got []bool
+	tester := ui.NewTester(func(c *ui.Context) {
+		usageHeader(c, islandData{money: false, setMoney: func(v bool) { got = append(got, v) }})
+	}, 400, 40)
+	tester.Frame()
+	if err := tester.Click("$"); err != nil {
+		t.Fatalf("click the dollar segment: %v", err)
+	}
+	tester.Frame()
+	if len(got) != 1 || !got[0] {
+		t.Fatalf("the dollar press set %v, want one true", got)
 	}
 }
 
@@ -158,7 +220,7 @@ func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
 	render := func(p *usageProvider) []string {
 		view := func(c *ui.Context) {
 			ui.Row(c).Width(120).Height(20).Justify(ui.End).Children(func() {
-				staticPace(c, p)
+				staticPace(c, p, false)
 			})
 		}
 		tester := ui.NewTester(view, 140, 30)
@@ -199,7 +261,7 @@ func TestStaticPaceColoursGapsItPrints(t *testing.T) {
 	ink := func(p *usageProvider) (text string, red, green int) {
 		view := func(c *ui.Context) {
 			ui.Row(c).Fill().Background(ui.RGB(0, 0, 0)).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				staticPace(c, p)
+				staticPace(c, p, false)
 			})
 		}
 		tester := ui.NewTester(view, 140, 30)
@@ -253,7 +315,7 @@ func TestElapsedShareMarksTheBurn(t *testing.T) {
 	if pace, _ := half.shownPace(); math.Abs(pace-9) > 0.2 {
 		t.Fatalf("shownPace = %v, want 9 points of slack", pace)
 	}
-	if got, want := paceWord(half), locales.IslandAhead("9%"); got != want {
+	if got, want := paceWord(half, false), locales.IslandAhead("9%"); got != want {
 		t.Fatalf("paceWord = %q, want %q", got, want)
 	}
 
@@ -273,7 +335,7 @@ func TestElapsedShareMarksTheBurn(t *testing.T) {
 	if got, ok := rolling.elapsedShare(); ok {
 		t.Fatalf("a window with no start reported %v into its span", got)
 	}
-	if got := paceWord(rolling); got != "" {
+	if got := paceWord(rolling, false); got != "" {
 		t.Fatalf("paceWord(no start) = %q, want empty", got)
 	}
 }
