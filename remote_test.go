@@ -584,27 +584,61 @@ func TestRemoteTargetProject(t *testing.T) {
 // TestLeaveWorktreeFromRemoteRefusals: leaving a checkout the host did not
 // make or one that is busy is refused, and the answer says which so the
 // client can say it too. An agent in the pane no longer refuses: the host
-// stops it as the local Leave button does.
+// stops it as the local Leave button does. The request goes through the
+// dispatcher, so the answer is the one a paired Mac actually receives.
 func TestLeaveWorktreeFromRemoteRefusals(t *testing.T) {
-	w := &workspace{}
-	detected := &pane{ID: "a", Worktree: &paneWorktree{Detected: true}}
-	if out, _ := w.leaveWorktreeFromRemote(detected).(map[string]any); out["left"] != false {
-		t.Fatalf("a detected checkout was left: %+v", out)
-	}
-	busy := &pane{ID: "b", Worktree: &paneWorktree{busy: worktreeBusyPR}}
-	if out, _ := w.leaveWorktreeFromRemote(busy).(map[string]any); out["left"] != false {
-		t.Fatalf("a busy checkout was left: %+v", out)
-	}
-
 	t.Setenv("GEXI_HOME", t.TempDir())
 	root := initRepoTest(t)
 	wt, err := createWorktree(root)
 	if err != nil || wt == nil {
 		t.Fatalf("create worktree: %v %+v", err, wt)
 	}
+	detected := &pane{ID: "a", Worktree: &paneWorktree{Detected: true}}
+	busy := &pane{ID: "b", Worktree: &paneWorktree{busy: worktreeBusyPR}}
 	running := &pane{ID: "c", Worktree: wt, agent: &agentDetection{Kind: agentClaude}}
-	if out, _ := w.leaveWorktreeFromRemote(running).(map[string]any); out["left"] != true {
+	pr := &project{ID: "p", Sessions: []*session{{ID: "s", Root: &splitNode{
+		axis: axisHorizontal, ratio: 50,
+		first: leaf(detected), second: &splitNode{axis: axisVertical, ratio: 50, first: leaf(busy), second: leaf(running)},
+	}}}}
+	w := &workspace{Projects: []*project{pr}, FocusedPane: "c"}
+	// The test runs without the app's main loop, so it steps through what
+	// handleOnce does around it: plan on the model, run off the main
+	// thread, then land the result.
+	leave := func(id string) map[string]any {
+		req := controlRequest{Method: "pane.worktree", Params: map[string]json.RawMessage{
+			"pane":   json.RawMessage(strconv.Quote(id)),
+			"action": json.RawMessage(strconv.Quote("leave")),
+		}}
+		work := w.planDetached(req)
+		if work == nil {
+			t.Fatalf("%s: the request did not take the detached path", id)
+		}
+		if work.run != nil {
+			work.run()
+		}
+		if work.apply != nil {
+			work.apply()
+		}
+		if work.err != nil {
+			t.Fatalf("%s: %v", id, work.err)
+		}
+		out, _ := work.out.(map[string]any)
+		if out == nil {
+			t.Fatalf("%s: no answer", id)
+		}
+		return out
+	}
+	if out := leave("a"); out["left"] != false {
+		t.Fatalf("a detected checkout was left: %+v", out)
+	}
+	if out := leave("b"); out["left"] != false {
+		t.Fatalf("a busy checkout was left: %+v", out)
+	}
+	if out := leave("c"); out["left"] != true {
 		t.Fatalf("a clean checkout with an agent was not left: %+v", out)
+	}
+	if wt.busy != "" {
+		t.Fatalf("checkout still busy after the leave: %q", wt.busy)
 	}
 }
 
