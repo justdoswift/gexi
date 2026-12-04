@@ -150,11 +150,11 @@
     });
   };
 
-  const sections = ['top', 'canvas', 'sidebar', 'cli', 'agents', 'worktrees', 'install']
+  const sections = ['top', 'canvas', 'sidebar', 'cli', 'agents', 'usage', 'worktrees', 'install']
     .map((id) => document.getElementById(id))
     .filter(Boolean);
 
-  sections.forEach((section, index) => {
+  sections.forEach((section) => {
     ScrollTrigger.create({
       trigger: section,
       start: 'top 45%',
@@ -163,8 +163,22 @@
       onEnter: () => setActive(section.id),
       onEnterBack: () => setActive(section.id),
     });
-    if (index === 0) setActive(section.id);
   });
+
+  // A deep link lands before the triggers settle, so read the section at the
+  // reading line once the page is laid out instead of trusting the first frame.
+  const syncActive = () => {
+    const line = window.scrollY + window.innerHeight * 0.45;
+    let current = sections.length ? sections[0].id : null;
+    sections.forEach((section) => {
+      const top = section.getBoundingClientRect().top + window.scrollY;
+      if (top <= line) current = section.id;
+    });
+    if (current) setActive(current);
+  };
+  syncActive();
+  window.addEventListener('load', syncActive);
+  ScrollTrigger.addEventListener('refresh', syncActive);
 
   /* first paint: title rises, the window settles, the rail fills in */
   const intro = gsap.timeline({ defaults: { ease: 'expo.out' } });

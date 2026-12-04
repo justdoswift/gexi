@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gexi — 一个窗口，多个智能体</title>
-<meta name="description" content="gexi 是原生 macOS 终端工作区：一个窗口里按项目收好每个会话，窗格任意分屏，工作树一路开到合并的 PR，agent 自己汇报状态，CLI 能从外面驱动任何一个窗格。">
+<title>Gexi — 一个窗口，多个智能体</title>
+<meta name="description" content="Gexi 是原生 macOS 终端工作区：一个窗口里按项目收好每个会话，窗格任意分屏，刘海边上看着编码套餐的用量，工作树一路开到合并的 PR，agent 自己汇报状态，CLI 能从外面驱动任何一个窗格。">
 <link rel="canonical" href="https://justdoswift.github.io/gexi/zh/">
 <link rel="alternate" hreflang="en" href="https://justdoswift.github.io/gexi/">
 <link rel="alternate" hreflang="zh-Hans" href="https://justdoswift.github.io/gexi/zh/">
 <link rel="alternate" hreflang="x-default" href="https://justdoswift.github.io/gexi/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="gexi — 一个窗口，多个智能体">
-<meta property="og:description" content="原生 macOS 终端工作区。分屏、按项目分组的会话、一路开到 PR 的工作树、会自己汇报的 agent，以及一个能驱动整个窗口的 CLI。">
+<meta property="og:title" content="Gexi — 一个窗口，多个智能体">
+<meta property="og:description" content="原生 macOS 终端工作区。分屏、按项目分组的会话、刘海上的套餐用量、一路开到 PR 的工作树、会自己汇报的 agent，以及一个能驱动整个窗口的 CLI。">
 <meta property="og:url" content="https://justdoswift.github.io/gexi/zh/">
 <meta property="og:image" content="https://justdoswift.github.io/gexi/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,7 +21,7 @@
 <link rel="preload" href="../assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="../assets/site.css">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"gexi","operatingSystem":"macOS 13 or later","applicationCategory":"DeveloperApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","url":"https://justdoswift.github.io/gexi/zh/","downloadUrl":"https://github.com/justdoswift/gexi/releases/latest"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Gexi","softwareVersion":"0.0.183","operatingSystem":"macOS 13 or later","applicationCategory":"DeveloperApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","url":"https://justdoswift.github.io/gexi/zh/","downloadUrl":"https://github.com/justdoswift/gexi/releases/latest"}
 </script>
 </head>
 <body>
@@ -35,6 +35,7 @@
     <a href="#canvas">画布</a>
     <a href="#sidebar">侧栏</a>
     <a href="#cli">CLI</a>
+    <a href="#usage">用量</a>
     <a href="#install">安装</a>
   </nav>
   <div class="chrome-actions">
@@ -53,6 +54,7 @@
       <a class="rail-item" href="#sidebar" data-rail="sidebar"><span class="rail-glyph" aria-hidden="true"></span>侧栏<span class="rail-dot" aria-hidden="true"></span></a>
       <a class="rail-item" href="#cli" data-rail="cli"><span class="rail-glyph" aria-hidden="true"></span>CLI<span class="rail-dot" aria-hidden="true"></span></a>
       <a class="rail-item" href="#agents" data-rail="agents"><span class="rail-glyph" aria-hidden="true"></span>agent<span class="rail-dot" aria-hidden="true"></span></a>
+      <a class="rail-item" href="#usage" data-rail="usage"><span class="rail-glyph" aria-hidden="true"></span>用量<span class="rail-dot" aria-hidden="true"></span></a>
       <a class="rail-item" href="#worktrees" data-rail="worktrees"><span class="rail-glyph" aria-hidden="true"></span>工作树<span class="rail-dot" aria-hidden="true"></span></a>
       <a class="rail-item" href="#install" data-rail="install"><span class="rail-glyph" aria-hidden="true"></span>安装<span class="rail-dot" aria-hidden="true"></span></a>
     </nav>
@@ -61,7 +63,7 @@
         <a href="../index.html" lang="en" hreflang="en">EN</a>
         <a href="index.html" aria-current="true">中文</a>
       </div>
-      <p class="rail-meta">免费，MIT 许可 · 0.0.113</p>
+      <p class="rail-meta">免费，MIT 许可 · 0.0.183</p>
       <a class="rail-cta" href="https://github.com/justdoswift/gexi/releases/latest">下载 macOS 版<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 12 12 4M6 4h6v6"/></svg></a>
     </div>
   </aside>
@@ -73,6 +75,7 @@
       <a href="#sidebar" data-rail="sidebar">侧栏</a>
       <a href="#cli" data-rail="cli">CLI</a>
       <a href="#agents" data-rail="agents">agent</a>
+      <a href="#usage" data-rail="usage">用量</a>
       <a href="#worktrees" data-rail="worktrees">工作树</a>
       <a href="#install" data-rail="install">安装</a>
     </nav>
@@ -88,7 +91,7 @@
         </div>
 
         <div class="hero-sub">
-          <p>每个项目的会话收进一个窗口。窗格是真终端，CLI 从外面驱动它。</p>
+          <p>每个项目的会话收进一个窗口。窗格是真终端，刘海边上看着套餐用量，CLI 从外面驱动每个窗格。</p>
           <div class="hero-actions">
             <a class="btn" href="https://github.com/justdoswift/gexi/releases/latest">下载 macOS 版<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 3v8M5 8.5 8 11.5l3-3M3.5 13.5h9"/></svg></a>
             <a class="ghost-link" href="https://github.com/justdoswift/gexi"><span>在 GitHub 上看源码</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 12 12 4M6 4h6v6"/></svg></a>
@@ -97,10 +100,10 @@
 
         <div class="stage" data-intro>
           <p class="stage-hint"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2.5v8M5 7l3 3 3-3M2.5 13.5h11"/></svg>这个窗口是活的：点标题栏里的按钮分屏或关闭。</p>
-          <div class="win" role="group" data-ui aria-label="一个 gexi 窗口，里面有三个窗格">
+          <div class="win" role="group" data-ui aria-label="一个 Gexi 窗口，里面有三个窗格">
             <div class="win-bar">
               <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="win-path">aurora — gexi</span>
+              <span class="win-path">aurora — Gexi</span>
             </div>
             <div class="win-body">
               <div class="win-side">
@@ -257,7 +260,8 @@ no changes added to commit
           <li><span class="k">拖动</span>拖到窗格边上就朝那侧分，拖到中间两个对调。</li>
           <li><span class="k">铺满</span>按 ⌘⇧↩ 铺满会话，被挡的窗格收成右侧的透视卡片。</li>
           <li><span class="k">抽屉</span>改动看 diff，文件页浏览目录树。</li>
-          <li><span class="k">外观</span>舒适卡片或无缝终端，浅色深色都行。</li>
+          <li><span class="k">外观</span>macOS 26 上是系统液态玻璃；舒适卡片或无缝终端，浅色深色都行。</li>
+          <li><span class="k">远程</span>同一网络下的手机，或同一 tailnet 上的另一台 Mac，能打开同一批会话来读和输入。</li>
         </ul>
       </section>
 
@@ -268,6 +272,7 @@ no changes added to commit
             <h2 id="sidebar-title">是项目，不是标签页。</h2>
             <p class="lead">会话按文件夹分组，关掉窗口也继续跑。⌘Q 才是真的退出。</p>
             <p class="body-copy" style="margin-top:16px">退出时保存布局，agent 窗格在自己目录里恢复最近的会话；关掉有 agent 的窗格会先问，可以后台运行，之后在设置里找回。</p>
+            <p class="body-copy">同一 tailnet 上的另一台 Mac，或同一网络下的手机，能打开同一批会话来读和输入。项目仍留在拥有它的 Mac 上。</p>
             <div class="mini-dialog" data-ui aria-label="关闭有 agent 的窗格时的确认">
               <div class="mini-dialog-head"><img src="../assets/gexi-icon-60.png" width="22" height="22" alt=""><strong>关闭这个窗格？</strong></div>
               <p>claude 还在这里跑。</p>
@@ -278,13 +283,13 @@ no changes added to commit
           <div class="session-stack" data-reveal>
             <div class="win-bar">
               <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="win-path">aurora — gexi</span>
+              <span class="win-path">aurora — Gexi</span>
             </div>
             <div class="stack-inner">
             <div class="stack-head">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" style="width:13px;height:13px"><circle cx="7" cy="7" r="4.2"/><path d="m10.4 10.4 3 3"/></svg>
               搜索
-              <span class="count">4 个项目 · 9 个会话</span>
+              <span class="count">4 个项目 · 9 个会话 · 1 台 Mac</span>
             </div>
             <div class="stack-list">
               <div class="stack-group">
@@ -303,6 +308,11 @@ no changes added to commit
                 <div class="stack-project"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg>site</div>
                 <div class="stack-row"><span class="stack-name">homepage</span><span class="stack-what">zsh · main</span></div>
               </div>
+              <div class="stack-group">
+                <div class="stack-project"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13h4M8 11v2"/></svg>studio<span class="stack-tag">tailnet</span></div>
+                <div class="stack-row"><span class="stack-name">api</span><span class="stack-what">claude · 工作中</span><span class="stack-state stack-state--work" aria-hidden="true"></span></div>
+                <div class="stack-row"><span class="stack-name">web</span><span class="stack-what">zsh · ~/site</span></div>
+              </div>
             </div>
             </div>
           </div>
@@ -318,7 +328,7 @@ no changes added to commit
 
         <div class="cli">
           <div class="cli-stage">
-            <div class="cli-term win" role="group" data-cli aria-label="gexi CLI">
+            <div class="cli-term win" role="group" data-cli aria-label="Gexi CLI">
               <div class="win-bar">
                 <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span class="win-path">3f2a — gexi list</span>
@@ -363,7 +373,7 @@ no changes added to commit
         <div class="section-head">
           <p class="section-kicker">04 — agent</p>
           <h2 id="agents-title">会自己汇报的 agent。</h2>
-          <p class="lead">窗格屏幕只说 agent 打印了什么，不说它在做什么。gexi 叠一层 hooks，让它自己汇报。</p>
+          <p class="lead">窗格屏幕只说 agent 打印了什么，不说它在做什么。Gexi 叠一层 hooks，让它自己汇报。</p>
         </div>
 
         <div class="agents">
@@ -371,7 +381,7 @@ no changes added to commit
             <div class="notif">
               <img src="../assets/gexi-icon-60.png" width="30" height="30" alt="">
               <div>
-                <div class="notif-title">gexi</div>
+                <div class="notif-title">Gexi</div>
                 <div class="notif-body">aurora 里的 claude 需要你输入</div>
               </div>
               <span class="notif-time">刚刚</span>
@@ -395,23 +405,100 @@ no changes added to commit
                 <tr><td><code>SubagentStart / Stop</code></td><td class="arrow">subagent.start / end</td><td class="st st--work"><i></i>工作中</td></tr>
               </tbody>
             </table>
-            <p class="body-copy" style="margin-top:16px">你原有的 hooks 照常触发，只覆盖 gexi 启动的 agent。</p>
+            <p class="body-copy" style="margin-top:16px">你原有的 hooks 照常触发，Gexi 只加自己那一份。</p>
           </div>
+        </div>
+      </section>
+
+      <section class="section" id="usage" aria-labelledby="usage-title">
+        <div class="section-head">
+          <p class="section-kicker">05 — 用量</p>
+          <h2 id="usage-title">套餐用量，一眼看清。</h2>
+          <p class="lead">Gexi 读取你添加的编码套餐，把剩余额度、消耗快慢和重置时间放在刘海边上。</p>
+        </div>
+
+        <div class="usage">
+          <div class="usage-desk" data-reveal>
+            <div class="usage-menubar" aria-hidden="true">
+              <span class="usage-menubar-app"><img src="../assets/gexi-icon-32.png" width="14" height="14" alt="">Gexi</span>
+              <span>12 月 4 日&nbsp;&nbsp;13:53</span>
+            </div>
+
+            <p class="usage-label" aria-hidden="true">静止</p>
+            <div class="usage-rest" role="img" aria-label="静止的用量条：OpenCode 剩余 62%，比按时间的进度富余 8%">
+              <span class="usage-rest-side"><i class="usage-mark">OC</i>62%</span>
+              <span class="usage-rest-notch" aria-hidden="true"></span>
+              <span class="usage-rest-side usage-rest-side--right">+8%</span>
+            </div>
+
+            <p class="usage-label" aria-hidden="true">展开</p>
+            <div class="usage-panel" role="img" aria-label="展开的用量面板，列出 OpenCode、Vercel 和 Command Code 的额度">
+              <div class="usage-panel-head"><span>用量</span><span>12 秒前更新&nbsp;&nbsp;↻</span></div>
+              <div class="usage-row">
+                <div class="usage-row-top">
+                  <i class="usage-mark">OC</i>
+                  <span class="usage-name">OpenCode</span>
+                  <span class="usage-plan">Go</span>
+                  <span class="usage-switch"><b>h</b><b>w</b><b class="on">m</b></span>
+                  <span class="usage-left">剩余 62%</span>
+                  <span class="usage-pace usage-pace--ok">富余 8%</span>
+                </div>
+                <div class="usage-row-bottom">
+                  <span class="usage-bar usage-bar--ok"><i style="width:38%"></i><u style="left:46%"></u></span>
+                  <span class="usage-reset">2 小时 14 分后重置</span>
+                </div>
+              </div>
+              <div class="usage-row">
+                <div class="usage-row-top">
+                  <i class="usage-mark">V</i>
+                  <span class="usage-name">Vercel</span>
+                  <span class="usage-plan">Token Pass</span>
+                  <span class="usage-left">剩余 12%</span>
+                  <span class="usage-pace usage-pace--over">超量 28%</span>
+                </div>
+                <div class="usage-row-bottom">
+                  <span class="usage-bar usage-bar--over"><i style="width:88%"></i><u style="left:60%"></u></span>
+                  <span class="usage-reset">6 天后重置</span>
+                </div>
+              </div>
+              <div class="usage-row">
+                <div class="usage-row-top">
+                  <i class="usage-mark">CC</i>
+                  <span class="usage-name">Command Code</span>
+                  <span class="usage-plan">Max</span>
+                  <span class="usage-switch"><b>h</b><b>w</b><b class="on">m</b></span>
+                  <span class="usage-left">剩余 59%</span>
+                  <span class="usage-pace usage-pace--level">持平</span>
+                </div>
+                <div class="usage-row-bottom">
+                  <span class="usage-bar usage-bar--ok"><i style="width:41%"></i><u style="left:41%"></u></span>
+                  <span class="usage-reset">18 天后重置</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <ul class="usage-notes" data-reveal>
+            <li><span class="k">套餐</span>OpenCode、Ollama、Vercel、OpenKodo、DeepSeek、Command Code，或一个返回用量 JSON 的自定义接口。</li>
+            <li><span class="k">进度</span>每根进度条上的竖线是按时间该用到的位置；在它左边是富余，越过一点是橘黄，越过很多是红色。</li>
+            <li><span class="k">位置</span>显示在刘海，或作为菜单栏菜单；没有刘海的 Mac 默认用菜单栏。</li>
+            <li><span class="k">密钥</span>用你填的 key 直接向供应商读取。没有账号，也没有遥测。</li>
+          </ul>
         </div>
       </section>
 
       <section class="section" id="worktrees" aria-labelledby="worktrees-title">
         <div class="section-head">
-          <p class="section-kicker">05 — 工作树</p>
+          <p class="section-kicker">06 — 工作树</p>
           <h2 id="worktrees-title">从一个分支，到合并的 PR。</h2>
-          <p class="lead">按 W，窗格搬进自己的 git worktree，从最新的 origin 切出；标题栏一路带着分支、改动和 PR。</p>
+          <p class="lead">点 WD，窗格搬进自己的 git worktree，从最新的 origin 切出；标题栏一路带着分支、改动和 PR。</p>
         </div>
 
         <div class="track" data-track>
           <div class="track-line" aria-hidden="true"><span class="track-fill" data-track-fill></span></div>
           <ol class="track-stops">
             <li class="stop" data-on="true">
-              <p class="stop-key">W</p>
+              <p class="stop-key">WD</p>
               <h3>搬进工作树</h3>
               <p>从最新 origin 切出。</p>
             </li>
@@ -450,9 +537,9 @@ no changes added to commit
 
       <section class="section" id="install" aria-labelledby="install-title">
         <div class="section-head">
-          <p class="section-kicker">06 — 安装</p>
-          <h2 id="install-title">安装 gexi。</h2>
-          <p class="lead">早期软件，版本 0.0.113。免费，MIT 许可，从签名发布自动更新。</p>
+          <p class="section-kicker">07 — 安装</p>
+          <h2 id="install-title">安装 Gexi。</h2>
+          <p class="lead">早期软件，版本 0.0.183。免费，MIT 许可，从签名发布自动更新。</p>
         </div>
 
         <div class="install">
@@ -496,7 +583,7 @@ go build -o gexi ./cmd/gexi</pre>
         <div class="faq win" data-reveal>
           <div class="win-bar">
             <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="win-path">gexi — 常见问题</span>
+            <span class="win-path">Gexi — 常见问题</span>
           </div>
           <div class="faq-body">
           <div class="faq-head">
@@ -512,7 +599,7 @@ go build -o gexi ./cmd/gexi</pre>
             </details>
             <details class="qa" name="faq">
               <summary>支持哪些 agent？<span class="sign" aria-hidden="true"></span></summary>
-              <div class="answer">任何命令行 agent 都能跑。Claude Code 有随附 hooks，任何进程也能用 <code>gexi event</code> 汇报。Claude Code、Codex、omp、Devin、Grok、Droid 和 Perch 按名字识别；重启时各自恢复最近的会话。</div>
+              <div class="answer">任何命令行 agent 都能跑。Claude Code、Droid、Pi 和 Amp 会自己汇报生命周期；任何进程也能用 <code>gexi event</code> 汇报。Claude Code、Codex、Amp、omp、Devin、Grok、Droid、Perch、Pi 和 Dim 按名字识别；重启时各自恢复最近的会话。</div>
             </details>
             <details class="qa" name="faq">
               <summary>关掉窗口，shell 会怎样？<span class="sign" aria-hidden="true"></span></summary>
@@ -521,6 +608,10 @@ go build -o gexi ./cmd/gexi</pre>
             <details class="qa" name="faq">
               <summary>关掉有 agent 的窗格会怎样？<span class="sign" aria-hidden="true"></span></summary>
               <div class="answer">会先问：<strong>后台运行</strong>不停 agent，之后在设置里找回；<strong>关闭</strong>才结束它。</div>
+            </details>
+            <details class="qa" name="faq">
+              <summary>能用手机或另一台 Mac 连过来吗？<span class="sign" aria-hidden="true"></span></summary>
+              <div class="answer">能。<strong>设置 → 远程 → 允许这台 Mac 被连接</strong>会显示一个六位配对码。同一网络下的手机用浏览器打开这台 Mac 的 47823 端口；另一台跑着 Gexi 的 Mac 从 tailnet 列表里选这台 Mac，再输入同一个码。配对后的设备能读会话、往里输入、分屏或关窗格；配对的 Mac 还能新建会话、操作窗格的工作树和 PR。项目仍留在拥有它的 Mac 上。</div>
             </details>
             <details class="qa" name="faq">
               <summary>能在 Intel Mac 上跑吗？<span class="sign" aria-hidden="true"></span></summary>
@@ -554,7 +645,7 @@ go build -o gexi ./cmd/gexi</pre>
         <div class="footer-bottom">
           <span>© 2026 Peng Ge。MIT 许可。</span>
           <div class="footer-end">
-            <a class="footer-get" href="https://github.com/justdoswift/gexi/releases/latest">下载 gexi<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 18 18 6M9 6h9v9"/></svg></a>
+            <a class="footer-get" href="https://github.com/justdoswift/gexi/releases/latest">下载 Gexi<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 18 18 6M9 6h9v9"/></svg></a>
           </div>
         </div>
       </footer>
