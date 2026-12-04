@@ -121,13 +121,35 @@ type detachedWork struct {
 	err   error
 }
 
+// readOnlyMethod reports whether a control request only reads the model and
+// the panes. Their answers are the same frame after frame, so a poll does not
+// ask for a rebuild: a mirror watching a quiet pane polls far more often than
+// the window changes, and a whole-window rebuild per poll is the window
+// drawing itself for an answer nobody sees. Anything that changes the model
+// still redraws.
+func readOnlyMethod(method string) bool {
+	switch method {
+	case "ping", "mem.stats", "host.info", "workspace.info",
+		"project.list", "session.list", "pane.list", "pane.text",
+		"pane.stream", "debug.proc":
+		return true
+	}
+	return false
+}
+
 func (w *workspace) handleOnce(req controlRequest) controlResponse {
 	var (
 		result any
 		err    error
 		work   *detachedWork
 	)
-	w.onMain(func() {
+	// Reads answer without the redraw that Window.Update makes; a request
+	// that changes something keeps it.
+	run := w.onMain
+	if readOnlyMethod(req.Method) {
+		run = w.onMainQuiet
+	}
+	run(func() {
 		// A request that runs a process of its own is only planned here;
 		// everything else is answered in place, as it always was.
 		if work = w.planDetached(req); work == nil {
