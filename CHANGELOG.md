@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.183
+
+- 应用名改为 Gexi。
+- 终端字体设置改成输入框，可以填字体栈，让英文和中文各用一套字体。
+- 终端默认字体改为内嵌的 JetBrains Mono Nerd Font Mono。
+- 移除界面字体设置，界面固定跟随系统。
+
 ## 0.0.182
 
 - 终端默认字体换成 Open Mono，可选字体只剩 Open Mono 和内嵌的 Helix Mono。
