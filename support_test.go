@@ -24,12 +24,17 @@ func TestSupportDirHonorsAnExplicitHome(t *testing.T) {
 	}
 }
 
-// An inherited GEXI_HOME is the other app's; the build falls back to its own
-// folder rather than sharing the installed app's state.
+// An inherited GEXI_HOME is the other app's, so the build does not take it at
+// its word. In a test the fallback is the test's own folder, which is never
+// the installed app's: a test must not write over the user's settings.
 func TestSupportDirIgnoresAnInheritedHome(t *testing.T) {
 	t.Setenv("GEXI_HOME", "/x/Gexi")
 	t.Setenv("GEXI_SOCKET", "/x/Gexi/control.sock")
-	if got := supportDir(); got != installedSupportDir() {
-		t.Fatalf("support dir: %q", got)
+	got := supportDir()
+	if got == "/x/Gexi" {
+		t.Fatalf("an inherited home was taken at its word: %q", got)
+	}
+	if got == installedSupportDir() {
+		t.Fatalf("a test resolved to the app's own folder: %q", got)
 	}
 }

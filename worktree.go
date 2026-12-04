@@ -3135,40 +3135,6 @@ func (w *workspace) askLeaveWorktree(p *pane, wt *paneWorktree, clean bool, ahea
 	w.invalidate()
 }
 
-// leaveWorktreeFromRemote is the leave a paired Mac asks for. Its prompt is
-// this window's, which that Mac never sees, so the checks the prompt makes
-// answer in the reply: a clean checkout is left at once, and one with work
-// it would lose says what, so the client can ask before it asks again.
-func (w *workspace) leaveWorktreeFromRemote(p *pane) any {
-	wt := p.Worktree
-	if wt == nil || wt.Detected || wt.busy != "" || p.worktreeBusy != "" {
-		return map[string]any{"left": false}
-	}
-	clean, _ := worktreeIsClean(wt)
-	ahead, _ := commitsAhead(wt)
-	if clean && ahead == 0 {
-		// The client cannot see this window's toast, so the agent is stopped
-		// here and a failure goes back in the reply. A checkout with work to
-		// lose leaves the agent running until the client confirms.
-		if p.agent != nil {
-			if !stopAgentGroup(p.foregroundGroup()) {
-				return map[string]any{"left": false, "error": locales.WorktreeAgentStuck()}
-			}
-			p.applyAgent(nil)
-		}
-		// The answer has already said yes; the client cannot answer the
-		// host window's prompt if stopping the agent writes more work.
-		w.leaveConfirmed(p)
-		return map[string]any{"left": true}
-	}
-	return map[string]any{
-		"left":   false,
-		"dirty":  !clean,
-		"ahead":  ahead,
-		"branch": wt.Branch,
-	}
-}
-
 // agentResumeCommand is the command that reopens the pane's conversation in
 // another folder. Amp threads are global, so its exact thread id can follow
 // the pane back to the project. Claude Code, Perch and Pi key sessions by

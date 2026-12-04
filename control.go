@@ -107,13 +107,65 @@ func streamIdle(result any) bool {
 	return data == ""
 }
 
+// detachedWork is a control request whose answer needs a process of its own:
+// git, or a signal to a process group. It is planned on the main thread so
+// the model stays single-threaded, run on the calling goroutine so the
+// window keeps drawing, then applied on the main thread.
+type detachedWork struct {
+	// run does the slow part. It runs off the main thread and touches only
+	// what plan captured.
+	run func()
+	// apply lands what run found. It runs on the main thread.
+	apply func()
+	out   any
+	err   error
+}
+
+// readOnlyMethod reports whether a control request only reads the model and
+// the panes. Their answers are the same frame after frame, so a poll does not
+// ask for a rebuild: a mirror watching a quiet pane polls far more often than
+// the window changes, and a whole-window rebuild per poll is the window
+// drawing itself for an answer nobody sees. Anything that changes the model
+// still redraws.
+func readOnlyMethod(method string) bool {
+	switch method {
+	case "ping", "mem.stats", "host.info", "workspace.info",
+		"project.list", "session.list", "pane.list", "pane.text",
+		"pane.stream", "debug.proc":
+		return true
+	}
+	return false
+}
+
 func (w *workspace) handleOnce(req controlRequest) controlResponse {
-	resp := controlResponse{ID: req.ID}
 	var (
 		result any
 		err    error
+		work   *detachedWork
 	)
-	w.onMain(func() { result, err = w.dispatch(req) })
+	// Reads answer without the redraw that Window.Update makes; a request
+	// that changes something keeps it.
+	run := w.onMain
+	if readOnlyMethod(req.Method) {
+		run = w.onMainQuiet
+	}
+	run(func() {
+		// A request that runs a process of its own is only planned here;
+		// everything else is answered in place, as it always was.
+		if work = w.planDetached(req); work == nil {
+			result, err = w.dispatch(req)
+		}
+	})
+	if work != nil {
+		if work.run != nil {
+			work.run()
+		}
+		if work.apply != nil {
+			w.onMain(work.apply)
+		}
+		result, err = work.out, work.err
+	}
+	resp := controlResponse{ID: req.ID}
 	if err != nil {
 		resp.Error = err.Error()
 		return resp
@@ -121,6 +173,119 @@ func (w *workspace) handleOnce(req controlRequest) controlResponse {
 	resp.OK = true
 	resp.Result = result
 	return resp
+}
+
+// planDetached reports the requests whose answer needs a process of its own,
+// and returns nil for every other one so the caller dispatches it in place.
+// It runs on the main thread and only reads the model: what the process
+// needs is captured here, so the slow half never touches shared state.
+func (w *workspace) planDetached(req controlRequest) *detachedWork {
+	if req.Method != "pane.worktree" {
+		return nil
+	}
+	action := str(req.Params, "action")
+	if action != "leave" && action != "leaveConfirm" {
+		return nil
+	}
+	p, err := w.resolvePane(str(req.Params, "pane"))
+	if err != nil || p.remote != nil {
+		return nil
+	}
+	wt := p.Worktree
+	if wt == nil || wt.Detected || wt.busy != "" || p.worktreeBusy != "" {
+		// Nothing to read or stop. A checkout gexi did not make and one that
+		// is busy are refused, as they always were.
+		return &detachedWork{out: map[string]any{"left": false}}
+	}
+	wt.busy = worktreeBusyCheck
+	w.invalidate()
+	if action == "leave" {
+		return w.planRemoteLeave(p, wt)
+	}
+	return w.planRemoteLeaveConfirm(p, wt)
+}
+
+// planRemoteLeave reads what leaving would lose and stops the pane's agent
+// off the main thread. Its answer keeps the shape a paired Mac reads: gone,
+// or the work that has to be confirmed before it goes.
+func (w *workspace) planRemoteLeave(p *pane, wt *paneWorktree) *detachedWork {
+	group := p.foregroundGroup()
+	agent := p.agent != nil
+	work := &detachedWork{}
+	var clean, leave, stuck bool
+	var ahead int
+	work.run = func() {
+		clean, _ = worktreeIsClean(wt)
+		ahead, _ = commitsAhead(wt)
+		leave = clean && ahead == 0
+		if leave && agent && !stopAgentGroup(group) {
+			leave, stuck = false, true
+		}
+		switch {
+		case stuck:
+			work.out = map[string]any{"left": false, "error": locales.WorktreeAgentStuck()}
+		case leave:
+			work.out = map[string]any{"left": true}
+		default:
+			work.out = map[string]any{
+				"left":   false,
+				"dirty":  !clean,
+				"ahead":  ahead,
+				"branch": wt.Branch,
+			}
+		}
+	}
+	work.apply = func() {
+		wt.busy = ""
+		// The pane or the checkout may have gone while git ran: the answer
+		// still says what was found, but the model is left alone.
+		if stuck || w.paneByID(p.ID) != p || p.Worktree != wt {
+			w.invalidate()
+			return
+		}
+		if agent {
+			p.applyAgent(nil)
+		}
+		if leave {
+			// The answer has already said yes; the client cannot answer the
+			// host window's prompt if stopping the agent writes more work.
+			w.leaveConfirmed(p)
+		} else {
+			w.invalidate()
+		}
+	}
+	return work
+}
+
+// planRemoteLeaveConfirm stops the agent before the checkout goes, as the
+// local confirm does, but off the main thread: signalling a process group
+// and waiting for it to exit can take seconds.
+func (w *workspace) planRemoteLeaveConfirm(p *pane, wt *paneWorktree) *detachedWork {
+	group := p.foregroundGroup()
+	agent := p.agent != nil
+	work := &detachedWork{}
+	var stuck bool
+	work.run = func() {
+		stuck = agent && !stopAgentGroup(group)
+		if stuck {
+			work.err = fmt.Errorf("%s", locales.WorktreeAgentStuck())
+			return
+		}
+		work.out = map[string]any{"pane": p.ID}
+	}
+	work.apply = func() {
+		wt.busy = ""
+		if stuck || w.paneByID(p.ID) != p || p.Worktree != wt {
+			w.invalidate()
+			return
+		}
+		if agent {
+			p.applyAgent(nil)
+		}
+		w.leaveConfirmed(p)
+		w.invalidate()
+	}
+	return work
 }
 
 func (w *workspace) dispatch(req controlRequest) (any, error) {
@@ -400,18 +565,12 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 			w.archiveMergedWorktreeNow(pane, false, nil)
 		case "drop":
 			w.dropGoneWorktree(pane)
-		case "leave":
-			return w.leaveWorktreeFromRemote(pane), nil
-		case "leaveConfirm":
-			// Stop the agent here so a failure can answer the client; the
-			// host's toast would be invisible to it.
-			if pane.agent != nil {
-				if !stopAgentGroup(pane.foregroundGroup()) {
-					return nil, fmt.Errorf("%s", locales.WorktreeAgentStuck())
-				}
-				pane.applyAgent(nil)
-			}
-			w.leaveConfirmed(pane)
+		case "leave", "leaveConfirm":
+			// planDetached answers these off the main thread, so the git
+			// reads and the agent stop never hold the window still. Getting
+			// here means the action is unknown to it, which cannot happen
+			// for these two names.
+			return nil, fmt.Errorf("unhandled worktree action: %s", action)
 		default:
 			return nil, fmt.Errorf("unknown worktree action: %s", action)
 		}
