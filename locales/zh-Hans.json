@@ -86,6 +86,8 @@
   "appearanceLight": "浅色",
   "appearanceDark": "深色",
   "settingsTerminal": "终端",
+  "settingsTerminalFontPick": "选择字体",
+  "settingsTerminalFontDetail": "一个字体名，或用逗号分隔的字体栈。",
   "settingsTerminalFont": "终端字体",
   "settingsTerminalFontSize": "终端字号",
   "settingsTerminalScrollback": "历史（MB）",

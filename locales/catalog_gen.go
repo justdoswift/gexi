@@ -896,6 +896,26 @@ func (msgs Messages) SettingsTerminal() string {
 	return Catalog.Format(msgs.locale, "settingsTerminal", nil)
 }
 
+// SettingsTerminalFontPick says "Choose a font"
+// in the language the app shows.
+func SettingsTerminalFontPick() string { return In(i18n.Locale()).SettingsTerminalFontPick() }
+
+// SettingsTerminalFontPick says "Choose a font"
+// in the language of msgs.
+func (msgs Messages) SettingsTerminalFontPick() string {
+	return Catalog.Format(msgs.locale, "settingsTerminalFontPick", nil)
+}
+
+// SettingsTerminalFontDetail says "A family, or a stack of families separated by commas."
+// in the language the app shows.
+func SettingsTerminalFontDetail() string { return In(i18n.Locale()).SettingsTerminalFontDetail() }
+
+// SettingsTerminalFontDetail says "A family, or a stack of families separated by commas."
+// in the language of msgs.
+func (msgs Messages) SettingsTerminalFontDetail() string {
+	return Catalog.Format(msgs.locale, "settingsTerminalFontDetail", nil)
+}
+
 // SettingsTerminalFont says "Terminal font"
 // in the language the app shows.
 func SettingsTerminalFont() string { return In(i18n.Locale()).SettingsTerminalFont() }

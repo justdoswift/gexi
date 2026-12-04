@@ -189,6 +189,10 @@ type workspace struct {
 	terminalFontChoice string
 	terminalFontSeen   string
 	terminalFontFocus  bool
+	// fontPickChoice is the font menu beside the terminal font field, with
+	// the same Seen pair: choosing a family fills the field.
+	fontPickChoice     string
+	fontPickSeen       string
 	terminalSizeChoice string
 	terminalSizeSeen   string
 	// terminalScrollbackChoice is the terminal page's history picker, with

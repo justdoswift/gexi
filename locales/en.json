@@ -86,6 +86,8 @@
   "appearanceLight": "Light",
   "appearanceDark": "Dark",
   "settingsTerminal": "Terminal",
+  "settingsTerminalFontPick": "Choose a font",
+  "settingsTerminalFontDetail": "A family, or a stack of families separated by commas.",
   "settingsTerminalFont": "Terminal font",
   "settingsTerminalFontSize": "Terminal size",
   "settingsTerminalScrollback": "History (MB)",

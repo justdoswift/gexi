@@ -3,6 +3,8 @@ package main
 import (
 	"embed"
 	"log"
+	"slices"
+	"sync"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
@@ -37,6 +39,35 @@ var terminalFontSizes = []string{"10", "11", "12", "13", "14", "15", "16", "17",
 // fallback. The terminal fits them to their two cells, as it does any
 // fallback glyph wider than one.
 const terminalFallbacks = ", TsangerJinKai02, PingFang SC, SF Mono, Menlo, monospace"
+
+var (
+	familiesOnce sync.Once
+	monoFamilies []string
+)
+
+// loadFamilies lists what the terminal's font menu offers: the embedded
+// families first, then every monospaced family the system has, each once.
+// FontFamilies is slow the first time, so the list is built once.
+func loadFamilies() {
+	monoFamilies = []string{terminalFont, openMonoFont, helixFont}
+	for _, f := range ui.FontFamilies() {
+		if !f.Monospaced || slices.Contains(monoFamilies, f.Name) {
+			continue
+		}
+		monoFamilies = append(monoFamilies, f.Name)
+	}
+}
+
+// terminalFontChoices lists the families the terminal's menu offers.
+// current is kept at the end when it is not among them, so a stack typed by
+// hand still shows what the field says.
+func terminalFontChoices(current string) []string {
+	familiesOnce.Do(loadFamilies)
+	if current == "" || slices.Contains(monoFamilies, current) {
+		return monoFamilies
+	}
+	return append(slices.Clone(monoFamilies), current)
+}
 
 // terminalTextFont is what a pane's terminal draws with: the family and
 // size picked in Settings, else the embedded JetBrains Mono at 12.

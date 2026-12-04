@@ -1175,10 +1175,12 @@ func selectMenu(c *ui.Context, tk tokens, sel ui.SelectParts[string], options []
 	})
 }
 
-// terminalFontRow is the terminal's families, typed as a stack the way a
-// terminal emulator takes one: "JetBrains Mono, TsangerJinKai02" draws the
-// Latin in the first and the Chinese in the second. Enter or leaving the
-// field applies it; the embedded family is the default when it is empty.
+// terminalFontRow is the terminal's family: a field for a stack the way a
+// terminal emulator takes one — "JetBrains Mono, TsangerJinKai02" draws the
+// Latin in the first and the Chinese in the second — and a menu beside it
+// that lists the families this Mac can draw, so a name never has to be
+// typed from memory. Enter or leaving the field applies it; the embedded
+// family is the default when it is empty.
 func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 	if w.terminalFontSeen == "" {
 		w.terminalFontChoice = w.settings.TerminalFont
@@ -1189,7 +1191,10 @@ func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 	}
 	apply := false
 	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.SettingsTerminalFont()).FontSize(13).TextColor(tk.Foreground)
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, locales.SettingsTerminalFont()).FontSize(13).TextColor(tk.Foreground)
+			ui.Text(c, locales.SettingsTerminalFontDetail()).FontSize(11).TextColor(tk.MutedForeground)
+		})
 		ui.Spacer(c)
 		in := ui.TextInput(c, &w.terminalFontChoice).Width(240).Height(26).
 			FontSize(12).Padding(0, 8).Radius(7).
@@ -1199,6 +1204,29 @@ func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 			FocusRingColor(alpha(tk.Foreground, 0.35))
 		apply = in.Submitted() || (w.terminalFontFocus && !in.Focused())
 		w.terminalFontFocus = in.Focused()
+		if w.fontPickSeen == "" {
+			w.fontPickChoice = w.terminalFontChoice
+			w.fontPickSeen = w.fontPickChoice
+		}
+		sel := ui.SelectBase(c, &w.fontPickChoice)
+		trigger := sel.Trigger.Width(26).Height(26).Radius(7).Center().
+			Background(tk.Foreground.Alpha(0.05)).
+			Border(1, tk.Foreground.Alpha(0.12)).
+			Label(locales.SettingsTerminalFontPick())
+		if trigger.Hovered() {
+			trigger = trigger.Background(tk.Foreground.Alpha(0.10))
+		}
+		trigger.Children(func() {
+			if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+				ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)
+			}
+		})
+		selectMenu(c, tk, sel, terminalFontChoices(w.terminalFontChoice), &w.fontPickChoice)
+		if w.fontPickChoice != w.fontPickSeen {
+			w.fontPickSeen = w.fontPickChoice
+			w.terminalFontChoice = w.fontPickChoice
+			apply = true
+		}
 	})
 	if !apply || w.terminalFontChoice == w.terminalFontSeen {
 		return
@@ -1211,6 +1239,8 @@ func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 		w.terminalFontChoice = terminalFont
 	}
 	w.terminalFontSeen = w.terminalFontChoice
+	w.fontPickChoice = w.terminalFontChoice
+	w.fontPickSeen = w.terminalFontChoice
 	w.settings.TerminalFont = family
 	w.settings.save()
 	w.applyTerminalFont()
