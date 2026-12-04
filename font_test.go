@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -45,5 +48,22 @@ func TestTerminalFontFollowsSettings(t *testing.T) {
 	}
 	if !strings.HasPrefix(f.Family, "Menlo,") {
 		t.Fatalf("family is %q, want Menlo first with fallbacks", f.Family)
+	}
+}
+
+// A settings file from the JetBrains Mono or Katagami days leaves the
+// terminal on the default, Open Mono.
+func TestRetiredTerminalFontsFallBack(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GEXI_HOME", dir)
+	for _, family := range []string{legacyJetBrainsFont, "Katagami Mono", "Open Mono"} {
+		s := appSettings{TerminalFont: family}
+		data, _ := json.Marshal(s)
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadSettings().TerminalFont; got != "" {
+			t.Fatalf("%q stayed in the settings", got)
+		}
 	}
 }

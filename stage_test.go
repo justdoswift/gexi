@@ -54,7 +54,7 @@ func probeTerminal(t *testing.T) (*terminal.Terminal, *io.PipeWriter) {
 		Conn:         &probeConn{r: r},
 		ResizeByConn: true,
 		Font: terminal.Font{
-			Family: "JetBrains Mono Nerd Font Mono, monospace",
+			Family: terminalFont + ", monospace",
 			Size:   12,
 			Weight: 400,
 		},

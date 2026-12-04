@@ -67,7 +67,7 @@ type appSettings struct {
 	// own, which carries every weight the interface asks for.
 	InterfaceFont string `json:"interfaceFont"`
 	// TerminalFont is the family panes draw text in; "" is the embedded
-	// JetBrains Mono Nerd Font Mono. TerminalFontSize is their text size;
+	// Open Mono. TerminalFontSize is their text size;
 	// 0 is the default 12. TerminalScrollback is how many megabytes of
 	// output a pane keeps above its screen; 0 is the default, and panes
 	// already open keep the history they were made with.
@@ -107,6 +107,10 @@ const (
 
 // terminalScrollbackChoices are the values the picker shows, in order.
 var terminalScrollbackChoices = []string{"2", "4", "8", "16"}
+
+// legacyJetBrainsFont is the embedded family the terminal drew in before
+// Open Mono took its place.
+const legacyJetBrainsFont = "JetBrains Mono Nerd Font Mono"
 
 // terminalScrollback is the history a pane keeps, in megabytes.
 func (s appSettings) terminalScrollback() int {
@@ -150,6 +154,12 @@ func loadSettings() appSettings {
 		if *name != "" && !themeExists(*name) {
 			*name = ""
 		}
+	}
+	// The retired embedded families leave the terminal on the new default:
+	// an empty family is Open Mono, which has fewer fallback gaps than the
+	// system's own list would.
+	if s.TerminalFont == legacyJetBrainsFont || s.TerminalFont == "Katagami Mono" || s.TerminalFont == "Open Mono" {
+		s.TerminalFont = ""
 	}
 	// A size from outside the range the picker offers falls back to the
 	// default, as a hand-edited file may carry one.

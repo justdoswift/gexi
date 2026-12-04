@@ -1,9 +1,10 @@
-Copyright 2026 The Katagami Project Authors (https://github.com/Kevin-Liu-01/Katagami). Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). Copyright 2022 The Noto Project Authors (https://github.com/notofonts), for the scripts merged into Katagami Sans, Katagami Round, Katagami Text and Katagami Serif from Noto Sans and Noto Serif Tibetan. Copyright 2017 IBM Corp. with Reserved Font Name "Plex", for Katagami CJK SC, TC, JP and KR, from IBM Plex Sans TC, JP and KR and from Frex Sans GB, a modified version of IBM Plex Sans SC. Copyright 2025 The Frex Sans Project Authors (https://gitee.com/NightFurySL2001/flex-sc), for Katagami CJK SC, from Frex Sans GB.
+Copyright (c) 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net)
+Copyright (c) 2025, Ahmed Hatem (https://github.com/ahatem).
+Copyright (c) 2026, Anomaly.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 https://openfontlicense.org
-
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
@@ -27,7 +28,7 @@ to any document created using the fonts or their derivatives.
 
 DEFINITIONS
 "Font Software" refers to the set of files released by the Copyright
-Holder(s) under this license and clearly marked as such. This may
+Holder(s) under this License and clearly marked as such. This may
 include source files, build scripts and documentation.
 
 "Reserved Font Name" refers to any names specified as such after the
@@ -83,7 +84,7 @@ not met.
 
 DISCLAIMER
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
 OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
