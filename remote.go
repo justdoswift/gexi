@@ -343,14 +343,6 @@ func writeClipboard(text string) {
 	_ = cmd.Run()
 }
 
-func readClipboard() string {
-	out, err := exec.Command("pbpaste").Output()
-	if err != nil {
-		return ""
-	}
-	return string(out)
-}
-
 // deviceLabel is what the devices list calls a client: short, and always
 // something.
 func deviceLabel(s string) string {

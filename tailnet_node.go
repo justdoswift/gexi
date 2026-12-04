@@ -373,22 +373,6 @@ func (n *tailnetNode) login() error {
 	return nil
 }
 
-// hostname is the name this Mac answers at on the tailnet, which is what the
-// other Mac's add dialog lists.
-func (n *tailnetNode) magicDNSName() string {
-	lc := n.lc
-	if lc == nil {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	st, err := lc.Status(ctx)
-	if err != nil || st.Self == nil {
-		return ""
-	}
-	return st.Self.DNSName
-}
-
 // dial reaches a tailnet peer through this node. The kernel has no route to
 // the tailnet, so a peer is only reachable through the node's own stack.
 func (n *tailnetNode) dial(ctx context.Context, network, addr string) (net.Conn, error) {

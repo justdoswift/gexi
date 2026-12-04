@@ -815,22 +815,6 @@ func fetchCustomUsage(p usageProvider, key, url string) usageProvider {
 	return p
 }
 
-// usageChoice is one plan the settings picker can pin: the four auto-read
-// ones, then every account added in Settings.
-type usageChoice struct {
-	ID    string
-	Label string
-}
-
-func (w *workspace) usageChoices() []usageChoice {
-	// The accounts added under 供应商, which is what the picker sits under.
-	var out []usageChoice
-	for i, a := range w.settings.UsageAccounts {
-		out = append(out, usageChoice{accountID(a, i), accountName(a, i)})
-	}
-	return out
-}
-
 var deepSeekBalanceURL = "https://api.deepseek.com/user/balance"
 
 // DeepSeek
