@@ -3,16 +3,18 @@ package main
 import (
 	"embed"
 	"log"
-	"slices"
-	"sync"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
-// terminalFont is the terminal's family: Open Mono, embedded so panes look
-// the same on a Mac that never installed it.
-const terminalFont = "Open Mono"
+// terminalFont is the terminal's family: JetBrains Mono with Nerd Font
+// icons, embedded so panes look the same on a Mac that never installed it.
+const terminalFont = "JetBrains Mono Nerd Font Mono"
+
+// openMonoFont is another embedded family, Open Mono: the open Iosevka cut
+// from openmono.com, offered in the pickers beside Helix Mono.
+const openMonoFont = "Open Mono"
 
 // helixFont is the other embedded family, Helix Mono: JetBrains Mono's
 // measurements in HelixDB's cut. It is offered in the pickers rather than
@@ -29,8 +31,15 @@ const (
 // terminalFontSizes are the choices the size picker shows, in order.
 var terminalFontSizes = []string{"10", "11", "12", "13", "14", "15", "16", "17", "18", "20"}
 
+// terminalFallbacks follow the terminal's family for what it lacks: the
+// Chinese in TsangerJinKai02 when the Mac has the licensed font, else
+// PingFang SC, whose sans reads better than Core Text's own Songti
+// fallback. The terminal fits them to their two cells, as it does any
+// fallback glyph wider than one.
+const terminalFallbacks = ", TsangerJinKai02, PingFang SC, SF Mono, Menlo, monospace"
+
 // terminalTextFont is what a pane's terminal draws with: the family and
-// size picked in Settings, else the embedded Open Mono at 12.
+// size picked in Settings, else the embedded JetBrains Mono at 12.
 func (w *workspace) terminalTextFont() terminal.Font {
 	family := terminalFont
 	if w.settings.TerminalFont != "" {
@@ -40,12 +49,8 @@ func (w *workspace) terminalTextFont() terminal.Font {
 	if w.settings.TerminalFontSize > 0 {
 		size = w.settings.TerminalFontSize
 	}
-	// The embedded faces have no Chinese, and Core Text's own fallback is
-	// Songti, whose serifs read badly in a terminal; PingFang SC comes
-	// first for those glyphs. The terminal fits them to their two cells,
-	// as it does any fallback glyph wider than one.
 	return terminal.Font{
-		Family:     family + ", PingFang SC, SF Mono, Menlo, monospace",
+		Family:     family + terminalFallbacks,
 		Size:       size,
 		Weight:     400,
 		LineHeight: 1.2,
@@ -61,93 +66,52 @@ func (w *workspace) terminalFontSize() float32 {
 	return terminalFontSizeDefault
 }
 
-// interfaceFont is the family the chrome draws in: the system's own (""),
-// which has every weight it asks for, until the user picks another in
-// Settings.
-func (w *workspace) interfaceFont() string {
-	return w.settings.InterfaceFont
-}
-
-// applyInterfaceFont gives the frame's text the family picked for the
-// interface. Context.SetTheme hands it to the root and to the widgets built
-// after it, which is every widget of the frame.
-func (w *workspace) applyInterfaceFont(c *ui.Context) {
-	family := w.interfaceFont()
-	if c.Theme().Font == family {
-		return
-	}
-	t := *c.Theme()
-	t.Font = family
-	c.SetTheme(&t)
-}
-
+// The four faces cover regular, bold, italic and bold italic; Core Text
+// picks between them by weight and slant. OFL.txt beside them licenses them.
 var (
-	familiesOnce sync.Once
-	monoFamilies []string
-	allFamilies  []string
+	//go:embed resources/fonts/JetBrainsMonoNerdFontMono-Regular.ttf
+	fontRegular []byte
+
+	//go:embed resources/fonts/JetBrainsMonoNerdFontMono-Bold.ttf
+	fontBold []byte
+
+	//go:embed resources/fonts/JetBrainsMonoNerdFontMono-Italic.ttf
+	fontItalic []byte
+
+	//go:embed resources/fonts/JetBrainsMonoNerdFontMono-BoldItalic.ttf
+	fontBoldItalic []byte
 )
 
-// loadFamilies sorts what the font pickers offer: the embedded families
-// first, then the system's, all of them once and the monospaced also on
-// their own for the terminal, which needs one.
-func loadFamilies() {
-	monoFamilies = []string{terminalFont, helixFont}
-	allFamilies = slices.Clone(monoFamilies)
-	for _, f := range ui.FontFamilies() {
-		if slices.Contains(allFamilies, f.Name) {
-			continue
-		}
-		allFamilies = append(allFamilies, f.Name)
-		if f.Monospaced {
-			monoFamilies = append(monoFamilies, f.Name)
+// registerTerminalFont adds the embedded faces under terminalFont. A face
+// that fails leaves the terminal on the fallbacks above.
+func registerTerminalFont() {
+	for _, data := range [][]byte{fontRegular, fontBold, fontItalic, fontBoldItalic} {
+		if err := ui.RegisterFont(data, terminalFont); err != nil {
+			log.Printf("gexi: terminal font: %v", err)
 		}
 	}
-}
-
-// terminalFontChoices lists the families the terminal's picker offers: the
-// embedded one first, then the system's monospaced families. current is
-// kept at the end when it is not among them, so a hand-picked family a
-// font manager has since removed still shows what the file says.
-func terminalFontChoices(current string) []string {
-	familiesOnce.Do(loadFamilies)
-	if current == "" || slices.Contains(monoFamilies, current) {
-		return monoFamilies
-	}
-	return append(slices.Clone(monoFamilies), current)
-}
-
-// interfaceFontFamilies lists every family the interface's picker offers,
-// monospaced or not. current is kept when the system no longer has it, as
-// terminalFontChoices keeps it.
-func interfaceFontFamilies(current string) []string {
-	familiesOnce.Do(loadFamilies)
-	if current == "" || slices.Contains(allFamilies, current) {
-		return allFamilies
-	}
-	return append(slices.Clone(allFamilies), current)
 }
 
 //go:embed resources/fonts/OpenMono-*.ttf
 var openMonoFontFiles embed.FS
 
-// registerTerminalFont adds the embedded Open Mono faces under
-// terminalFont: Light to Bold with their italics, which covers the chrome's
-// 300 to 600 and the terminal's 400. A face that fails leaves the family
-// with the rest.
-func registerTerminalFont() {
+// registerOpenMonoFont adds the embedded Open Mono faces under
+// openMonoFont: Light to Bold with their italics. A face that fails leaves
+// the family with the rest.
+func registerOpenMonoFont() {
 	entries, err := openMonoFontFiles.ReadDir("resources/fonts")
 	if err != nil {
-		log.Printf("gexi: terminal font: %v", err)
+		log.Printf("gexi: open mono font: %v", err)
 		return
 	}
 	for _, e := range entries {
 		data, err := openMonoFontFiles.ReadFile("resources/fonts/" + e.Name())
 		if err != nil {
-			log.Printf("gexi: terminal font %s: %v", e.Name(), err)
+			log.Printf("gexi: open mono font %s: %v", e.Name(), err)
 			continue
 		}
-		if err := ui.RegisterFont(data, terminalFont); err != nil {
-			log.Printf("gexi: terminal font %s: %v", e.Name(), err)
+		if err := ui.RegisterFont(data, openMonoFont); err != nil {
+			log.Printf("gexi: open mono font %s: %v", e.Name(), err)
 		}
 	}
 }

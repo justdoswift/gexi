@@ -48,7 +48,7 @@ const (
 	conversationMaxBytes = 400 << 10
 	// replyMonoFont is the terminal's family with the same fallbacks, so code
 	// in a reply reads like code in the pane.
-	replyMonoFont = terminalFont + ", PingFang SC, SF Mono, Menlo, monospace"
+	replyMonoFont = terminalFont + terminalFallbacks
 )
 
 // paneMessage is one side of a conversation, kept with the pane it belongs to.

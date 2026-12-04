@@ -183,15 +183,14 @@ type workspace struct {
 	themeQuery     string
 	themeQuerySeen string
 	themeScroll    [2]ui.ScrollState
-	// interfaceFontChoice, terminalFontChoice and terminalSizeChoice are
-	// the settings page's selects; the Seen pair notices a new pick so it
-	// is saved and applied once, not every frame.
-	interfaceFontChoice string
-	interfaceFontSeen   string
-	terminalFontChoice  string
-	terminalFontSeen    string
-	terminalSizeChoice  string
-	terminalSizeSeen    string
+	// terminalFontChoice and terminalSizeChoice are the settings page's
+	// fields; the Seen pair notices a new value so it is saved and applied
+	// once, not every frame.
+	terminalFontChoice string
+	terminalFontSeen   string
+	terminalFontFocus  bool
+	terminalSizeChoice string
+	terminalSizeSeen   string
 	// terminalScrollbackChoice is the terminal page's history picker, with
 	// the same Seen pair.
 	terminalScrollbackChoice string

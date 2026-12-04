@@ -282,7 +282,7 @@ func (c remoteClient) do(client *http.Client, method string, params map[string]a
 func pairRemoteHost(address string, secure bool, code, name string) (remoteHost, error) {
 	body, err := json.Marshal(map[string]string{
 		"code":   code,
-		"device": "gexi on " + deviceName(),
+		"device": "Gexi on " + deviceName(),
 	})
 	if err != nil {
 		return remoteHost{}, err

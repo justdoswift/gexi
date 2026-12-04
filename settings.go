@@ -63,11 +63,8 @@ type appSettings struct {
 	// terminal colours.
 	ThemeLight string `json:"themeLight"`
 	ThemeDark  string `json:"themeDark"`
-	// InterfaceFont is the family the chrome draws in; "" is the system's
-	// own, which carries every weight the interface asks for.
-	InterfaceFont string `json:"interfaceFont"`
 	// TerminalFont is the family panes draw text in; "" is the embedded
-	// Open Mono. TerminalFontSize is their text size;
+	// JetBrains Mono Nerd Font Mono. TerminalFontSize is their text size;
 	// 0 is the default 12. TerminalScrollback is how many megabytes of
 	// output a pane keeps above its screen; 0 is the default, and panes
 	// already open keep the history they were made with.
@@ -107,10 +104,6 @@ const (
 
 // terminalScrollbackChoices are the values the picker shows, in order.
 var terminalScrollbackChoices = []string{"2", "4", "8", "16"}
-
-// legacyJetBrainsFont is the embedded family the terminal drew in before
-// Open Mono took its place.
-const legacyJetBrainsFont = "JetBrains Mono Nerd Font Mono"
 
 // terminalScrollback is the history a pane keeps, in megabytes.
 func (s appSettings) terminalScrollback() int {
@@ -155,10 +148,9 @@ func loadSettings() appSettings {
 			*name = ""
 		}
 	}
-	// The retired embedded families leave the terminal on the new default:
-	// an empty family is Open Mono, which has fewer fallback gaps than the
-	// system's own list would.
-	if s.TerminalFont == legacyJetBrainsFont || s.TerminalFont == "Katagami Mono" || s.TerminalFont == "Open Mono" {
+	// The retired embedded family leaves the terminal on the default: an
+	// empty family is the embedded JetBrains Mono.
+	if s.TerminalFont == "Katagami Mono" {
 		s.TerminalFont = ""
 	}
 	// A size from outside the range the picker offers falls back to the
@@ -314,7 +306,6 @@ func (w *workspace) openSettings() {
 }
 
 func (w *workspace) settingsView(c *ui.Context) {
-	w.applyInterfaceFont(c)
 	tk := w.tokens(c)
 	// The rail leaves the window's material bare, as the main window's
 	// sidebar does; the form's column is the theme's paper, opaque, so its
@@ -509,8 +500,6 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 		cardDivider(c, tk)
 		w.appearanceRow(c, tk)
 		cardDivider(c, tk)
-		w.interfaceFontRow(c, tk)
-		cardDivider(c, tk)
 		w.settingRowView(c, tk, settingRow{
 			title:  locales.SettingsLiquidGlass(),
 			detail: locales.SettingsLiquidGlassDetail(),
@@ -608,7 +597,7 @@ func (w *workspace) notificationsPage(c *ui.Context, tk tokens) {
 			locales.SettingsNotifyTest(),
 			locales.SettingsNotifyTestDetail(),
 			locales.SettingsSendTest(),
-			func() { notifyUser("", locales.TestNotificationTitle(), "gexi", locales.TestNotificationBody()) },
+			func() { notifyUser("", locales.TestNotificationTitle(), "Gexi", locales.TestNotificationBody()) },
 		)
 	})
 }
@@ -1033,44 +1022,10 @@ func settingSelect(c *ui.Context, tk tokens, selected *string, options []string)
 	})
 }
 
-// interfaceFontRow is the chrome's family: the system's own until the user
-// picks another, offered from every family the Mac has, so the sidebar, its
-// menus and the settings window can match the rest of the system.
-func (w *workspace) interfaceFontRow(c *ui.Context, tk tokens) {
-	system := locales.SettingsFontSystem()
-	if w.interfaceFontSeen == "" {
-		w.interfaceFontChoice = w.settings.InterfaceFont
-		if w.interfaceFontChoice == "" {
-			w.interfaceFontChoice = system
-		}
-		w.interfaceFontSeen = w.interfaceFontChoice
-	}
-	current := w.interfaceFontChoice
-	if current == system {
-		current = ""
-	}
-	choices := append([]string{system}, interfaceFontFamilies(current)...)
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Text(c, locales.SettingsInterfaceFont()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		settingSelect(c, tk, &w.interfaceFontChoice, choices)
-	})
-	if w.interfaceFontChoice == w.interfaceFontSeen {
-		return
-	}
-	w.interfaceFontSeen = w.interfaceFontChoice
-	family := w.interfaceFontChoice
-	if family == system {
-		family = ""
-	}
-	w.settings.InterfaceFont = family
-	w.settings.save()
-	w.invalidate()
-	w.invalidateSettings()
-}
-
-// terminalFontRow is the terminal's family, offered from the monospaced
-// fonts the system has plus the embedded one.
+// terminalFontRow is the terminal's families, typed as a stack the way a
+// terminal emulator takes one: "JetBrains Mono, TsangerJinKai02" draws the
+// Latin in the first and the Chinese in the second. Enter or leaving the
+// field applies it; the embedded family is the default when it is empty.
 func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 	if w.terminalFontSeen == "" {
 		w.terminalFontChoice = w.settings.TerminalFont
@@ -1079,19 +1034,30 @@ func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 		}
 		w.terminalFontSeen = w.terminalFontChoice
 	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
+	apply := false
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, locales.SettingsTerminalFont()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
-		settingSelect(c, tk, &w.terminalFontChoice, terminalFontChoices(w.terminalFontChoice))
+		in := ui.TextInput(c, &w.terminalFontChoice).Width(240).Height(26).
+			FontSize(12).Padding(0, 8).Radius(7).
+			Background(tk.Foreground.Alpha(0.05)).
+			Border(1, tk.Foreground.Alpha(0.12)).
+			Placeholder(terminalFont).PlaceholderColor(tk.MutedForeground).
+			FocusRingColor(alpha(tk.Foreground, 0.35))
+		apply = in.Submitted() || (w.terminalFontFocus && !in.Focused())
+		w.terminalFontFocus = in.Focused()
 	})
-	if w.terminalFontChoice == w.terminalFontSeen {
+	if !apply || w.terminalFontChoice == w.terminalFontSeen {
 		return
 	}
-	w.terminalFontSeen = w.terminalFontChoice
-	family := w.terminalFontChoice
+	family := strings.TrimSpace(w.terminalFontChoice)
 	if family == terminalFont {
 		family = ""
 	}
+	if family == "" {
+		w.terminalFontChoice = terminalFont
+	}
+	w.terminalFontSeen = w.terminalFontChoice
 	w.settings.TerminalFont = family
 	w.settings.save()
 	w.applyTerminalFont()
@@ -1655,9 +1621,6 @@ func (w *workspace) setLanguage(tag string) {
 	}
 	w.settings.Language = tag
 	w.settings.save()
-	// The interface font's select names the system's font in the old
-	// language; let the row read the choice again.
-	w.interfaceFontSeen = ""
 	mygo.App.SetLocale(tag)
 	mygo.App.SetMenu(mainMenu(w))
 	w.invalidate()

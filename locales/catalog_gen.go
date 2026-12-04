@@ -886,26 +886,6 @@ func (msgs Messages) AppearanceDark() string {
 	return Catalog.Format(msgs.locale, "appearanceDark", nil)
 }
 
-// SettingsInterfaceFont says "Interface font"
-// in the language the app shows.
-func SettingsInterfaceFont() string { return In(i18n.Locale()).SettingsInterfaceFont() }
-
-// SettingsInterfaceFont says "Interface font"
-// in the language of msgs.
-func (msgs Messages) SettingsInterfaceFont() string {
-	return Catalog.Format(msgs.locale, "settingsInterfaceFont", nil)
-}
-
-// SettingsFontSystem says "System Default"
-// in the language the app shows.
-func SettingsFontSystem() string { return In(i18n.Locale()).SettingsFontSystem() }
-
-// SettingsFontSystem says "System Default"
-// in the language of msgs.
-func (msgs Messages) SettingsFontSystem() string {
-	return Catalog.Format(msgs.locale, "settingsFontSystem", nil)
-}
-
 // SettingsTerminal says "Terminal"
 // in the language the app shows.
 func SettingsTerminal() string { return In(i18n.Locale()).SettingsTerminal() }
@@ -3930,11 +3910,11 @@ func (msgs Messages) SettingsPermissions() string {
 	return Catalog.Format(msgs.locale, "settingsPermissions", nil)
 }
 
-// PermissionsIntro says "These belong to gexi. Terminals and agents running inside it inherit them, so granting once is enough."
+// PermissionsIntro says "These belong to Gexi. Terminals and agents running inside it inherit them, so granting once is enough."
 // in the language the app shows.
 func PermissionsIntro() string { return In(i18n.Locale()).PermissionsIntro() }
 
-// PermissionsIntro says "These belong to gexi. Terminals and agents running inside it inherit them, so granting once is enough."
+// PermissionsIntro says "These belong to Gexi. Terminals and agents running inside it inherit them, so granting once is enough."
 // in the language of msgs.
 func (msgs Messages) PermissionsIntro() string {
 	return Catalog.Format(msgs.locale, "permissionsIntro", nil)
@@ -4096,11 +4076,11 @@ func (msgs Messages) PermissionsWorking() string {
 	return Catalog.Format(msgs.locale, "permissionsWorking", nil)
 }
 
-// PermissionsRestartHint says "Screen Recording takes effect after gexi starts again."
+// PermissionsRestartHint says "Screen Recording takes effect after Gexi starts again."
 // in the language the app shows.
 func PermissionsRestartHint() string { return In(i18n.Locale()).PermissionsRestartHint() }
 
-// PermissionsRestartHint says "Screen Recording takes effect after gexi starts again."
+// PermissionsRestartHint says "Screen Recording takes effect after Gexi starts again."
 // in the language of msgs.
 func (msgs Messages) PermissionsRestartHint() string {
 	return Catalog.Format(msgs.locale, "permissionsRestartHint", nil)
@@ -4326,11 +4306,11 @@ func (msgs Messages) SettingsUsageAccounts() string {
 	return Catalog.Format(msgs.locale, "settingsUsageAccounts", nil)
 }
 
-// SettingsUsageAccountsDetail says "An account shows in Usage once it is added here; gexi no longer reads the CLI or Magpie accounts on its own."
+// SettingsUsageAccountsDetail says "An account shows in Usage once it is added here; Gexi no longer reads the CLI or Magpie accounts on its own."
 // in the language the app shows.
 func SettingsUsageAccountsDetail() string { return In(i18n.Locale()).SettingsUsageAccountsDetail() }
 
-// SettingsUsageAccountsDetail says "An account shows in Usage once it is added here; gexi no longer reads the CLI or Magpie accounts on its own."
+// SettingsUsageAccountsDetail says "An account shows in Usage once it is added here; Gexi no longer reads the CLI or Magpie accounts on its own."
 // in the language of msgs.
 func (msgs Messages) SettingsUsageAccountsDetail() string {
 	return Catalog.Format(msgs.locale, "settingsUsageAccountsDetail", nil)

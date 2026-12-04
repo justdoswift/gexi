@@ -78,6 +78,7 @@ func main() {
 	// Panes are built after the window is ready; the fonts have to be in
 	// Core Text before the first terminal measures a cell.
 	registerTerminalFont()
+	registerOpenMonoFont()
 	registerHelixFont()
 
 	// Restored panes carry the --settings path saved last run; make sure the
@@ -111,7 +112,7 @@ func main() {
 		mygo.App.SetLocale(w.settings.Language)
 
 		win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "gexi",
+			Title:     "Gexi",
 			Width:     1180,
 			Height:    760,
 			MinWidth:  760,
@@ -235,7 +236,7 @@ func mainMenu(w *workspace) *mygo.Menu {
 		w.pickProject()
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "gexi", Submenu: []*mygo.MenuItem{
+		{Label: "Gexi", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
 			updater.MenuItem(),
 			mygo.Separator(),
