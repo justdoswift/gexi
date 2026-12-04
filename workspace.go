@@ -1639,11 +1639,21 @@ func inheritedHome(home string) bool {
 	return sock != "" && filepath.Dir(sock) == filepath.Clean(home)
 }
 
+// testBinary reports whether this process is a go test run. A test binary
+// ends in .test, and its support folder must never be the app's own: a test
+// that forgot GEXI_HOME once wrote its defaults over the user's settings.
+func testBinary() bool {
+	return strings.HasSuffix(os.Args[0], ".test")
+}
+
 func supportDir() string {
 	// An explicit GEXI_HOME outside gexi is taken at its word; one inherited
 	// from a pane is the other app's.
 	if v := os.Getenv("GEXI_HOME"); v != "" && !inheritedHome(v) {
 		return v
+	}
+	if testBinary() {
+		return filepath.Join(os.TempDir(), fmt.Sprintf("gexi-test-%d", os.Getpid()))
 	}
 	if testBuild() {
 		home, _ := os.UserHomeDir()

@@ -92,3 +92,13 @@ func TestUsagePickIsKept(t *testing.T) {
 		t.Fatalf("the picked window came back as %q, want Month", got)
 	}
 }
+
+// TestTestsUseTheirOwnSupportFolder: a test that forgot GEXI_HOME used to
+// resolve to the installed app's folder, where one wrote its default
+// settings over the user's. A test now gets a folder of its own.
+func TestTestsUseTheirOwnSupportFolder(t *testing.T) {
+	t.Setenv("GEXI_HOME", "")
+	if got := supportDir(); got == installedSupportDir() {
+		t.Fatalf("a test's support folder is the app's own: %s", got)
+	}
+}
