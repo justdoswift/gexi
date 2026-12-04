@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.184
+
+- 远程不再需要安装 Tailscale：gexi 自己加入 tailnet，在设置里登录一次就能跨网络连。
+- 同一 tailnet 上的 Mac 在「远程」里直接列出，点一下就连，不再输配对码。
+- 配对码只在手机或没有 tailnet 时出现，默认折叠。
+- 修复连不上 tailnet 上 Mac 的问题：之前拨号走系统网络，到不了 tailnet 地址。
+
 ## 0.0.183
 
 - 应用名改为 Gexi。
