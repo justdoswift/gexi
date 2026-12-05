@@ -382,38 +382,3 @@ func TestUsageTintReadsTheQuotaAndTheClock(t *testing.T) {
 		t.Errorf("the 61 point overage is written in R=%v, want red", got)
 	}
 }
-
-// TestUsageBarTrackReadsAsGlass: the bar's trough is the panel's one piece
-// of glass, so it has to be a pane in its own right: brighter than the black
-// it lies on, lighter where the light enters at the top than where it settles
-// at the bottom, and without a rule of constant weight along its edge, which
-// would read as a slot cut in the panel.
-func TestUsageBarTrackReadsAsGlass(t *testing.T) {
-	paint := func(c *ui.Context) {
-		c.Root().Background(black())
-		usageBar(c, "test", usageWindow{Label: "5h", Used: 0})
-	}
-	tester := ui.NewTester(paint, 140, 14)
-	tester.Frame()
-	img := tester.Image()
-	// Read a column near the trough's left end: the share sits in the middle
-	// and would be measured as light if the column went through it.
-	lum := func(y int) int {
-		r, _, _, _ := img.At(12, y).RGBA()
-		return int(r >> 8)
-	}
-	top, mid, bottom := lum(3), lum(6), lum(11)
-	if top < 20 {
-		t.Fatalf("the trough's top is %d on black: it does not read as a pane", top)
-	}
-	// Light enters from above: brightest at the top, settling in the middle,
-	// with the bottom lip catching a little of what the pane let through.
-	if top <= mid || bottom <= mid || bottom >= top {
-		t.Fatalf("the trough does not read as a lit pane: top %d, middle %d, bottom %d", top, mid, bottom)
-	}
-	for y := 2; y < 7; y++ {
-		if d := lum(y) - lum(y+1); d > 40 {
-			t.Fatalf("the trough's edge at y=%d steps by %d: that is a rule, not light", y, d)
-		}
-	}
-}

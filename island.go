@@ -451,8 +451,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 		open := shape.AnimateTo("islandOpen", boolFloat(expanded), fade)
 		// The panel is the notch's own black, flat out: any tint or glow of
 		// its own shows as a grey sheet against the hardware, and a lit lip
-		// at the bottom bleeds light onto the window below. The glass lives
-		// in the controls on it (islandChip), never in the panel's fill.
+		// at the bottom bleeds light onto the window below.
 		el := shape.Width(w).Height(h+islandTopInset).Shrink(0).Translate(0, -islandTopInset).Radius(r).
 			Background(black())
 		el.Clip().Children(func() {
@@ -496,35 +495,6 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 func black() ui.Color { return ui.RGBA(0, 0, 0, 1) }
 
 func islandWhite(a float32) ui.Color { return ui.RGBA(255, 255, 255, a) }
-
-// islandGlass is the grey a pane of glass is made of: neutral, so it picks
-// up the panel's black rather than tinting it.
-func islandGlass(a float32) ui.Color { return ui.RGBA(0x9e, 0x9e, 0x9e, a) }
-
-// glassTrack paints the usage bar's trough as a pane of glass: brighter where
-// the light enters at the top, settling toward the bottom, with a soft band
-// of light inside its rim. The light is spread over several points rather
-// than drawn as a hairline, so the edge reads as a bevel and not as a rule.
-// A track that painted nothing but white over the black read as a slot cut in
-// the panel; this one reads as material.
-func glassTrack(p *ui.Painter, r ui.Rect, radius float32) {
-	p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-		{Color: ui.RGB(0xff, 0xff, 0xff).Alpha(0.13), At: 0},
-		{Color: islandGlass(0.20), At: 0.35},
-		{Color: islandGlass(0.22), At: 1},
-	}}, radius)
-	// The rim: a blurred band of light inside the top edge and a fainter one
-	// along the bottom lip, inset by a point so no light lands on the edge.
-	inner := ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}
-	if inner.W <= 0 || inner.H <= 0 {
-		return
-	}
-	p.FillGradient(inner, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-		{Color: ui.RGB(0xff, 0xff, 0xff).Alpha(0.10), At: 0},
-		{Color: ui.Transparent, At: 0.45},
-		{Color: ui.RGB(0xff, 0xff, 0xff).Alpha(0.04), At: 1},
-	}}, max(radius-1, 0))
-}
 
 // staticIslandSize is the frame of the resting band: wide enough to leave
 // room beside the notch, and tall enough to wrap it.
@@ -841,7 +811,7 @@ func windowSwitch(c *ui.Context, p usageProvider, selected string, pick func(str
 			el := ui.ButtonBase(c).Key("usageSeg:"+p.ID+":"+label).
 				Height(14).Padding(0, 6).Radius(7).Label(windowTag(label))
 			if !chosen && el.Hovered() {
-				el = el.Background(islandWhite(0.06))
+				el = el.Background(islandWhite(0.08))
 			}
 			// The capsule fades between segments rather than jumping.
 			sel := el.AnimateTo("usagePick", boolFloat(chosen), ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.12}})
@@ -885,19 +855,17 @@ func usageBar(c *ui.Context, id string, w usageWindow) {
 	shown := bar.AnimateTo("usageFill", float32(used), anim)
 	col := bar.AnimateColor("usageTint", tint, anim)
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		// The bar is the panel's one piece of glass: a pane the fill sits in,
-		// so the spend reads as liquid behind a window rather than as paint
-		// on the black.
-		glassTrack(p, r, 7)
+		// The track is the same quiet chip the panel already uses: white at
+		// eight percent, nothing drawn round it.
+		p.Fill(r, islandWhite(0.08), 7)
 		if shown > 0 {
 			fill := ui.Rect{X: r.X, Y: r.Y, W: r.W * shown / 100, H: r.H}
 			if fill.W < 2 {
 				fill.W = 2
 			}
 			p.Fill(fill, col, 7)
-			// The liquid catches the same light the pane does.
-			p.Fill(ui.Rect{X: fill.X + 1, Y: fill.Y + 1, W: fill.W - 2, H: fill.H / 2},
-				ui.RGB(0xff, 0xff, 0xff).Alpha(0.12), 5)
+			p.Fill(ui.Rect{X: fill.X + 1, Y: fill.Y + 1, W: fill.W - 2, H: 1},
+				ui.RGB(0xff, 0xff, 0xff).Alpha(0.16), 0.5)
 		}
 		// The mark is where an even burn would have the window by now: the
 		// fill ends left of it while there is slack, past it once the spend
