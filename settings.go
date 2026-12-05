@@ -46,6 +46,10 @@ type appSettings struct {
 	// left, "money" for what is left of it in dollars. A plan that reports
 	// no dollars keeps its share.
 	IslandUnit string `json:"islandUnit"`
+	// IslandGlass is which part of the island wears the system's glass: ""
+	// for the black it has always been, islandGlassExpanded for the open
+	// panel, islandGlassRest for the resting band, islandGlassBoth for both.
+	IslandGlass string `json:"islandGlass"`
 	// UsageAccounts are the usage sources added in Settings › Usage, beside
 	// the ones the CLI and Magpie already hold.
 	UsageAccounts []usageAccount `json:"usageAccounts"`
@@ -145,6 +149,13 @@ func loadSettings() appSettings {
 	if s.Appearance != appearanceLight && s.Appearance != appearanceDark {
 		s.Appearance = ""
 	}
+	// A glass choice from a hand-edited file falls back to the black island
+	// rather than leaving the band in a state no picker offers.
+	switch s.IslandGlass {
+	case islandGlassExpanded, islandGlassRest, islandGlassBoth:
+	default:
+		s.IslandGlass = ""
+	}
 	// A theme that has gone — a deleted user file — falls back to the
 	// neutral pair rather than leaving the window without one.
 	for _, name := range []*string{&s.ThemeLight, &s.ThemeDark} {
@@ -231,6 +242,11 @@ const (
 	// islandUnitMoney makes the notch read what is left in dollars; the
 	// default empty value reads the share left.
 	islandUnitMoney = "money"
+	// islandGlassExpanded puts the system's glass under the open panel,
+	// islandGlassRest on the resting band, and islandGlassBoth on each.
+	islandGlassExpanded = "expanded"
+	islandGlassRest     = "rest"
+	islandGlassBoth     = "both"
 )
 
 // usageStyle is where usage shows on this Mac: the island in a notch, or a
@@ -573,6 +589,8 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 			if w.usageStyle() == usageStyleNotch {
 				cardDivider(c, tk)
 				w.islandUnitRow(c, tk)
+				cardDivider(c, tk)
+				w.islandGlassRow(c, tk)
 			}
 		}
 	})
@@ -1076,6 +1094,32 @@ func (w *workspace) islandUnitRow(c *ui.Context, tk tokens) {
 		return
 	}
 	w.setIslandMoney(w.islandUnitChoice == dollars)
+}
+
+// islandGlassRow picks which part of the island wears the system's glass:
+// neither, the open panel, the resting band, or both. Off the Mac's own
+// glass, and with Reduce Transparency on, the island keeps its black.
+func (w *workspace) islandGlassRow(c *ui.Context, tk tokens) {
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, locales.SettingsIslandGlass()).FontSize(13).TextColor(tk.Foreground)
+			ui.Text(c, locales.SettingsIslandGlassDetail()).FontSize(11).TextColor(tk.MutedForeground)
+		})
+		ui.Spacer(c)
+		w.segmented(c, tk, []segment{
+			{value: "", label: locales.IslandGlassOff()},
+			{value: islandGlassExpanded, label: locales.IslandGlassExpanded()},
+			{value: islandGlassRest, label: locales.IslandGlassRest()},
+			{value: islandGlassBoth, label: locales.IslandGlassBoth()},
+		}, w.settings.IslandGlass, func(value string) {
+			w.settings.IslandGlass = value
+			w.settings.save()
+			if w.island != nil && w.island.win != nil {
+				w.island.win.Invalidate()
+			}
+			w.invalidateSettings()
+		})
+	})
 }
 
 // setIslandMoney switches what the notch reads and keeps both places that

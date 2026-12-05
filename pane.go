@@ -916,39 +916,107 @@ func cleanEnvironment(env []string) []string {
 // those tools vanish from every pane. The user's interactive shell knows
 // the real PATH; ask it once, with a deadline, and keep the inherited PATH
 // if it does not answer.
+//
+// Only an answer is kept. The probe runs as the app launches, which after a
+// cold boot is while every login file is still being read for the first
+// time; a shell that missed its deadline there used to leave the empty
+// answer cached for the life of the app, so every restored pane ran
+// `zsh -lc` with launchd's PATH and lost the tools ~/.zshrc adds — amp
+// among them — until gexi was relaunched. A miss now asks again, after a
+// pause long enough that a slow or broken rc cannot stall each pane start.
 
 const (
 	pathProbeStart = "__GEXI_PATH__"
 	pathProbeEnd   = "__GEXI_PATH_END__"
+	pathProbeRetry = 30 * time.Second
 )
 
-var interactivePathOnce struct {
-	sync.Once
-	path string
+type pathProbeCache struct {
+	sync.Mutex
+	path     string
+	failedAt time.Time
 }
 
-func interactivePath() string {
-	interactivePathOnce.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		probe := "printf '" + pathProbeStart + "%s" + pathProbeEnd + "' \"$PATH\""
-		cmd := exec.CommandContext(ctx, loginShell(), "-ilc", probe)
-		cmd.Env = cleanEnvironment(os.Environ())
-		cmd.WaitDelay = time.Second
-		cmd.Stderr = io.Discard
-		out, _ := cmd.Output()
+// get answers with the interactive shell's PATH, asking the probe until one
+// answers and keeping that answer for the rest of the run.
+func (c *pathProbeCache) get(probe func() string) string {
+	c.Lock()
+	defer c.Unlock()
+	if c.path != "" {
+		return c.path
+	}
+	if !c.failedAt.IsZero() && time.Since(c.failedAt) < pathProbeRetry {
+		return ""
+	}
+	c.path = probe()
+	if c.path == "" {
+		c.failedAt = time.Now()
+	}
+	return c.path
+}
 
-		s := string(out)
-		start := strings.Index(s, pathProbeStart)
-		end := strings.Index(s, pathProbeEnd)
-		if start < 0 || end <= start {
-			return
+var interactivePathCache pathProbeCache
+
+func interactivePath() string {
+	return interactivePathCache.get(func() string {
+		if v := probeInteractivePath(); v != "" {
+			saveInteractivePath(v)
+			return v
 		}
-		if v := s[start+len(pathProbeStart) : end]; strings.Contains(v, "/") {
-			interactivePathOnce.path = v
-		}
+		return savedInteractivePath()
 	})
-	return interactivePathOnce.path
+}
+
+// savedInteractivePath is the answer the probe last gave on this Mac. The
+// deadline is not a promise about a machine's first minute, and a pane that
+// starts on launchd's PATH runs `zsh -lc "amp threads continue …"` straight
+// into `command not found`. Last run's answer is the right one until a fresh
+// one replaces it.
+func savedInteractivePath() string {
+	b, err := os.ReadFile(interactivePathFile())
+	if err != nil {
+		return ""
+	}
+	v := strings.TrimSpace(string(b))
+	if !strings.Contains(v, "/") {
+		return ""
+	}
+	return v
+}
+
+func saveInteractivePath(v string) {
+	path := interactivePathFile()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, []byte(v), 0o600)
+}
+
+func interactivePathFile() string {
+	return filepath.Join(supportDir(), "interactive-path")
+}
+
+func probeInteractivePath() string {
+	// A pane waits for this answer rather than starting without the tools it
+	// adds, and a cold boot has been seen to need more than the 3s this used
+	// to allow.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	probe := "printf '" + pathProbeStart + "%s" + pathProbeEnd + "' \"$PATH\""
+	cmd := exec.CommandContext(ctx, loginShell(), "-ilc", probe)
+	cmd.Env = cleanEnvironment(os.Environ())
+	cmd.WaitDelay = time.Second
+	cmd.Stderr = io.Discard
+	out, _ := cmd.Output()
+
+	s := string(out)
+	start := strings.Index(s, pathProbeStart)
+	end := strings.Index(s, pathProbeEnd)
+	if start < 0 || end <= start {
+		return ""
+	}
+	if v := s[start+len(pathProbeStart) : end]; strings.Contains(v, "/") {
+		return v
+	}
+	return ""
 }
 
 // mergePaths puts the shell's directories first, then any the inherited

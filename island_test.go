@@ -382,3 +382,29 @@ func TestUsageTintReadsTheQuotaAndTheClock(t *testing.T) {
 		t.Errorf("the 61 point overage is written in R=%v, want red", got)
 	}
 }
+
+// TestIslandGlassParts: the setting names which surface wears the system's
+// glass, and neither does without it — a shader glass on this window has
+// nothing to blur and comes out a flat grey, so the black has to stay.
+func TestIslandGlassParts(t *testing.T) {
+	cases := []struct {
+		mode              string
+		native, reduce    bool
+		expanded, resting bool
+	}{
+		{"", true, false, false, false},
+		{islandGlassExpanded, true, false, true, false},
+		{islandGlassRest, true, false, false, true},
+		{islandGlassBoth, true, false, true, true},
+		// No system glass, or the user asked for opaque surfaces.
+		{islandGlassBoth, false, false, false, false},
+		{islandGlassBoth, true, true, false, false},
+	}
+	for _, c := range cases {
+		gotExpanded, gotRest := islandGlassParts(c.mode, c.native, c.reduce)
+		if gotExpanded != c.expanded || gotRest != c.resting {
+			t.Fatalf("%q native=%v reduce=%v: got expanded=%v rest=%v, want %v %v",
+				c.mode, c.native, c.reduce, gotExpanded, gotRest, c.expanded, c.resting)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -91,6 +92,10 @@ type islandData struct {
 	// expanded is whether the open panel is showing; a native glass cannot
 	// be faded with it, so it is only asked for while it is.
 	expanded bool
+	// glassExpanded and glassRest say which part of the island wears the
+	// system's glass on this Mac; see island.glassParts.
+	glassExpanded bool
+	glassRest     bool
 }
 
 const (
@@ -340,22 +345,52 @@ func (i *island) applyStyle() {
 
 func (i *island) view(c *ui.Context) {
 	providers, at, loading := i.usage.snapshot()
+	glassExpanded, glassRest := i.glassParts(c)
 	data := islandData{
-		providers:  shownProviders(providers),
-		staticID:   i.w.settings.IslandProvider,
-		at:         at,
-		loading:    loading,
-		notchW:     i.notch.Width,
-		notchH:     i.notch.Height,
-		refresh:    i.usage.refresh,
-		picked:     i.pickedWindow,
-		pick:       i.pickWindow,
-		pickStatic: i.pickStatic,
-		money:      i.w.settings.islandMoney(),
-		setMoney:   i.w.setIslandMoney,
-		expanded:   i.isExpanded(),
+		providers:     shownProviders(providers),
+		staticID:      i.w.settings.IslandProvider,
+		at:            at,
+		loading:       loading,
+		notchW:        i.notch.Width,
+		notchH:        i.notch.Height,
+		refresh:       i.usage.refresh,
+		picked:        i.pickedWindow,
+		pick:          i.pickWindow,
+		pickStatic:    i.pickStatic,
+		money:         i.w.settings.islandMoney(),
+		setMoney:      i.w.setIslandMoney,
+		expanded:      i.isExpanded(),
+		glassExpanded: glassExpanded,
+		glassRest:     glassRest,
 	}
 	islandContent(c, data, i.isExpanded())
+}
+
+// glassParts reports which parts of the island wear the system's glass on
+// this Mac. The shader glass reads pixels the page has already painted, and
+// this page paints nothing but the island itself, so it would come out a flat
+// grey: where the system's own glass is not there, the island keeps its black.
+func (i *island) glassParts(c *ui.Context) (expanded, rest bool) {
+	return islandGlassParts(i.w.settings.IslandGlass, nativeGlassAvailable(), c.Preferences().ReduceTransparency)
+}
+
+// islandGlassParts maps the setting to the two surfaces that can wear the
+// system's glass. Off, and on a Mac without the system's glass or with Reduce
+// Transparency on, neither does: the island keeps the notch's black.
+func islandGlassParts(mode string, native, reduceTransparency bool) (expanded, rest bool) {
+	if mode == "" || reduceTransparency || !native {
+		return false, false
+	}
+	return mode == islandGlassExpanded || mode == islandGlassBoth,
+		mode == islandGlassRest || mode == islandGlassBoth
+}
+
+// islandGlass is the material the open panel is made of: the system's glass
+// under a smoked tint. The island is a dark HUD — its text is white and its
+// band has to merge with the notch — so the tint stays dark whatever the
+// theme, unlike a window surface, which follows the paper.
+func islandGlass() glass.Glass {
+	return glass.Glass{Native: true, Tint: ui.RGBA(0, 0, 0, 0.42), Clarity: 0}
 }
 
 // pointerOver is the pointer's own answer, since a click-through window gets
@@ -450,8 +485,29 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 		h := shape.AnimateTo("islandHeight", hTarget, curve)
 		r := shape.AnimateTo("islandRadius", radius, curve)
 		open := shape.AnimateTo("islandOpen", boolFloat(expanded), fade)
-		shape.Width(w).Height(h+islandTopInset).Shrink(0).Translate(0, -islandTopInset).
-			Radius(r).Background(black()).Clip().Children(func() {
+		el := shape.Width(w).Height(h+islandTopInset).Shrink(0).Translate(0, -islandTopInset).Radius(r)
+		if d.glassRest {
+			// The resting band is the notch's own black, so the light that
+			// makes it read as glass sits on the bottom lip: the top edge is
+			// off screen, where the shape continues behind the menu bar.
+			el = el.LinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: ui.RGB(0x22, 0x22, 0x26), At: 0},
+				{Color: ui.RGB(0x0b, 0x0b, 0x0d), At: 0.62},
+				{Color: black(), At: 1},
+			}}).InsetShadow(0, -1, 1.5, 0, islandWhite(0.22)).
+				InsetShadow(0, -7, 12, 0, islandWhite(0.05))
+		} else {
+			el = el.Background(black())
+		}
+		el.Clip().Children(func() {
+			// The open panel is the system's glass under a smoked tint. It
+			// fades in with the shape rather than switching on: a hole below
+			// full opacity lets the black it covers fade away, so the band
+			// turns into glass instead of a panel appearing behind it.
+			if d.glassExpanded {
+				ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(r).IgnoreInput(true).
+					Opacity(open).Material(islandGlass())
+			}
 			ui.Row(c).Key("islandStatic").Absolute().Left(0).Top(islandTopInset).
 				Width(staticW).Height(staticH).PaddingX(14).AlignItems(ui.Center).
 				Opacity(1 - open).Children(func() {

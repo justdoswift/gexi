@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -72,6 +73,56 @@ func TestWithPath(t *testing.T) {
 	env = []string{"PATH=/usr/bin"}
 	if got := withPath("", env); !slices.Equal(got, env) {
 		t.Fatalf("empty shell path changed env: %q", got)
+	}
+}
+
+// The probe runs as the app launches, which after a cold boot is while the
+// login files are still being read for the first time. A miss used to be
+// cached for the life of the app, so every restored pane started with
+// launchd's PATH and lost the tools ~/.zshrc adds — amp, in ~/.local/bin.
+func TestPathProbeKeepsOnlyAnAnswer(t *testing.T) {
+	var cache pathProbeCache
+	asked := 0
+	probe := func() string {
+		asked++
+		if asked == 1 {
+			return ""
+		}
+		return "/Users/me/.local/bin:/usr/bin"
+	}
+
+	if got := cache.get(probe); got != "" {
+		t.Fatalf("a miss answered with %q", got)
+	}
+	// A miss is not asked again straight away: every restored pane would
+	// wait out the deadline a second time.
+	if got := cache.get(probe); got != "" || asked != 1 {
+		t.Fatalf("a miss was asked again at once: %q after %d asks", got, asked)
+	}
+	cache.failedAt = time.Now().Add(-2 * pathProbeRetry)
+	if got := cache.get(probe); got != "/Users/me/.local/bin:/usr/bin" {
+		t.Fatalf("after the pause: %q", got)
+	}
+	// An answer is kept.
+	if got := cache.get(probe); got != "/Users/me/.local/bin:/usr/bin" || asked != 2 {
+		t.Fatalf("an answer was asked again: %q after %d asks", got, asked)
+	}
+}
+
+// A cold boot can still outrun the probe. The PATH the shell gave last time
+// is what keeps a restored pane's `zsh -lc` from losing amp in ~/.local/bin.
+func TestSavedPathCoversAMissedProbe(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	saveInteractivePath("/Users/me/.local/bin:/usr/bin")
+	if got := savedInteractivePath(); got != "/Users/me/.local/bin:/usr/bin" {
+		t.Fatalf("saved path: %q", got)
+	}
+	// A file with nothing usable in it is not a PATH.
+	if err := os.WriteFile(interactivePathFile(), []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := savedInteractivePath(); got != "" {
+		t.Fatalf("a file without a path was used: %q", got)
 	}
 }
 
