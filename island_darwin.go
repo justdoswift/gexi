@@ -71,17 +71,6 @@ func nsSelector(name string) uintptr {
 	return objcSel(objcCString(name))
 }
 
-// nativeGlassAvailable reports whether this macOS draws the system's glass
-// (NSGlassEffectView, macOS 26 and later). The island asks before it offers
-// the material: without it the renderer falls back to the shader, which has
-// nothing to blur on this window and comes out a flat grey.
-func nativeGlassAvailable() bool {
-	if !loadObjc() {
-		return false
-	}
-	return objcGetClass(objcCString("NSGlassEffectView")) != 0
-}
-
 // nativeNotch reads the built-in screen's cutout from AppKit. The areas on
 // either side of the notch exist only on a display that has one; their gap is
 // the black hardware.
