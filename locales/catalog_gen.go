@@ -4216,66 +4216,6 @@ func (msgs Messages) IslandUnitDollars() string {
 	return Catalog.Format(msgs.locale, "islandUnitDollars", nil)
 }
 
-// SettingsIslandGlass says "Notch glass"
-// in the language the app shows.
-func SettingsIslandGlass() string { return In(i18n.Locale()).SettingsIslandGlass() }
-
-// SettingsIslandGlass says "Notch glass"
-// in the language of msgs.
-func (msgs Messages) SettingsIslandGlass() string {
-	return Catalog.Format(msgs.locale, "settingsIslandGlass", nil)
-}
-
-// SettingsIslandGlassDetail says "Which part of the island wears the system's glass. Off, it stays the notch's black."
-// in the language the app shows.
-func SettingsIslandGlassDetail() string { return In(i18n.Locale()).SettingsIslandGlassDetail() }
-
-// SettingsIslandGlassDetail says "Which part of the island wears the system's glass. Off, it stays the notch's black."
-// in the language of msgs.
-func (msgs Messages) SettingsIslandGlassDetail() string {
-	return Catalog.Format(msgs.locale, "settingsIslandGlassDetail", nil)
-}
-
-// IslandGlassOff says "Off"
-// in the language the app shows.
-func IslandGlassOff() string { return In(i18n.Locale()).IslandGlassOff() }
-
-// IslandGlassOff says "Off"
-// in the language of msgs.
-func (msgs Messages) IslandGlassOff() string {
-	return Catalog.Format(msgs.locale, "islandGlassOff", nil)
-}
-
-// IslandGlassExpanded says "Panel"
-// in the language the app shows.
-func IslandGlassExpanded() string { return In(i18n.Locale()).IslandGlassExpanded() }
-
-// IslandGlassExpanded says "Panel"
-// in the language of msgs.
-func (msgs Messages) IslandGlassExpanded() string {
-	return Catalog.Format(msgs.locale, "islandGlassExpanded", nil)
-}
-
-// IslandGlassRest says "Black glass"
-// in the language the app shows.
-func IslandGlassRest() string { return In(i18n.Locale()).IslandGlassRest() }
-
-// IslandGlassRest says "Black glass"
-// in the language of msgs.
-func (msgs Messages) IslandGlassRest() string {
-	return Catalog.Format(msgs.locale, "islandGlassRest", nil)
-}
-
-// IslandGlassBoth says "Both"
-// in the language the app shows.
-func IslandGlassBoth() string { return In(i18n.Locale()).IslandGlassBoth() }
-
-// IslandGlassBoth says "Both"
-// in the language of msgs.
-func (msgs Messages) IslandGlassBoth() string {
-	return Catalog.Format(msgs.locale, "islandGlassBoth", nil)
-}
-
 // SettingsIslandProvider says "Static provider"
 // in the language the app shows.
 func SettingsIslandProvider() string { return In(i18n.Locale()).SettingsIslandProvider() }
