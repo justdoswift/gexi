@@ -87,6 +87,15 @@ type drawerFile struct {
 
 	// scroll is where a Markdown preview or an image is scrolled.
 	scroll ui.ScrollState
+
+	// modTime and size are the file as it was read or saved, so the poll
+	// can tell an agent's edit from the frame's own state.
+	modTime time.Time
+	size    int64
+
+	// rev is the commit a diff was read against; a file's tab leaves it
+	// empty. Two diffs of one path against different bases are two tabs.
+	rev string
 }
 
 // dirty reports unsaved edits in the open file.
@@ -119,6 +128,11 @@ type drawerState struct {
 	dir     string
 	changes []changedFile
 	err     string
+	// byPath and dirtyDirs are changes indexed for the files tree: each
+	// changed file by its path, and every folder above one, so a row knows
+	// its colour without scanning the list.
+	byPath    map[string]changedFile
+	dirtyDirs map[string]bool
 
 	// The changes tab's scope, and the branch side's own read: the files the
 	// branch would bring to base, the merge base their old side comes from,
@@ -136,8 +150,83 @@ type drawerState struct {
 	expanded map[string]bool
 	dirs     map[string][]drawerEntry
 
-	file    *drawerFile
-	viewGen int
+	// tabs are the files open over the list, in the order their tab strip
+	// shows them, and file is the one on screen; nil shows the list.
+	tabs      []*drawerFile
+	file      *drawerFile
+	tabScroll ui.ScrollState
+
+	// Go to File's dialog: its query and the project's files.
+	find fileFinderState
+}
+
+// findTab returns the open tab for a path and mode, or nil. A file and a
+// diff of the same path are different tabs, as are diffs against different
+// revisions.
+func (d *drawerState) findTab(dir, path string, diff bool, rev string) *drawerFile {
+	for _, f := range d.tabs {
+		if f.Dir == dir && f.Path == path && (f.Diff != nil) == diff && f.rev == rev {
+			return f
+		}
+	}
+	return nil
+}
+
+// hasTab reports whether f is still one of the open tabs, so a read that
+// lands after its tab closed is dropped.
+func (d *drawerState) hasTab(f *drawerFile) bool {
+	for _, have := range d.tabs {
+		if have == f {
+			return true
+		}
+	}
+	return false
+}
+
+// addTab puts f at the end of the strip and on screen.
+func (d *drawerState) addTab(f *drawerFile) {
+	d.tabs = append(d.tabs, f)
+	d.file = f
+}
+
+// removeTab takes f out of the strip, handing the screen to the tab beside
+// it, or back to the list when it was the last.
+func (d *drawerState) removeTab(f *drawerFile) {
+	for i, have := range d.tabs {
+		if have != f {
+			continue
+		}
+		d.tabs = append(d.tabs[:i], d.tabs[i+1:]...)
+		if d.file == f {
+			if len(d.tabs) == 0 {
+				d.file = nil
+			} else {
+				d.file = d.tabs[min(i, len(d.tabs)-1)]
+			}
+		}
+		return
+	}
+}
+
+// dirtyTab is the first open tab with unsaved edits, or nil.
+func (d *drawerState) dirtyTab() *drawerFile {
+	for _, f := range d.tabs {
+		if f.dirty() {
+			return f
+		}
+	}
+	return nil
+}
+
+// dirtyTabs counts the open tabs with unsaved edits.
+func (d *drawerState) dirtyTabs() int {
+	n := 0
+	for _, f := range d.tabs {
+		if f.dirty() {
+			n++
+		}
+	}
+	return n
 }
 
 func (d *drawerState) width() float32 {
@@ -153,6 +242,29 @@ func (d *drawerState) width() float32 {
 	return d.listWidth
 }
 
+// setChanges keeps the working tree's list and indexes it for the files
+// tree: a file row reads its own status, and a folder row reads whether
+// anything under it changed.
+func (d *drawerState) setChanges(files []changedFile) {
+	d.changes = files
+	d.byPath = nil
+	d.dirtyDirs = nil
+	if len(files) == 0 {
+		return
+	}
+	d.byPath = make(map[string]changedFile, len(files))
+	d.dirtyDirs = make(map[string]bool)
+	for _, f := range files {
+		d.byPath[f.Path] = f
+		if f.OldPath != "" {
+			d.byPath[f.OldPath] = f
+		}
+		for dir := path.Dir(f.Path); dir != "." && dir != "/" && dir != ""; dir = path.Dir(dir) {
+			d.dirtyDirs[dir] = true
+		}
+	}
+}
+
 // syncDrawerDir follows the selection: when it moves to another project, the
 // listings and the open file are read again rather than shown over the new
 // project's name.
@@ -161,17 +273,16 @@ func (w *workspace) syncDrawerDir() string {
 	d := &w.drawer
 	if dir != d.dir {
 		d.dir = dir
-		d.changes = nil
+		d.setChanges(nil)
 		d.err = ""
 		d.clearBranch()
 		d.expanded = map[string]bool{}
 		d.dirs = map[string][]drawerEntry{}
-		// A file with unsaved edits stays open over the new project's
-		// list: its save still lands in the checkout it came from, and
-		// the edits are not lost because the selection moved.
-		if d.file == nil || !d.file.dirty() {
+		// Tabs stay open across a project move; each saves to the checkout
+		// it came from. A clean file steps aside for the new project's
+		// list, and a dirty one stays up so its edits are not lost.
+		if d.file != nil && !d.file.dirty() {
 			d.file = nil
-			d.viewGen++
 		}
 	}
 	return dir
@@ -394,17 +505,15 @@ func (w *workspace) openDrawer(tab int) {
 	w.syncStageMirrors()
 	w.invalidate()
 	w.scheduleSave()
-	if tab == drawerTabChanges {
-		w.refreshGit()
-		if w.drawer.scope == drawerScopeBranch {
-			w.refreshBranch()
-		}
+	w.refreshGit()
+	if tab == drawerTabChanges && w.drawer.scope == drawerScopeBranch {
+		w.refreshBranch()
 	}
 }
 
 func (w *workspace) closeDrawer() {
-	if f := w.drawer.file; f != nil && f.dirty() {
-		w.askDiscardDrawerEdits(f, w.closeDrawerNow)
+	if w.drawer.dirtyTab() != nil {
+		w.askDiscardDrawerTabs(w.closeDrawerNow)
 		return
 	}
 	w.closeDrawerNow()
@@ -417,6 +526,12 @@ func (w *workspace) closeDrawerNow() {
 	}
 	d.open = false
 	d.closing = true
+	if w.win == nil {
+		// No animation without a window; the tabs are gone at once.
+		d.tabs = nil
+		d.file = nil
+		d.tabScroll = ui.ScrollState{}
+	}
 	w.syncStageMirrors()
 	w.invalidate()
 	w.scheduleSave()
@@ -427,6 +542,11 @@ func (w *workspace) closeDrawerNow() {
 			}
 			w.drawer.closing = false
 			w.drawer.shown = false
+			// The tabs belonged to the open drawer; the next open starts
+			// from the list.
+			w.drawer.tabs = nil
+			w.drawer.file = nil
+			w.drawer.tabScroll = ui.ScrollState{}
 			w.syncStageMirrors()
 			w.invalidate()
 		})
@@ -437,21 +557,18 @@ func (w *workspace) closeDrawerNow() {
 func (w *workspace) resetDrawer() {
 	d := &w.drawer
 	d.dir = ""
-	d.changes = nil
+	d.setChanges(nil)
 	d.err = ""
 	d.clearBranch()
 	d.expanded = map[string]bool{}
 	d.dirs = map[string][]drawerEntry{}
+	d.tabs = nil
 	d.file = nil
+	d.tabScroll = ui.ScrollState{}
 }
 
 func (w *workspace) setDrawerTab(tab int) {
-	d := &w.drawer
-	if d.tab == tab {
-		return
-	}
-	if f := d.file; f != nil && f.dirty() {
-		w.askDiscardDrawerEdits(f, func() { w.setDrawerTabNow(tab) })
+	if w.drawer.tab == tab {
 		return
 	}
 	w.setDrawerTabNow(tab)
@@ -471,11 +588,9 @@ func (w *workspace) setDrawerTabNow(tab int) {
 	}
 	w.invalidate()
 	w.scheduleSave()
-	if tab == drawerTabChanges {
-		w.refreshGit()
-		if d.scope == drawerScopeBranch {
-			w.refreshBranch()
-		}
+	w.refreshGit()
+	if tab == drawerTabChanges && d.scope == drawerScopeBranch {
+		w.refreshBranch()
 	}
 }
 
@@ -496,11 +611,12 @@ func (w *workspace) refreshGitDir(dir string) {
 	w.gitBusy[dir] = true
 	w.gitGen[dir]++
 	gen := w.gitGen[dir]
-	// Naming every untracked file is what the drawer's list shows; a branch
-	// pill only has to know the tree is dirty, and a folder of untracked
-	// files is one record instead of thousands.
+	// The files tree colours its rows by status, so both tabs want the
+	// per-file list; only a diff open over the changes list can do without
+	// it. A branch pill only has to know the tree is dirty, and a folder of
+	// untracked files is one record instead of thousands.
 	d := &w.drawer
-	full := d.open && d.tab == drawerTabChanges && d.dir == dir && d.file == nil
+	full := d.open && d.dir == dir && (d.tab == drawerTabFiles || d.file == nil)
 	go func() {
 		files, summary, err := gitSnapshot(dir, full)
 		w.onMainQuiet(func() {
@@ -510,15 +626,25 @@ func (w *workspace) refreshGitDir(dir string) {
 			delete(w.gitBusy, dir)
 			changed := w.gitInfo[dir] != summary
 			w.gitInfo[dir] = summary
+			// Read the landing state again: the tab or file may have moved
+			// while the read ran.
+			wantFiles := d.open && d.dir == dir &&
+				(d.tab == drawerTabFiles || (d.tab == drawerTabChanges && d.file == nil))
 			showing := d.open && d.tab == drawerTabChanges && d.dir == dir && d.file == nil
-			if showing {
+			recolored := false
+			if wantFiles && full {
+				recolored = !sameChangedFiles(d.changes, files)
 				if err != nil {
-					d.changes, d.err = nil, drawerError(err)
+					d.setChanges(nil)
+					d.err = drawerError(err)
 				} else {
-					d.changes, d.err = files, ""
+					if recolored {
+						d.setChanges(files)
+					}
+					d.err = ""
 				}
 			}
-			if changed || showing {
+			if changed || showing || recolored {
 				w.invalidate()
 			}
 			if changed && showing && d.scope == drawerScopeBranch {
@@ -529,6 +655,20 @@ func (w *workspace) refreshGitDir(dir string) {
 			}
 		})
 	}()
+}
+
+// sameChangedFiles reports whether two reads found the same changes, so a
+// poll that found nothing new leaves the frame alone.
+func sameChangedFiles(a, b []changedFile) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // refreshBranch reads what the branch would bring to its base, off the UI
@@ -615,6 +755,7 @@ func (w *workspace) startGitMonitor() {
 				continue
 			}
 			w.onMainQuiet(func() {
+				w.reloadDrawerFile()
 				w.refreshGit()
 			})
 		}
@@ -629,6 +770,7 @@ func (w *workspace) appBecameActive() {
 		return
 	}
 	w.onMainQuiet(func() {
+		w.reloadDrawerFile()
 		w.refreshGit()
 	})
 }
@@ -639,14 +781,21 @@ func (w *workspace) openChange(f changedFile) {
 	if dir == "" {
 		return
 	}
-	file := &drawerFile{Path: f.Path, Status: f.Status, Added: f.Added, Deleted: f.Deleted}
-	w.drawer.file = file
-	w.drawer.viewGen++
-	gen := w.drawer.viewGen
 	rev := ""
 	if w.drawer.scope == drawerScopeBranch {
 		rev = w.drawer.branchBase
 	}
+	if existing := w.drawer.findTab(dir, f.Path, true, rev); existing != nil {
+		existing.Status, existing.Added, existing.Deleted = f.Status, f.Added, f.Deleted
+		w.drawer.file = existing
+		w.invalidate()
+		return
+	}
+	file := &drawerFile{
+		Path: f.Path, Dir: dir, rev: rev,
+		Status: f.Status, Added: f.Added, Deleted: f.Deleted,
+	}
+	w.drawer.addTab(file)
 	w.invalidate()
 	go func() {
 		diff := loadDiff(dir, f)
@@ -654,7 +803,7 @@ func (w *workspace) openChange(f changedFile) {
 			diff = loadDiffAt(dir, f, rev)
 		}
 		w.onMain(func() {
-			if w.drawer.viewGen != gen || w.drawer.file != file {
+			if !w.drawer.hasTab(file) {
 				return
 			}
 			switch {
@@ -684,25 +833,47 @@ func (w *workspace) openChange(f changedFile) {
 // openFile shows a file from the tree over the list: text in the editor,
 // Markdown as typeset text, or an image as its picture.
 func (w *workspace) openFile(path string) {
-	dir := w.drawerDir()
+	w.openFileAt(w.drawerDir(), path, 0)
+}
+
+// openFileAt opens path in dir, scrolled to line when it is above 0. It is
+// also how Go to File reaches a file outside the tree's current folder.
+func (w *workspace) openFileAt(dir, path string, line int) {
 	if dir == "" {
 		return
 	}
+	if existing := w.drawer.findTab(dir, path, false, ""); existing != nil {
+		w.drawer.file = existing
+		if line > 0 && existing.View != nil {
+			existing.View.ScrollTo(line - 1)
+		}
+		w.invalidate()
+		return
+	}
 	file := &drawerFile{Path: path, Dir: dir}
-	w.drawer.file = file
-	w.drawer.viewGen++
-	gen := w.drawer.viewGen
+	w.drawer.addTab(file)
 	w.invalidate()
 	go func() {
 		loaded := loadDrawerFile(dir, path)
 		w.onMain(func() {
-			if w.drawer.viewGen != gen || w.drawer.file != file {
+			if !w.drawer.hasTab(file) {
 				return
 			}
 			*file = *loaded
+			if line > 0 && file.View != nil {
+				file.View.ScrollTo(line - 1)
+			}
 			w.invalidate()
 		})
 	}()
+}
+
+// stampDrawerFile records the file as it is on disk, so the poll can tell
+// someone else's write from the state the viewer already shows.
+func stampDrawerFile(f *drawerFile) {
+	if st, err := os.Stat(filepath.Join(f.Dir, f.Path)); err == nil {
+		f.modTime, f.size = st.ModTime(), st.Size()
+	}
 }
 
 // imageExts are the pictures the viewer decodes. The list is what the
@@ -746,6 +917,7 @@ func loadDrawerFile(dir, path string) *drawerFile {
 			f.Image = src
 			f.ImageW, f.ImageH = ui.ImageSize(src)
 		}
+		stampDrawerFile(f)
 		return f
 	}
 	text, binary, large, err := loadText(dir, path)
@@ -762,25 +934,39 @@ func loadDrawerFile(dir, path string) *drawerFile {
 			buf.SetLanguage(lang)
 		}
 		f.View = &editor.State{Buffer: buf, ReadOnly: true}
+		// The gutter marks the lines this checkout changed against HEAD,
+		// as IntelliJ's does. An untracked file's empty base makes every
+		// line added.
+		if base, ok := gitBaseText(dir, path); ok && len(base) <= tooLarge {
+			f.View.DiffBase = editor.NewBuffer(base)
+		}
 		f.Editable = true
 		f.Markdown = markdownExts[strings.ToLower(filepath.Ext(path))]
 	}
+	stampDrawerFile(f)
 	return f
 }
 
-// closeDrawerFile puts the list back, asking first when the editor holds
-// unsaved edits.
+// closeDrawerFile puts the list back. The tab stays open in the strip; a
+// dirty editor asks first, and keeps its words when the answer is no.
 func (w *workspace) closeDrawerFile() {
-	if f := w.drawer.file; f != nil && f.dirty() {
-		w.askDiscardDrawerEdits(f, w.closeDrawerFileNow)
+	f := w.drawer.file
+	if f == nil {
 		return
 	}
-	w.closeDrawerFileNow()
+	if f.dirty() {
+		w.askDiscardDrawerEdits(f, func() {
+			w.stopDrawerEdit(f, true)
+			w.hideDrawerFile()
+		})
+		return
+	}
+	w.hideDrawerFile()
 }
 
-func (w *workspace) closeDrawerFileNow() {
+// hideDrawerFile shows the list without closing any tab.
+func (w *workspace) hideDrawerFile() {
 	w.drawer.file = nil
-	w.drawer.viewGen++
 	w.invalidate()
 	if w.drawer.tab == drawerTabChanges {
 		w.refreshGit()
@@ -837,6 +1023,7 @@ func (w *workspace) stopDrawerEdit(f *drawerFile, revert bool) {
 		}
 		f.View.Buffer.Reset(string(data))
 	}
+	stampDrawerFile(f)
 	f.Editing = false
 	f.View.ReadOnly = true
 	f.doc, f.source = nil, nil
@@ -864,15 +1051,85 @@ func (w *workspace) saveDrawerFile() {
 		return
 	}
 	f.View.Buffer.MarkSaved()
+	stampDrawerFile(f)
 	// The preview reads the text again, and the tree's marks follow the file.
 	f.doc, f.source = nil, nil
 	w.invalidate()
 	w.refreshGitDir(f.Dir)
 }
 
-// askDiscardDrawerEdits asks before unsaved edits are dropped. then runs on
-// the UI thread only while the same file is still open.
+// reloadDrawerFile follows the open tabs on disk, so an agent's edit or a
+// formatter's shows without reopening them. Unsaved edits win until they are
+// saved or dropped; an image is read again only while it is on screen.
+func (w *workspace) reloadDrawerFile() {
+	if !w.drawer.open {
+		return
+	}
+	changed := false
+	for _, f := range w.drawer.tabs {
+		if f == nil || !f.Ready || f.Dir == "" || f.Note != "" || f.Diff != nil || f.dirty() {
+			continue
+		}
+		path := filepath.Join(f.Dir, f.Path)
+		st, err := os.Stat(path)
+		if err != nil || (st.ModTime().Equal(f.modTime) && st.Size() == f.size) {
+			continue
+		}
+		if f.View == nil {
+			if f.Image != nil && f == w.drawer.file {
+				w.reloadDrawerImage(f)
+			}
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || len(data) > tooLarge || isBinary(string(data)) {
+			continue
+		}
+		f.modTime, f.size = st.ModTime(), st.Size()
+		f.View.Buffer.Reset(string(data))
+		f.doc, f.source = nil, nil
+		changed = true
+	}
+	if changed {
+		w.invalidate()
+	}
+}
+
+// reloadDrawerImage reads an image tab again off the UI thread.
+func (w *workspace) reloadDrawerImage(f *drawerFile) {
+	go func() {
+		loaded := loadDrawerFile(f.Dir, f.Path)
+		w.onMain(func() {
+			if !w.drawer.hasTab(f) {
+				return
+			}
+			*f = *loaded
+			w.invalidate()
+		})
+	}()
+}
+
+// askDiscardDrawerEdits asks before one tab's unsaved edits are dropped.
 func (w *workspace) askDiscardDrawerEdits(f *drawerFile, then func()) {
+	w.askDiscardDrawerMessage(locales.DrawerUnsavedBody(filepath.Base(f.Path)), then)
+}
+
+// askDiscardDrawerTabs asks before the drawer, or the reply reader taking its
+// column, drops every tab's unsaved words.
+func (w *workspace) askDiscardDrawerTabs(then func()) {
+	n := w.drawer.dirtyTabs()
+	if n == 0 {
+		then()
+		return
+	}
+	message := locales.DrawerUnsavedBody(filepath.Base(w.drawer.dirtyTab().Path))
+	if n > 1 {
+		message = locales.DrawerUnsavedTabs(n)
+	}
+	w.askDiscardDrawerMessage(message, then)
+}
+
+func (w *workspace) askDiscardDrawerMessage(message string, then func()) {
 	if w.win == nil {
 		then()
 		return
@@ -882,7 +1139,7 @@ func (w *workspace) askDiscardDrawerEdits(f *drawerFile, then func()) {
 			Parent:             w.win,
 			Type:               mygo.MessageWarning,
 			Title:              locales.DrawerUnsavedTitle(),
-			Message:            locales.DrawerUnsavedBody(filepath.Base(f.Path)),
+			Message:            message,
 			Buttons:            []string{locales.DrawerDiscard(), locales.Cancel()},
 			DefaultButton:      1,
 			CancelButton:       1,
@@ -891,11 +1148,7 @@ func (w *workspace) askDiscardDrawerEdits(f *drawerFile, then func()) {
 		if err != nil || res.Button != 0 {
 			return
 		}
-		w.onMain(func() {
-			if w.drawer.file == f {
-				then()
-			}
-		})
+		w.onMain(then)
 	}()
 }
 
@@ -941,6 +1194,10 @@ func (w *workspace) drawerView(c *ui.Context, tk tokens) {
 	el.Children(func() {
 		w.drawerResizer(c, tk)
 		w.drawerHeader(c, tk)
+		if len(d.tabs) > 0 {
+			w.drawerTabStrip(c, tk)
+		}
+		w.drawerTabShortcuts(c)
 		if d.file != nil {
 			w.drawerFileView(c, tk, d.file)
 			return
@@ -955,6 +1212,127 @@ func (w *workspace) drawerView(c *ui.Context, tk tokens) {
 			w.drawerFiles(c, tk)
 		}
 	})
+}
+
+// drawerTabStrip is the open files above the tree or the file: the active
+// tab lifted, a dirty one dotted, and each with its own close.
+func (w *workspace) drawerTabStrip(c *ui.Context, tk tokens) {
+	d := &w.drawer
+	ui.ScrollHorizontal(c).FillWidth().Height(30).Shrink(0).Gap(2).
+		Padding(0, 6, 0, 6).AlignItems(ui.Center).TrackScroll(&d.tabScroll).
+		BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
+		for _, f := range d.tabs {
+			w.drawerTabItem(c, tk, f)
+		}
+	})
+}
+
+func (w *workspace) drawerTabItem(c *ui.Context, tk tokens, f *drawerFile) {
+	d := &w.drawer
+	active := d.file == f
+	color := tk.MutedForeground
+	if active {
+		color = tk.Foreground
+	}
+	row := ui.ButtonBase(c).Height(24).MaxWidth(200).Padding(0, 7, 0, 7).
+		Gap(5).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
+		Label(filepath.Base(f.Path)).Role(ui.RoleTab).AccessSelected(active).
+		Cursor(ui.CursorPointer)
+	if active {
+		if liquid(c) {
+			row = rowSkin(row, c, tk)
+		} else {
+			row = row.Background(tk.Active)
+		}
+	} else if row.Hovered() {
+		row = row.Background(hoverInk(c, tk))
+	}
+	pick := func() {
+		d.file = f
+		w.settleDrawerTab()
+		w.invalidate()
+	}
+	row.OnClick(pick).Children(func() {
+		if f.Diff != nil {
+			// A diff tab wears its change's mark, so it reads apart from a
+			// file tab of the same name.
+			w.drawerStatusChip(c, tk, f.Status, pick)
+		} else if src := iconSource(fileIconName(filepath.Base(f.Path)), colorHex(color)); src != nil {
+			ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
+		}
+		ui.Text(c, filepath.Base(f.Path)).FontSize(11.5).FontWeight(500).
+			SingleLine().Shrink(1).TextColor(color).OnClick(pick)
+		if f.dirty() {
+			ui.Box(c).Width(5).Height(5).Radius(2.5).Shrink(0).
+				Background(tk.Waiting).Tooltip(locales.DrawerUnsavedTitle())
+		}
+		close := ui.Row(c).Width(16).Height(16).Radius(4).Center().Shrink(0).
+			Cursor(ui.CursorPointer).Label(locales.DrawerTabClose(filepath.Base(f.Path))).
+			Tooltip(locales.DrawerTabClose(filepath.Base(f.Path)))
+		close = hoverWash(c, close, tk)
+		close.OnClick(func() { w.closeDrawerTab(f) }).Children(func() {
+			if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
+				ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+			}
+		})
+	})
+}
+
+// drawerTabShortcuts gives Cmd+1 through Cmd+9 to the open tabs, as a
+// browser gives them to its own.
+func (w *workspace) drawerTabShortcuts(c *ui.Context) {
+	d := &w.drawer
+	if len(d.tabs) == 0 || w.drawer.find.open || w.searchOpen {
+		return
+	}
+	keys := [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5,
+		ui.Key6, ui.Key7, ui.Key8, ui.Key9}
+	for i, key := range keys {
+		if i >= len(d.tabs) {
+			break
+		}
+		i := i
+		c.OnWindowShortcut(ui.Cmd, key, func() {
+			if i < len(w.drawer.tabs) {
+				w.drawer.file = w.drawer.tabs[i]
+				w.settleDrawerTab()
+				w.invalidate()
+			}
+		})
+	}
+}
+
+// closeDrawerTab closes one tab, asking first when it holds unsaved edits.
+func (w *workspace) closeDrawerTab(f *drawerFile) {
+	if f.dirty() {
+		w.askDiscardDrawerEdits(f, func() {
+			w.drawer.removeTab(f)
+			w.settleDrawerTab()
+			w.invalidate()
+		})
+		return
+	}
+	w.drawer.removeTab(f)
+	w.settleDrawerTab()
+	w.invalidate()
+}
+
+// settleDrawerTab puts the drawer's section where the chosen tab belongs: a
+// file under Files, a diff under Changes, with the tab on screen either way.
+func (w *workspace) settleDrawerTab() {
+	f := w.drawer.file
+	if f == nil {
+		return
+	}
+	want := drawerTabFiles
+	if f.Diff != nil {
+		want = drawerTabChanges
+	}
+	if w.drawer.tab == want {
+		return
+	}
+	w.setDrawerTabNow(want)
+	w.drawer.file = f
 }
 
 // drawerResizer is the drawer's left edge, which the pointer drags to widen
@@ -1097,7 +1475,6 @@ func (w *workspace) setDrawerScope(scope int) {
 	}
 	d.scope = scope
 	d.file = nil
-	d.viewGen++
 	w.invalidate()
 	if scope == drawerScopeBranch {
 		w.refreshBranch()
@@ -1391,6 +1768,12 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 			if row.Shortcut(0, ui.KeyRight) && !open || row.Shortcut(0, ui.KeyLeft) && open {
 				toggle()
 			}
+			nameColor := tk.Foreground
+			if w.drawer.dirtyDirs[e.path] {
+				// A folder with changes under it wears the modified colour,
+				// as IntelliJ marks a dirty directory.
+				nameColor = changeColor(tk, 'M')
+			}
 			row.OnClick(toggle).Children(func() {
 				name := "chevron-right"
 				if open {
@@ -1403,7 +1786,7 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 					ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
 				}
 				ui.Text(c, e.name).FontSize(12).SingleLine().
-					TextColor(tk.Foreground)
+					TextColor(nameColor)
 				ui.Spacer(c)
 			})
 			if open {
@@ -1413,6 +1796,11 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 			continue
 		}
 		pick := func() { w.openFile(e.path) }
+		changed, isChanged := w.drawer.byPath[e.path]
+		nameColor := tk.Foreground
+		if isChanged {
+			nameColor = changeColor(tk, changed.Status)
+		}
 		row.OnClick(pick).Children(func() {
 			// A file leaves the arrow's room empty and wears its own mark,
 			// so every name starts at one edge. A Box, not a Spacer: a
@@ -1422,8 +1810,11 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
 			}
 			ui.Text(c, e.name).FontSize(12).SingleLine().
-				TextColor(tk.Foreground)
+				TextColor(nameColor)
 			ui.Spacer(c)
+			if isChanged {
+				drawerLineCounts(c, tk, changed.Added, changed.Deleted, pick)
+			}
 		})
 	}
 }

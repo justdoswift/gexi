@@ -3278,6 +3278,56 @@ func (msgs Messages) DrawerNoBranchChanges(base string) string {
 	return Catalog.Format(msgs.locale, "drawerNoBranchChanges", map[string]any{"base": base})
 }
 
+// MenuGoToFile says "Go to File…"
+// in the language the app shows.
+func MenuGoToFile() string { return In(i18n.Locale()).MenuGoToFile() }
+
+// MenuGoToFile says "Go to File…"
+// in the language of msgs.
+func (msgs Messages) MenuGoToFile() string {
+	return Catalog.Format(msgs.locale, "menuGoToFile", nil)
+}
+
+// FileFindPlaceholder says "Search files by name or path"
+// in the language the app shows.
+func FileFindPlaceholder() string { return In(i18n.Locale()).FileFindPlaceholder() }
+
+// FileFindPlaceholder says "Search files by name or path"
+// in the language of msgs.
+func (msgs Messages) FileFindPlaceholder() string {
+	return Catalog.Format(msgs.locale, "fileFindPlaceholder", nil)
+}
+
+// FileFindEmpty says "No files match."
+// in the language the app shows.
+func FileFindEmpty() string { return In(i18n.Locale()).FileFindEmpty() }
+
+// FileFindEmpty says "No files match."
+// in the language of msgs.
+func (msgs Messages) FileFindEmpty() string {
+	return Catalog.Format(msgs.locale, "fileFindEmpty", nil)
+}
+
+// FileFindHint says "↵ open · :line jumps · esc closes"
+// in the language the app shows.
+func FileFindHint() string { return In(i18n.Locale()).FileFindHint() }
+
+// FileFindHint says "↵ open · :line jumps · esc closes"
+// in the language of msgs.
+func (msgs Messages) FileFindHint() string {
+	return Catalog.Format(msgs.locale, "fileFindHint", nil)
+}
+
+// FileFindFailed says "Could not read the project files: {error}"
+// in the language the app shows.
+func FileFindFailed(error string) string { return In(i18n.Locale()).FileFindFailed(error) }
+
+// FileFindFailed says "Could not read the project files: {error}"
+// in the language of msgs.
+func (msgs Messages) FileFindFailed(error string) string {
+	return Catalog.Format(msgs.locale, "fileFindFailed", map[string]any{"error": error})
+}
+
 // DrawerEdit says "Edit"
 // in the language the app shows.
 func DrawerEdit() string { return In(i18n.Locale()).DrawerEdit() }
@@ -3366,6 +3416,26 @@ func DrawerImageFailed() string { return In(i18n.Locale()).DrawerImageFailed() }
 // in the language of msgs.
 func (msgs Messages) DrawerImageFailed() string {
 	return Catalog.Format(msgs.locale, "drawerImageFailed", nil)
+}
+
+// DrawerUnsavedTabs says "{count, plural, one {# file has unsaved changes. Discard it?} other {# files have unsaved changes. Discard them all?}}"
+// in the language the app shows.
+func DrawerUnsavedTabs(count int) string { return In(i18n.Locale()).DrawerUnsavedTabs(count) }
+
+// DrawerUnsavedTabs says "{count, plural, one {# file has unsaved changes. Discard it?} other {# files have unsaved changes. Discard them all?}}"
+// in the language of msgs.
+func (msgs Messages) DrawerUnsavedTabs(count int) string {
+	return Catalog.Format(msgs.locale, "drawerUnsavedTabs", map[string]any{"count": count})
+}
+
+// DrawerTabClose says "Close {name}"
+// in the language the app shows.
+func DrawerTabClose(name string) string { return In(i18n.Locale()).DrawerTabClose(name) }
+
+// DrawerTabClose says "Close {name}"
+// in the language of msgs.
+func (msgs Messages) DrawerTabClose(name string) string {
+	return Catalog.Format(msgs.locale, "drawerTabClose", map[string]any{"name": name})
 }
 
 // CloseProject says "Close Project"

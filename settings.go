@@ -882,6 +882,7 @@ func (w *workspace) keyboardPage(c *ui.Context, tk tokens) {
 			{locales.ShortcutClosePane(), "⌘W"},
 			{locales.ShortcutToggleSidebar(), "⌘B"},
 			{locales.ShortcutToggleFiles(), "⌘⇧E"},
+			{locales.MenuGoToFile(), "⌘⇧O"},
 			{locales.ShortcutSettings(), "⌘,"},
 			{locales.ShortcutQuit(), "⌘Q"},
 		}

@@ -288,6 +288,9 @@ func mainMenu(w *workspace) *mygo.Menu {
 			{Label: locales.MenuToggleFiles(), Accelerator: "CmdOrCtrl+Shift+E", Click: func(*mygo.MenuItem, *mygo.Window) {
 				w.toggleDrawer()
 			}},
+			{Label: locales.MenuGoToFile(), Accelerator: "CmdOrCtrl+Shift+O", Click: func(*mygo.MenuItem, *mygo.Window) {
+				w.openFileFinder()
+			}},
 			{Label: locales.MenuShowReply(), Accelerator: "CmdOrCtrl+Shift+R", Click: func(*mygo.MenuItem, *mygo.Window) {
 				if p, err := w.resolvePane(""); err == nil {
 					w.toggleReply(p)

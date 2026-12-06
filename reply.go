@@ -252,18 +252,25 @@ func (w *workspace) openReply(p *pane) bool {
 	// The files drawer and the reader are both right-hand columns; showing
 	// both would stack one over the other.
 	if w.drawer.open || w.drawer.closing {
-		if f := w.drawer.file; f != nil && f.dirty() {
+		if w.drawer.dirtyTab() != nil {
 			// Ask before the editor's words go, and open the reader once
-			// they have.
-			w.askDiscardDrawerEdits(f, func() {
-				w.closeDrawerFileNow()
+			// they have. showReply skips the drawer guard: the tabs are
+			// going with the drawer, so there is nothing left to ask.
+			w.askDiscardDrawerTabs(func() {
 				w.closeDrawerNow()
-				w.openReply(p)
+				w.showReply(p)
 			})
 			return true
 		}
 		w.closeDrawerNow()
 	}
+	w.showReply(p)
+	return true
+}
+
+// showReply puts p's conversation in the right-hand column, the drawer
+// already on its way out.
+func (w *workspace) showReply(p *pane) {
 	r := &w.reply
 	r.open = true
 	r.closing = false
@@ -278,7 +285,6 @@ func (w *workspace) openReply(p *pane) bool {
 	r.scroll = ui.ScrollState{}
 	r.gen++
 	w.invalidate()
-	return true
 }
 
 // toggleReply opens the reader, or closes it when it already shows p. A pane
