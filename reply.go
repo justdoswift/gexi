@@ -242,7 +242,6 @@ func (r *replyState) widthValue() float32 {
 	return r.width
 }
 
-
 // openReply shows p's conversation. It returns false when the pane has no
 // words to show, which is the normal state of a pane the user has not talked
 // to, or whose agent reports none.
@@ -253,7 +252,17 @@ func (w *workspace) openReply(p *pane) bool {
 	// The files drawer and the reader are both right-hand columns; showing
 	// both would stack one over the other.
 	if w.drawer.open || w.drawer.closing {
-		w.closeDrawer()
+		if f := w.drawer.file; f != nil && f.dirty() {
+			// Ask before the editor's words go, and open the reader once
+			// they have.
+			w.askDiscardDrawerEdits(f, func() {
+				w.closeDrawerFileNow()
+				w.closeDrawerNow()
+				w.openReply(p)
+			})
+			return true
+		}
+		w.closeDrawerNow()
 	}
 	r := &w.reply
 	r.open = true

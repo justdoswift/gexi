@@ -9,8 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/yuin/goldmark/ast"
+	gtext "github.com/yuin/goldmark/text"
 
 	"github.com/justdoswift/gexi/locales"
 )
@@ -46,9 +49,13 @@ type drawerEntry struct {
 }
 
 // drawerFile is the file shown over the list: a diff for a change, or a
-// read-only editor for a file from the tree.
+// file from the tree — its text (editable, with a rendered Markdown preview
+// when it is one), its picture, or why it has neither.
 type drawerFile struct {
-	Path  string
+	Path string
+	// Dir is the checkout the file was opened from, so a save still lands
+	// in the right place after the drawer has moved to another project.
+	Dir   string
 	Diff  *editor.DiffState
 	View  *editor.State
 	Note  string
@@ -59,6 +66,42 @@ type drawerFile struct {
 	Status  byte
 	Added   int
 	Deleted int
+
+	// A text file can be edited in place; an image cannot.
+	Editable bool
+	Editing  bool
+	// focusEditor asks the next frame to put the keyboard in the editor,
+	// which clicking Edit should do without a second click.
+	focusEditor bool
+
+	// Markdown files open as typeset text, and Raw switches to the source.
+	// doc and source are the parse, made when the preview first shows it.
+	Markdown bool
+	Raw      bool
+	doc      ast.Node
+	source   []byte
+
+	// An image opens as its picture, fitted to the drawer's width.
+	Image          ui.ImageSource
+	ImageW, ImageH float32
+
+	// scroll is where a Markdown preview or an image is scrolled.
+	scroll ui.ScrollState
+}
+
+// dirty reports unsaved edits in the open file.
+func (f *drawerFile) dirty() bool {
+	return f != nil && f.Editing && f.View != nil && f.View.Buffer != nil &&
+		f.View.Buffer.Modified()
+}
+
+// markdownDoc parses the file's current text once for the preview.
+func (f *drawerFile) markdownDoc() (ast.Node, []byte) {
+	if f.doc == nil && f.View != nil && f.View.Buffer != nil {
+		f.source = []byte(f.View.Buffer.String())
+		f.doc = replyMarkdown.Parser().Parse(gtext.NewReader(f.source))
+	}
+	return f.doc, f.source
 }
 
 // drawerState is everything the drawer keeps between frames, and what the
@@ -123,8 +166,13 @@ func (w *workspace) syncDrawerDir() string {
 		d.clearBranch()
 		d.expanded = map[string]bool{}
 		d.dirs = map[string][]drawerEntry{}
-		d.file = nil
-		d.viewGen++
+		// A file with unsaved edits stays open over the new project's
+		// list: its save still lands in the checkout it came from, and
+		// the edits are not lost because the selection moved.
+		if d.file == nil || !d.file.dirty() {
+			d.file = nil
+			d.viewGen++
+		}
 	}
 	return dir
 }
@@ -355,6 +403,14 @@ func (w *workspace) openDrawer(tab int) {
 }
 
 func (w *workspace) closeDrawer() {
+	if f := w.drawer.file; f != nil && f.dirty() {
+		w.askDiscardDrawerEdits(f, w.closeDrawerNow)
+		return
+	}
+	w.closeDrawerNow()
+}
+
+func (w *workspace) closeDrawerNow() {
 	d := &w.drawer
 	if !d.open {
 		return
@@ -390,6 +446,18 @@ func (w *workspace) resetDrawer() {
 }
 
 func (w *workspace) setDrawerTab(tab int) {
+	d := &w.drawer
+	if d.tab == tab {
+		return
+	}
+	if f := d.file; f != nil && f.dirty() {
+		w.askDiscardDrawerEdits(f, func() { w.setDrawerTabNow(tab) })
+		return
+	}
+	w.setDrawerTabNow(tab)
+}
+
+func (w *workspace) setDrawerTabNow(tab int) {
 	d := &w.drawer
 	if d.tab == tab {
 		return
@@ -613,45 +681,104 @@ func (w *workspace) openChange(f changedFile) {
 	}()
 }
 
-// openFile shows a file from the tree, read-only, over the list.
+// openFile shows a file from the tree over the list: text in the editor,
+// Markdown as typeset text, or an image as its picture.
 func (w *workspace) openFile(path string) {
 	dir := w.drawerDir()
 	if dir == "" {
 		return
 	}
-	file := &drawerFile{Path: path}
+	file := &drawerFile{Path: path, Dir: dir}
 	w.drawer.file = file
 	w.drawer.viewGen++
 	gen := w.drawer.viewGen
 	w.invalidate()
 	go func() {
-		text, binary, large, err := loadText(dir, path)
+		loaded := loadDrawerFile(dir, path)
 		w.onMain(func() {
 			if w.drawer.viewGen != gen || w.drawer.file != file {
 				return
 			}
-			switch {
-			case err != nil:
-				file.Note = err.Error()
-			case large:
-				file.Note = locales.DrawerTooLarge()
-			case binary:
-				file.Note = locales.DrawerBinary()
-			default:
-				buf := editor.NewBuffer(text)
-				if lang := editor.LanguageFor(path); lang != nil {
-					buf.SetLanguage(lang)
-				}
-				file.View = &editor.State{Buffer: buf, ReadOnly: true}
-			}
-			file.Ready = true
+			*file = *loaded
 			w.invalidate()
 		})
 	}()
 }
 
-// closeDrawerFile puts the list back.
+// imageExts are the pictures the viewer decodes. The list is what the
+// toolkit's decoders read: PNG, JPEG, GIF, WebP, BMP and SVG.
+var imageExts = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
+	".webp": true, ".bmp": true, ".svg": true,
+}
+
+// markdownExts are the files shown typeset rather than as their source.
+var markdownExts = map[string]bool{
+	".md": true, ".markdown": true, ".mdown": true, ".mkd": true, ".mdx": true,
+}
+
+// loadDrawerFile reads one file for the viewer, off the UI thread.
+func loadDrawerFile(dir, path string) *drawerFile {
+	f := &drawerFile{Path: path, Dir: dir, Ready: true}
+	if ext := strings.ToLower(filepath.Ext(path)); imageExts[ext] {
+		data, err := os.ReadFile(filepath.Join(dir, path))
+		switch {
+		case err != nil:
+			f.Note = err.Error()
+		case len(data) > tooLarge:
+			f.Note = locales.DrawerTooLarge()
+		default:
+			// Raster pictures are decoded to at most 2400 px on a side,
+			// which is more than the drawer can show and keeps a huge
+			// photo's pixels from sitting in memory. SVG keeps its own
+			// size, which its vector draws at.
+			var src ui.ImageSource
+			var err error
+			if ext == ".svg" {
+				src, err = ui.DecodeImage(data)
+			} else {
+				src, err = ui.DecodeBitmapScaled(data, 2400)
+			}
+			if err != nil {
+				f.Note = locales.DrawerImageFailed()
+				break
+			}
+			f.Image = src
+			f.ImageW, f.ImageH = ui.ImageSize(src)
+		}
+		return f
+	}
+	text, binary, large, err := loadText(dir, path)
+	switch {
+	case err != nil:
+		f.Note = err.Error()
+	case large:
+		f.Note = locales.DrawerTooLarge()
+	case binary:
+		f.Note = locales.DrawerBinary()
+	default:
+		buf := editor.NewBuffer(text)
+		if lang := editor.LanguageFor(path); lang != nil {
+			buf.SetLanguage(lang)
+		}
+		f.View = &editor.State{Buffer: buf, ReadOnly: true}
+		f.Editable = true
+		f.Markdown = markdownExts[strings.ToLower(filepath.Ext(path))]
+	}
+	return f
+}
+
+// closeDrawerFile puts the list back, asking first when the editor holds
+// unsaved edits.
 func (w *workspace) closeDrawerFile() {
+	if f := w.drawer.file; f != nil && f.dirty() {
+		w.askDiscardDrawerEdits(f, w.closeDrawerFileNow)
+		return
+	}
+	w.closeDrawerFileNow()
+}
+
+func (w *workspace) closeDrawerFileNow() {
 	w.drawer.file = nil
 	w.drawer.viewGen++
 	w.invalidate()
@@ -661,6 +788,115 @@ func (w *workspace) closeDrawerFile() {
 			w.refreshBranch()
 		}
 	}
+}
+
+// toggleDrawerEdit starts editing the open text file, or finishes when it
+// already is: a second click on Done, as frex's Esc.
+func (w *workspace) toggleDrawerEdit() {
+	f := w.drawer.file
+	if f == nil || f.View == nil || !f.Editable {
+		return
+	}
+	if f.Editing {
+		w.finishDrawerEdit()
+		return
+	}
+	f.Editing = true
+	f.View.ReadOnly = false
+	f.focusEditor = true
+	f.doc, f.source = nil, nil
+	w.invalidate()
+}
+
+// finishDrawerEdit leaves the editor, asking before it drops unsaved edits.
+func (w *workspace) finishDrawerEdit() {
+	f := w.drawer.file
+	if f == nil || !f.Editing {
+		return
+	}
+	if f.dirty() {
+		w.askDiscardDrawerEdits(f, func() { w.stopDrawerEdit(f, true) })
+		return
+	}
+	w.stopDrawerEdit(f, false)
+}
+
+// stopDrawerEdit makes the editor read-only again, putting the file back as
+// it is on disk when revert is set.
+func (w *workspace) stopDrawerEdit(f *drawerFile, revert bool) {
+	if w.drawer.file != f || f.View == nil || f.View.Buffer == nil {
+		return
+	}
+	if revert {
+		data, err := os.ReadFile(filepath.Join(f.Dir, f.Path))
+		if err != nil {
+			// The file could not be read back, so the editor keeps the
+			// edits rather than silently losing them.
+			w.flash(err.Error())
+			return
+		}
+		f.View.Buffer.Reset(string(data))
+	}
+	f.Editing = false
+	f.View.ReadOnly = true
+	f.doc, f.source = nil, nil
+	w.invalidate()
+}
+
+// saveDrawerFile writes the editor's text back to the file it came from.
+func (w *workspace) saveDrawerFile() {
+	f := w.drawer.file
+	if f == nil || f.View == nil || f.View.Buffer == nil || !f.Editable || !f.Editing {
+		return
+	}
+	if !f.View.Buffer.Modified() {
+		return
+	}
+	out, err := os.OpenFile(filepath.Join(f.Dir, f.Path), os.O_WRONLY|os.O_TRUNC, 0)
+	if err == nil {
+		_, err = f.View.Buffer.WriteTo(out)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		w.flash(locales.DrawerSaveFailed(err.Error()))
+		return
+	}
+	f.View.Buffer.MarkSaved()
+	// The preview reads the text again, and the tree's marks follow the file.
+	f.doc, f.source = nil, nil
+	w.invalidate()
+	w.refreshGitDir(f.Dir)
+}
+
+// askDiscardDrawerEdits asks before unsaved edits are dropped. then runs on
+// the UI thread only while the same file is still open.
+func (w *workspace) askDiscardDrawerEdits(f *drawerFile, then func()) {
+	if w.win == nil {
+		then()
+		return
+	}
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             w.win,
+			Type:               mygo.MessageWarning,
+			Title:              locales.DrawerUnsavedTitle(),
+			Message:            locales.DrawerUnsavedBody(filepath.Base(f.Path)),
+			Buttons:            []string{locales.DrawerDiscard(), locales.Cancel()},
+			DefaultButton:      1,
+			CancelButton:       1,
+			DestructiveButtons: []int{0},
+		})
+		if err != nil || res.Button != 0 {
+			return
+		}
+		w.onMain(func() {
+			if w.drawer.file == f {
+				then()
+			}
+		})
+	}()
 }
 
 // drawer is the column itself. It is built only while it opens, shows, or
@@ -1237,8 +1473,8 @@ func readDrawerDir(dir string) ([]drawerEntry, error) {
 	return out, nil
 }
 
-// drawerFileView is one file over the list: its diff, its text, or why it has
-// neither.
+// drawerFileView is one file over the list: its diff, its text (typeset for
+// Markdown, editable in place), its picture, or why it has none.
 func (w *workspace) drawerFileView(c *ui.Context, tk tokens, file *drawerFile) {
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().Padding(0, 6, 0, 6).
@@ -1259,14 +1495,44 @@ func (w *workspace) drawerFileView(c *ui.Context, tk tokens, file *drawerFile) {
 			}
 			w.drawerStatusChip(c, tk, file.Status, func() {})
 			ui.Column(c).Gap(1).Shrink(1).Children(func() {
-				ui.Text(c, filepath.Base(file.Path)).FontSize(12).FontWeight(500).
-					SingleLine().TextColor(tk.Foreground)
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, filepath.Base(file.Path)).FontSize(12).FontWeight(500).
+						SingleLine().TextColor(tk.Foreground)
+					if file.dirty() {
+						ui.Box(c).Width(6).Height(6).Radius(3).Shrink(0).
+							Background(tk.Waiting).Tooltip(locales.DrawerUnsavedTitle())
+					}
+				})
 				if dir != "" {
 					ui.Text(c, dir).FontSize(11).SingleLine().
 						TextColor(tk.MutedForeground)
 				}
 			})
 			ui.Spacer(c)
+			if file.Markdown && !file.Editing {
+				label := locales.DrawerSource()
+				if file.Raw {
+					label = locales.DrawerPreview()
+				}
+				w.drawerFileAction(c, tk, label, false, func() {
+					file.Raw = !file.Raw
+					w.invalidate()
+				})
+			}
+			if file.Editable {
+				if file.Editing {
+					w.drawerFileAction(c, tk, locales.Save(), file.dirty(), func() {
+						w.saveDrawerFile()
+					})
+					w.drawerFileAction(c, tk, locales.DrawerDone(), false, func() {
+						w.finishDrawerEdit()
+					})
+				} else {
+					w.drawerFileAction(c, tk, locales.DrawerEdit(), false, func() {
+						w.toggleDrawerEdit()
+					})
+				}
+			}
 			drawerLineCounts(c, tk, file.Added, file.Deleted, func() {})
 		})
 		body := ui.Column(c).Fill()
@@ -1282,9 +1548,77 @@ func (w *workspace) drawerFileView(c *ui.Context, tk tokens, file *drawerFile) {
 			})
 		case file.Diff != nil:
 			body.Children(func() { editor.DiffView(c, file.Diff).Fill() })
+		case file.Image != nil:
+			body.Children(func() { w.drawerImageView(c, tk, file) })
 		case file.View != nil:
-			body.Children(func() { editor.View(c, file.View).Fill() })
+			if file.Markdown && !file.Raw && !file.Editing {
+				body.Children(func() { w.drawerMarkdownView(c, tk, file) })
+			} else {
+				body.Children(func() {
+					view := editor.View(c, file.View).Fill()
+					if file.focusEditor {
+						// Clicking Edit puts the keyboard in the text
+						// without a second click in it.
+						view.Focus()
+						file.focusEditor = false
+					}
+				})
+			}
 		}
+	})
+}
+
+// drawerFileAction is one word on a file's header, quiet until it carries
+// unsaved edits or the pointer is over it.
+func (w *workspace) drawerFileAction(c *ui.Context, tk tokens, label string, emphasized bool, pick func()) {
+	color := tk.MutedForeground
+	if emphasized {
+		color = tk.Foreground
+	}
+	el := ui.ButtonBase(c).Height(22).Padding(0, 7, 0, 7).Radius(6).
+		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	el = hoverWash(c, el, tk)
+	if el.Hovered() {
+		color = tk.Foreground
+	}
+	el.OnClick(pick).Children(func() {
+		ui.Text(c, label).FontSize(11).FontWeight(500).
+			TextColor(color).OnClick(pick)
+	})
+}
+
+// drawerMarkdownView typesets a Markdown file the way the reply reader
+// typesets an agent's answer: one scrolling column, at a readable measure.
+func (w *workspace) drawerMarkdownView(c *ui.Context, tk tokens, file *drawerFile) {
+	doc, source := file.markdownDoc()
+	scroll := ui.Scroll(c.Key("markdown:" + file.Path)).Fill().TrackScroll(&file.scroll)
+	scroll.Children(func() {
+		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(760).Padding(18, 22, 36, 22).
+				Selectable().Children(func() {
+				if doc == nil {
+					return
+				}
+				replyBlocks(c, tk, source, doc, replyStyle{
+					size: 12.5, color: tk.Foreground,
+				}, true)
+			})
+		})
+	})
+}
+
+// drawerImageView shows a picture at its own size, or the drawer's width
+// when it is wider.
+func (w *workspace) drawerImageView(c *ui.Context, tk tokens, file *drawerFile) {
+	if file.Image == nil || file.ImageW <= 0 || file.ImageH <= 0 {
+		return
+	}
+	scroll := ui.Scroll(c.Key("image:" + file.Path)).Fill().TrackScroll(&file.scroll)
+	scroll.Children(func() {
+		ui.Column(c).FillWidth().Padding(16).AlignItems(ui.Center).Children(func() {
+			ui.Image(c, file.Image).WidthPercent(100).MaxWidth(file.ImageW).
+				AspectRatio(file.ImageW / file.ImageH).Fit(ui.Contain)
+		})
 	})
 }
 

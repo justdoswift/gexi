@@ -250,6 +250,7 @@ func mainMenu(w *workspace) *mygo.Menu {
 		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuNewSession(), Accelerator: "CmdOrCtrl+T", Click: newSession},
 			{Label: locales.MenuNewProject(), Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { w.pickProject() }},
+			{Label: locales.Save(), Accelerator: "CmdOrCtrl+S", Click: func(*mygo.MenuItem, *mygo.Window) { w.saveDrawerFile() }},
 			mygo.Separator(),
 			{Label: locales.MenuClosePane(), Accelerator: "CmdOrCtrl+W", Click: func(*mygo.MenuItem, *mygo.Window) {
 				if p, err := w.resolvePane(""); err == nil {

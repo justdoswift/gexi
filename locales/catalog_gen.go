@@ -3278,6 +3278,96 @@ func (msgs Messages) DrawerNoBranchChanges(base string) string {
 	return Catalog.Format(msgs.locale, "drawerNoBranchChanges", map[string]any{"base": base})
 }
 
+// DrawerEdit says "Edit"
+// in the language the app shows.
+func DrawerEdit() string { return In(i18n.Locale()).DrawerEdit() }
+
+// DrawerEdit says "Edit"
+// in the language of msgs.
+func (msgs Messages) DrawerEdit() string {
+	return Catalog.Format(msgs.locale, "drawerEdit", nil)
+}
+
+// DrawerDone says "Done"
+// in the language the app shows.
+func DrawerDone() string { return In(i18n.Locale()).DrawerDone() }
+
+// DrawerDone says "Done"
+// in the language of msgs.
+func (msgs Messages) DrawerDone() string {
+	return Catalog.Format(msgs.locale, "drawerDone", nil)
+}
+
+// DrawerPreview says "Preview"
+// in the language the app shows.
+func DrawerPreview() string { return In(i18n.Locale()).DrawerPreview() }
+
+// DrawerPreview says "Preview"
+// in the language of msgs.
+func (msgs Messages) DrawerPreview() string {
+	return Catalog.Format(msgs.locale, "drawerPreview", nil)
+}
+
+// DrawerSource says "Source"
+// in the language the app shows.
+func DrawerSource() string { return In(i18n.Locale()).DrawerSource() }
+
+// DrawerSource says "Source"
+// in the language of msgs.
+func (msgs Messages) DrawerSource() string {
+	return Catalog.Format(msgs.locale, "drawerSource", nil)
+}
+
+// DrawerUnsavedTitle says "Unsaved Changes"
+// in the language the app shows.
+func DrawerUnsavedTitle() string { return In(i18n.Locale()).DrawerUnsavedTitle() }
+
+// DrawerUnsavedTitle says "Unsaved Changes"
+// in the language of msgs.
+func (msgs Messages) DrawerUnsavedTitle() string {
+	return Catalog.Format(msgs.locale, "drawerUnsavedTitle", nil)
+}
+
+// DrawerUnsavedBody says "Discard the changes to {name}?"
+// in the language the app shows.
+func DrawerUnsavedBody(name string) string { return In(i18n.Locale()).DrawerUnsavedBody(name) }
+
+// DrawerUnsavedBody says "Discard the changes to {name}?"
+// in the language of msgs.
+func (msgs Messages) DrawerUnsavedBody(name string) string {
+	return Catalog.Format(msgs.locale, "drawerUnsavedBody", map[string]any{"name": name})
+}
+
+// DrawerDiscard says "Discard"
+// in the language the app shows.
+func DrawerDiscard() string { return In(i18n.Locale()).DrawerDiscard() }
+
+// DrawerDiscard says "Discard"
+// in the language of msgs.
+func (msgs Messages) DrawerDiscard() string {
+	return Catalog.Format(msgs.locale, "drawerDiscard", nil)
+}
+
+// DrawerSaveFailed says "Could not save: {error}"
+// in the language the app shows.
+func DrawerSaveFailed(error string) string { return In(i18n.Locale()).DrawerSaveFailed(error) }
+
+// DrawerSaveFailed says "Could not save: {error}"
+// in the language of msgs.
+func (msgs Messages) DrawerSaveFailed(error string) string {
+	return Catalog.Format(msgs.locale, "drawerSaveFailed", map[string]any{"error": error})
+}
+
+// DrawerImageFailed says "Could not show this image."
+// in the language the app shows.
+func DrawerImageFailed() string { return In(i18n.Locale()).DrawerImageFailed() }
+
+// DrawerImageFailed says "Could not show this image."
+// in the language of msgs.
+func (msgs Messages) DrawerImageFailed() string {
+	return Catalog.Format(msgs.locale, "drawerImageFailed", nil)
+}
+
 // CloseProject says "Close Project"
 // in the language the app shows.
 func CloseProject() string { return In(i18n.Locale()).CloseProject() }
