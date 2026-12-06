@@ -13,7 +13,8 @@ import (
 // Restoring used to start a shell and an agent for every saved pane, so a
 // window with fourteen sessions paid for fourteen agents before it drew
 // anything. The panes of the sessions nobody has opened are layout only, and
-// take a terminal the first time they are drawn.
+// take a terminal the first time they are drawn. A pane whose agent was
+// answering at quit is the exception: that answer is why the window was open.
 func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("GEXI_HOME", home)
@@ -31,7 +32,10 @@ func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 					ID: "hidden", Command: []string{"/bin/sh"}, WorkingDirectory: dir,
 				}}},
 				{ID: "s3", Root: savedNode{Type: "leaf", Pane: &savedPane{
-					ID: "busy", Command: []string{"/bin/sh"}, WorkingDirectory: dir, Agent: true,
+					ID: "busy", Command: []string{"/bin/sh"}, WorkingDirectory: dir, Agent: true, Working: true,
+				}}},
+				{ID: "s4", Root: savedNode{Type: "leaf", Pane: &savedPane{
+					ID: "idle", Command: []string{"/bin/sh"}, WorkingDirectory: dir, Agent: true,
 				}}},
 			},
 		}},
@@ -58,8 +62,8 @@ func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 			}
 		}
 	}
-	if len(byID) != 3 {
-		t.Fatalf("restored %d panes, want 3", len(byID))
+	if len(byID) != 4 {
+		t.Fatalf("restored %d panes, want 4", len(byID))
 	}
 	shown := byID["shown"]
 	if shown == nil || shown.dormant {
@@ -78,11 +82,17 @@ func TestRestoreStartsOnlyTheShownSession(t *testing.T) {
 	if len(hidden.command) == 0 || hidden.initialDir == "" {
 		t.Fatal("a dormant pane forgot what to run or where")
 	}
-	// A pane whose agent was running at quit is not layout: it starts again
+	// A pane whose agent was mid-turn at quit is not layout: it starts again
 	// even though its session is not the one the window opens on.
 	busy := byID["busy"]
 	if busy == nil || busy.dormant || busy.term == nil {
-		t.Fatalf("a pane with a live agent did not start: %+v", busy)
+		t.Fatalf("a pane whose agent was answering did not start: %+v", busy)
+	}
+	// An agent that was only idle resumes when its pane is drawn, so a
+	// window with many finished sessions starts only the one answering.
+	idle := byID["idle"]
+	if idle == nil || !idle.dormant || idle.term != nil {
+		t.Fatalf("a pane whose agent was idle started anyway: %+v", idle)
 	}
 }
 
