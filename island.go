@@ -97,7 +97,20 @@ const (
 	islandStaticMinWidth = 420
 	islandExpandedWidth  = 620
 	islandTopInset       = 32 // the black shape continues this far above the top edge
-	islandMotion         = 260 * time.Millisecond
+	// The open panel's spacing, as a screen of glass is laid out: 16 inside
+	// the panel, 12 between rows, 8 between the controls of one row. The
+	// panel's height is computed from these, so a row cannot drift from the
+	// space reserved for it.
+	islandPanelPad   = 16
+	islandRowGap     = 12
+	islandControlGap = 8
+	// islandRowHeight is the one height a row of controls takes: the plan's
+	// mark, the window switch and the star are all this tall, so nothing on
+	// a row sits a size apart from its neighbours.
+	islandRowHeight = 26
+	islandControlH  = 20
+	islandBarRowH   = 14
+	islandMotion    = 260 * time.Millisecond
 	// islandActiveFor is how long a plan's last spend keeps it on the resting
 	// band: while an agent is being called, the plan it burns is the one the
 	// band shows, and once nothing has spent for this long the band goes back
@@ -467,7 +480,7 @@ func islandContent(c *ui.Context, d islandData, expanded bool) ui.Element {
 				})
 			})
 			ui.Column(c).Key("islandExpanded").Absolute().Left(0).Top(islandTopInset).
-				Width(openW).Height(openH).Padding(12, 18, 12, 18).Gap(8).
+				Width(openW).Height(openH).Padding(islandPanelPad).Gap(islandRowGap).
 				Opacity(open).Translate(0, (1-open)*6).Children(func() {
 				// While the first read is out, the panel is one centred
 				// spinner and nothing else.
@@ -528,7 +541,11 @@ func expandedIslandSize(notchW, providers int) (float32, float32) {
 	if notchW > 0 && float32(notchW+430) > w {
 		w = float32(notchW + 430)
 	}
-	h := float32(12 + 20 + 8 + rows*52 + (rows-1)*8 + 12)
+	// Padding, the header row, then one block per plan with the same gap
+	// between them as between the header and the first.
+	block := islandRowHeight + islandRowGap + islandBarRowH
+	h := float32(2*islandPanelPad + islandRowHeight + islandRowGap +
+		rows*block + (rows-1)*islandRowGap)
 	return w, h
 }
 
@@ -628,7 +645,7 @@ func staticPace(c *ui.Context, p *usageProvider, money bool) {
 }
 
 func usageHeader(c *ui.Context, d islandData) {
-	ui.Row(c).Height(20).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(islandRowHeight).Gap(islandControlGap).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, locales.IslandUsage()).FontSize(11).FontWeight(600).TextColor(islandWhite(0.45))
 		unitSwitch(c, d.money, d.setMoney)
 		ui.Spacer(c).Fill()
@@ -645,38 +662,69 @@ func usageHeader(c *ui.Context, d islandData) {
 		} else if refresh.Hovered() {
 			refresh.TextColor(islandWhite(0.8))
 		}
+		refresh = pressFeedback(refresh)
 		if d.refresh != nil {
 			refresh.OnClick(d.refresh)
 		}
 	})
 }
 
-// staticStar pins this plan to the resting band, and unpins it when pressed
-// again. It is the row's only new control, and it only shows while the
-// pointer is on the row: the plan already pinned keeps its star lit, so the
-// panel says what the notch shows without asking the pointer.
+// staticStar pins this plan to the resting band. It is the row's only control,
+// and it only shows while the pointer is on the row: the plan already pinned
+// keeps its pin lit, so the panel says what the notch shows without asking the
+// pointer.
+//
+// A pin that is already in does nothing when pressed. It used to unpin, which
+// made the one control on the row answer a press with the opposite of what it
+// says: the band would go back to guessing which plan to show, and the pin's
+// own empty state is not a reading anyone wants from a click on a lit pin.
 func staticStar(c *ui.Context, p usageProvider, d islandData, hovered bool) {
 	pinned := d.staticID == p.ID
-	el := ui.ButtonBase(c).Key("staticStar:" + p.ID).Width(22).Height(22).Radius(6).
-		Justify(ui.Center).AlignItems(ui.Center).Label(locales.SettingsIslandProvider())
-	glyph, color := "☆", islandWhite(0.4)
+	el := ui.ButtonBase(c).Key("staticStar:" + p.ID).Width(islandControlH).Height(islandControlH).Radius(6).
+		Justify(ui.Center).AlignItems(ui.Center).Label(locales.IslandPin())
+	// The pin's light follows the pin: an empty tile at rest, a lit one while
+	// the pointer is on it, and a pinned one that stays lit. Both the tile and
+	// the mark ease, so pinning reads as the pin settling in rather than as
+	// two frames of a switch.
+	tint := islandWhite(0.45)
+	tile := float32(0)
 	switch {
 	case pinned:
-		glyph, color = "★", islandWhite(0.95)
-		el = el.Background(islandWhite(0.10))
+		tint = islandWhite(0.95)
+		tile = 0.10
 	case el.Hovered():
-		color = islandWhite(0.9)
-		el = el.Background(islandWhite(0.06))
+		tint = islandWhite(0.85)
+		tile = 0.06
 	}
 	if !pinned && !hovered {
 		el = el.Opacity(0).IgnoreInput(true).AccessHidden(true)
 	}
-	el.OnClick(func() {
-		if d.pickStatic != nil {
-			d.pickStatic(p.ID)
+	settle := el.AnimateTo("islandPinSettle", boolFloat(pinned),
+		ui.Animation{Spring: ui.SpringOptions{Duration: 260 * time.Millisecond, Bounce: 0.32}})
+	// The tile arrives a little late and a little larger, as a pin pressed in
+	// carries its whole face down with it.
+	el = el.Background(islandWhite(tile*(0.55+0.45*settle))).Scale(1+0.06*settle, 1+0.06*settle)
+	el = pressFeedback(el)
+	if pinned {
+		// A pin already in is not pressed again: unpinning is the one thing a
+		// lit pin cannot say by being pressed, so it says it in a menu.
+		el = el.ContextMenu(func(m *ui.Menu) {
+			if m.Item(locales.IslandUnpin()).Chosen() && d.pickStatic != nil {
+				d.pickStatic("")
+			}
+		})
+	} else {
+		el = el.OnClick(func() {
+			if d.pickStatic != nil {
+				d.pickStatic(p.ID)
+			}
+		})
+	}
+	el.Children(func() {
+		if src := iconSource("pin", colorHex(tint)); src != nil {
+			ui.Image(c, src).Width(13).Height(13).IgnoreInput(true).
+				Translate(0, -0.6*(1-settle))
 		}
-	}).Children(func() {
-		ui.Text(c, glyph).FontSize(12).TextColor(color)
 	})
 }
 
@@ -686,14 +734,18 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 		picked = d.picked(p.ID)
 	}
 	shown, has := p.window(picked)
-	col := ui.Column(c).Height(52).Gap(4)
+	col := ui.Column(c).Height(islandRowHeight + islandRowGap + islandBarRowH).Gap(islandRowGap)
 	hovered := col.Hovered()
 	col.Children(func() {
 		// The first line is who the plan is and how it stands: the mark, the
 		// name and its tag, then what is left of the month and the selected
 		// window's pace, side by side at the right.
-		ui.Row(c).Height(26).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Width(26).Height(26).Radius(7).Background(islandWhite(0.08)).
+		ui.Row(c).Height(islandRowHeight).Gap(islandControlGap).AlignItems(ui.Center).Children(func() {
+			// The plan's mark is a control-sized tile, so it lines up with the
+			// switch and the star on the same row instead of towering over
+			// them.
+			ui.Row(c).Width(islandControlH).Height(islandControlH).Radius(6).
+				Background(islandWhite(0.08)).
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 				if src := logoSource(p.Kind, "#ffffff"); src != nil {
 					ui.Image(c, src).Width(providerGlyph(p.Kind)).Height(providerGlyph(p.Kind)).IgnoreInput(true)
@@ -726,7 +778,7 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 		})
 		// The second line is the bar, from the block's own left edge, with
 		// the window switch and the reset countdown after it.
-		ui.Row(c).Height(18).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(islandBarRowH).Gap(islandControlGap).AlignItems(ui.Center).Children(func() {
 			if has {
 				usageBar(c, p.ID, shown)
 			} else if p.Balance != "" {
@@ -753,31 +805,67 @@ func providerBlock(c *ui.Context, p usageProvider, d islandData) {
 // of a plan's allowance. It sits at the header's left, beside the title, so
 // the reading it changes is the one the rows below show.
 func unitSwitch(c *ui.Context, money bool, set func(bool)) {
-	options := []struct {
-		money bool
-		label string
-		word  string
-	}{{false, "%", locales.IslandUnitPercent()}, {true, "$", locales.IslandUnitDollars()}}
-	ui.Row(c).Height(16).Padding(1).Radius(8).Background(islandWhite(0.06)).Gap(2).Children(func() {
-		for _, opt := range options {
-			chosen := opt.money == money
-			el := ui.ButtonBase(c).Key("islandUnit:"+opt.label).Height(14).Padding(0, 6).Radius(7).Label(opt.word)
-			if !chosen && el.Hovered() {
-				el = el.Background(islandWhite(0.08))
+	chosen := 0
+	if money {
+		chosen = 1
+	}
+	islandSwap(c, "islandUnit", []islandChoice{
+		{key: "%", word: locales.IslandUnitPercent()},
+		{key: "$", word: locales.IslandUnitDollars()},
+	}, chosen, 24, func(i int) {
+		if set != nil {
+			set(i == 1)
+		}
+	})
+}
+
+// islandChoice is one value of an islandSwap button: the glyph it shows and
+// the words assistive technology reads for it.
+type islandChoice struct {
+	key  string
+	word string
+}
+
+// islandSwap is the panel's one-button switch: it shows the value in use, and
+// a press hands it the next one. On a row this short a segmented track takes
+// the room of three buttons to offer two or three values; one button that
+// swaps keeps the row to the width of its text.
+//
+// The swap is a strip that slides: every value sits a row apart inside the
+// button, and the press moves the strip to the next one, so the old value
+// leaves upward and the new one arrives behind it. A value that simply
+// changed would read as a different button appearing where this one was.
+func islandSwap(c *ui.Context, key string, choices []islandChoice, chosen int, width float32, pick func(int)) {
+	choice := choices[chosen]
+	next := (chosen + 1) % len(choices)
+	el := ui.ButtonBase(c).Key(key).Width(width).Height(islandControlH).
+		Radius(islandControlH / 2).Label(choice.word).
+		Justify(ui.Center).AlignItems(ui.Center).Background(islandWhite(0.06)).Clip()
+	if el.Hovered() {
+		el = el.Background(islandWhite(0.10))
+	}
+	el = pressFeedback(el)
+	pos := el.AnimateTo("islandSwapPos", float32(chosen),
+		ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.16}})
+	el.OnClick(func() {
+		if pick != nil {
+			pick(next)
+		}
+	})
+	el.Children(func() {
+		for i, ch := range choices {
+			// How far this value is from the one showing: 0 on it, 1 a row
+			// away. The strip carries every value, so the one leaving and the
+			// one arriving are the same element moving.
+			away := float32(i) - pos
+			alpha := 1 - float32(math.Abs(float64(away)))
+			if alpha <= 0.01 {
+				continue
 			}
-			if chosen {
-				el = el.Background(islandWhite(0.14))
-			}
-			el.OnClick(func() {
-				if set != nil && !chosen {
-					set(opt.money)
-				}
-			}).Children(func() {
-				color := islandWhite(0.5)
-				if chosen {
-					color = islandWhite(0.95)
-				}
-				ui.Text(c, opt.label).FontSize(9).FontWeight(600).TextColor(color)
+			ui.Row(c).Absolute().Left(0).Top(0).Width(width).Height(islandControlH).
+				Justify(ui.Center).AlignItems(ui.Center).
+				Translate(0, away*islandControlH).Opacity(alpha).Children(func() {
+				ui.Text(c, ch.key).FontSize(9).FontWeight(600).TextColor(islandWhite(0.9))
 			})
 		}
 	})
@@ -804,33 +892,17 @@ func windowTag(label string) string {
 // chosen window on a lifted capsule, the island's version of Settings'
 // segmented control.
 func windowSwitch(c *ui.Context, p usageProvider, selected string, pick func(string)) {
-	ui.Row(c).Height(16).Padding(1).Radius(8).Background(islandWhite(0.06)).Gap(2).Children(func() {
-		for _, w := range p.Windows {
-			label := w.Label
-			chosen := label == selected
-			el := ui.ButtonBase(c).Key("usageSeg:"+p.ID+":"+label).
-				Height(14).Padding(0, 6).Radius(7).Label(windowTag(label))
-			if !chosen && el.Hovered() {
-				el = el.Background(islandWhite(0.08))
-			}
-			// The capsule fades between segments rather than jumping.
-			sel := el.AnimateTo("usagePick", boolFloat(chosen), ui.Animation{Spring: ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.12}})
-			el = el.Draw(func(p *ui.Painter, r ui.Rect) {
-				if sel > 0.01 {
-					p.Fill(r, islandWhite(0.14*sel), 7)
-				}
-			})
-			el.OnClick(func() {
-				if pick != nil {
-					pick(label)
-				}
-			}).Children(func() {
-				color := islandWhite(0.5)
-				if chosen {
-					color = islandWhite(0.95)
-				}
-				ui.Text(c, windowTag(label)).FontSize(9).FontWeight(600).TextColor(color)
-			})
+	choices := make([]islandChoice, len(p.Windows))
+	chosen := 0
+	for i, w := range p.Windows {
+		choices[i] = islandChoice{key: windowTag(w.Label), word: w.Label}
+		if w.Label == selected {
+			chosen = i
+		}
+	}
+	islandSwap(c, "usageSeg:"+p.ID, choices, chosen, 24, func(i int) {
+		if pick != nil {
+			pick(p.Windows[i].Label)
 		}
 	})
 }

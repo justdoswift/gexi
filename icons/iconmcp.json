@@ -694,6 +694,21 @@
       "stroke": 1.72,
       "dx": 0,
       "dy": 0
+    },
+    "pin": {
+      "label": "Pin",
+      "ref": "interface/pin",
+      "rotate": 0,
+      "els": [
+        {
+          "t": "path",
+          "d": "M5.2 2.2h5.6a1.3 1.3 0 0 1 0 2.6v.4l1.5 3.1a.9.9 0 0 1-.8 1.3H8.6v3.9a.6.6 0 0 1-1.2 0V9.6H4.5a.9.9 0 0 1-.8-1.3L5.2 5.2v-.4a1.3 1.3 0 0 1 0-2.6z",
+          "role": "pin",
+          "fill": true
+        }
+      ],
+      "box": 176,
+      "stroke": 0
     }
   },
   "strokeWidth": 1.25

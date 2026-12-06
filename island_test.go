@@ -190,20 +190,22 @@ func TestStaticBandReadsDollarsWhenAsked(t *testing.T) {
 	}
 }
 
-// TestUnitSwitchFlipsTheReading: the panel's own % / $ toggle asks for the
-// unit that was pressed, so the notch can switch without a trip to Settings.
+// TestUnitSwitchFlipsTheReading: the panel's own % / $ button hands over the
+// other unit, so the notch can switch without a trip to Settings. It shows the
+// unit in use, so the press that changes it is the one on "%" while the panel
+// reads percentages.
 func TestUnitSwitchFlipsTheReading(t *testing.T) {
 	var got []bool
 	tester := ui.NewTester(func(c *ui.Context) {
 		usageHeader(c, islandData{money: false, setMoney: func(v bool) { got = append(got, v) }})
 	}, 400, 40)
 	tester.Frame()
-	if err := tester.Click("$"); err != nil {
-		t.Fatalf("click the dollar segment: %v", err)
+	if err := tester.Click("Percent"); err != nil {
+		t.Fatalf("press the unit button: %v", err)
 	}
 	tester.Frame()
 	if len(got) != 1 || !got[0] {
-		t.Fatalf("the dollar press set %v, want one true", got)
+		t.Fatalf("the press set %v, want one true", got)
 	}
 }
 
@@ -380,5 +382,104 @@ func TestUsageTintReadsTheQuotaAndTheClock(t *testing.T) {
 	}
 	if got := paceColor(at(81, 0.20)).R; got != 255 {
 		t.Errorf("the 61 point overage is written in R=%v, want red", got)
+	}
+}
+
+// TestIslandSwapCyclesOneValue: the panel's unit and window switches are one
+// button each. A press hands the next value over and the button shows only
+// that value - not all of them at once, which is what a segmented track would
+// take the room for.
+func TestIslandSwapCyclesOneValue(t *testing.T) {
+	chosen := 0
+	view := func(c *ui.Context) {
+		c.Root().Background(black())
+		ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
+			islandSwap(c, "t", []islandChoice{
+				{key: "h", word: "5h"}, {key: "w", word: "7d"}, {key: "m", word: "Month"},
+			}, chosen, 24, func(i int) { chosen = i })
+		})
+	}
+	tester := ui.NewTester(view, 120, 20)
+	tester.Frame()
+	// Only the value in use is on screen: the strip carries the others a row
+	// away, out of the button's clipped height.
+	shows := func() []string {
+		var shown []string
+		for _, g := range []string{"h", "w", "m"} {
+			for _, t := range tester.Texts() {
+				if t == g {
+					shown = append(shown, g)
+				}
+			}
+		}
+		return shown
+	}
+	if got := shows(); len(got) != 1 || got[0] != "h" {
+		t.Fatalf("at rest the button shows %q, want just h", got)
+	}
+	if err := tester.Click("h"); err != nil {
+		t.Fatalf("press the button: %v", err)
+	}
+	// The strip slides rather than jumping, so the frames are run out before
+	// what is on screen is read.
+	for i := 0; i < 30; i++ {
+		tester.Advance(16 * time.Millisecond)
+		tester.Frame()
+	}
+	if chosen != 1 {
+		t.Fatalf("the press chose %d, want the next one", chosen)
+	}
+	if got := shows(); len(got) != 1 || got[0] != "w" {
+		t.Fatalf("after the press the button shows %q, want just w", got)
+	}
+	// The last value wraps back to the first, so a plan never runs out of them.
+	chosen = 2
+	for i := 0; i < 30; i++ {
+		tester.Advance(16 * time.Millisecond)
+		tester.Frame()
+	}
+	if err := tester.Click("m"); err != nil {
+		t.Fatalf("press the last value: %v", err)
+	}
+	for i := 0; i < 30; i++ {
+		tester.Advance(16 * time.Millisecond)
+		tester.Frame()
+	}
+	if chosen != 0 {
+		t.Fatalf("the last value wrapped to %d, want 0", chosen)
+	}
+}
+
+// TestStaticPinCannotPinAgain: the pin is the only control on a plan's row. A
+// pin already in does not answer a press: the band shows that plan, and the
+// press has nothing left to change. Unpinning is a menu item, so the control
+// never flips to meaning the opposite of what it draws.
+func TestStaticPinCannotPinAgain(t *testing.T) {
+	var picked []string
+	d := islandData{staticID: "a", pickStatic: func(id string) { picked = append(picked, id) }}
+	view := func(c *ui.Context) {
+		c.Root().Background(black())
+		ui.Row(c).Padding(6).Children(func() {
+			staticStar(c, usageProvider{ID: "a", Name: "OpenCode"}, d, true)
+		})
+	}
+	tester := ui.NewTester(view, 60, 40)
+	for i := 0; i < 20; i++ {
+		tester.Frame()
+	}
+	if err := tester.Click("Pin to the resting island"); err == nil {
+		tester.Frame()
+	}
+	if len(picked) != 0 {
+		t.Fatalf("a press on the lit pin chose %q, want nothing", picked)
+	}
+	// An unpinned plan still pins on a press.
+	d.staticID = ""
+	tester.Frame()
+	if err := tester.Click("Pin to the resting island"); err == nil {
+		tester.Frame()
+	}
+	if len(picked) != 1 || picked[0] != "a" {
+		t.Fatalf("a press on an empty pin chose %q, want a", picked)
 	}
 }

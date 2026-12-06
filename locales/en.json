@@ -490,5 +490,7 @@
   "settingsRemoteFallback": "Connect with a code",
   "settingsRemoteFallbackDetail": "For a phone, or without Tailscale.",
   "settingsRemoteFallbackShow": "Show",
-  "settingsRemoteFallbackHide": "Hide"
+  "settingsRemoteFallbackHide": "Hide",
+  "islandPin": "Pin to the resting island",
+  "islandUnpin": "Unpin"
 }

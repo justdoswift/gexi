@@ -59,14 +59,28 @@ function el(e, stroke) {
     const pts = e.pts.map((p) => `${p[0]},${p[1]}`).join(" ");
     return `<${tag} points="${esc(pts)}" fill="none"/>`;
   }
-  if (e.t === "path") return `<path d="${esc(e.d)}" fill="none"/>`;
+  // A filled glyph is drawn as ink rather than as an outline: the pin and a
+  // few marks read better solid than as a hairline at 13 DIP.
+  if (e.t === "path") {
+    return e.fill
+      ? `<path d="${esc(e.d)}" fill="currentColor" stroke="none"/>`
+      : `<path d="${esc(e.d)}" fill="none"/>`;
+  }
   throw new Error(`unknown element ${e.t}`);
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "iconmcp-"));
 const written = [];
 
-for (const [file, icon] of Object.entries(spec.icons)) {
+// Only the icons named on the command line, when any are: re-rendering the
+// whole set re-touches every file, and a browser that draws slightly
+// differently would then change glyphs nobody asked about.
+const only = process.argv.slice(2);
+const entries = Object.entries(spec.icons).filter(
+  ([file]) => only.length === 0 || only.includes(file)
+);
+
+for (const [file, icon] of entries) {
   const box = icon.box;
   const stroke = icon.stroke;
   const body = icon.els.map((e) => el(e, stroke)).join("");

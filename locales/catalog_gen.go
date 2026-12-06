@@ -4915,3 +4915,23 @@ func SettingsRemoteFallbackHide() string { return In(i18n.Locale()).SettingsRemo
 func (msgs Messages) SettingsRemoteFallbackHide() string {
 	return Catalog.Format(msgs.locale, "settingsRemoteFallbackHide", nil)
 }
+
+// IslandPin says "Pin to the resting island"
+// in the language the app shows.
+func IslandPin() string { return In(i18n.Locale()).IslandPin() }
+
+// IslandPin says "Pin to the resting island"
+// in the language of msgs.
+func (msgs Messages) IslandPin() string {
+	return Catalog.Format(msgs.locale, "islandPin", nil)
+}
+
+// IslandUnpin says "Unpin"
+// in the language the app shows.
+func IslandUnpin() string { return In(i18n.Locale()).IslandUnpin() }
+
+// IslandUnpin says "Unpin"
+// in the language of msgs.
+func (msgs Messages) IslandUnpin() string {
+	return Catalog.Format(msgs.locale, "islandUnpin", nil)
+}
