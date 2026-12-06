@@ -481,5 +481,7 @@
   "settingsRemoteFallback": "用配对码连接",
   "settingsRemoteFallbackDetail": "手机上或没有 Tailscale 时用。",
   "settingsRemoteFallbackShow": "显示",
-  "settingsRemoteFallbackHide": "隐藏"
+  "settingsRemoteFallbackHide": "隐藏",
+  "islandPin": "置顶到静态显示",
+  "islandUnpin": "取消置顶"
 }
