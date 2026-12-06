@@ -195,8 +195,37 @@ func gitSnapshot(dir string, allUntracked bool) ([]changedFile, gitSummary, erro
 				files[i].Added, files[i].Deleted = c[0], c[1]
 			}
 		}
+		if allUntracked {
+			// Git counts no lines for a file it has never seen, but the
+			// tree's +N is just as useful there.
+			for i := range files {
+				if files[i].Status == 'U' && files[i].Added == 0 {
+					if n, ok := countFileLines(filepath.Join(dir, files[i].Path)); ok {
+						files[i].Added = n
+					}
+				}
+			}
+		}
 	}
 	return files, s, nil
+}
+
+// countFileLines counts an untracked text file's lines, for the +N beside it.
+// A binary or very large file counts none.
+func countFileLines(path string) (int, bool) {
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 1<<20 {
+		return 0, false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || isBinary(string(data)) {
+		return 0, false
+	}
+	n := bytes.Count(data, []byte{'\n'})
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		n++
+	}
+	return n, true
 }
 
 // gitLineCounts is the lines Git counts for each changed file between rev and
@@ -378,6 +407,16 @@ func gitText(dir, path string) string {
 		}
 	}
 	return string(out)
+}
+
+// gitBaseText reads path at HEAD, for the editor's gutter change bars. The
+// second result is false outside a repository or before its first commit,
+// where there is no base to compare with.
+func gitBaseText(dir, path string) (string, bool) {
+	if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return "", false
+	}
+	return gitTextAt(dir, "HEAD", path), true
 }
 
 // gitTextAt reads one file as it was at rev, empty when it did not exist

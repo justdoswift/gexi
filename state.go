@@ -551,8 +551,9 @@ func (w *workspace) restoreOrCreate() {
 		w.drawer.open = true
 		w.drawer.shown = true
 		w.resetDrawer()
-		if w.drawer.tab == drawerTabChanges {
-			w.refreshGit()
+		w.refreshGit()
+		if w.drawer.tab == drawerTabChanges && w.drawer.scope == drawerScopeBranch {
+			w.refreshBranch()
 		}
 	}
 

@@ -220,6 +220,9 @@ func (w *workspace) view(c *ui.Context) {
 	if w.hostOpen {
 		w.hostDialog(c, tk)
 	}
+	if w.drawer.find.open {
+		w.fileFinderDialog(c, tk)
+	}
 	if w.searchOpen {
 		w.searchDialog(c, tk)
 	}
@@ -570,6 +573,9 @@ func (w *workspace) toggleSearch() {
 	if w.searchOpen {
 		w.closeSearch()
 		return
+	}
+	if w.drawer.find.open {
+		w.closeFileFinder()
 	}
 	w.searchOpen = true
 	w.invalidate()

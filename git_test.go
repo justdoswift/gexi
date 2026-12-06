@@ -246,3 +246,77 @@ func TestReadDrawerDir(t *testing.T) {
 		t.Errorf("%q should be a folder", entries[0].name)
 	}
 }
+
+// TestGitSnapshotCountsUntrackedLines: an untracked file's +N is counted
+// when the drawer's list reads every file, and left out for a pill's read.
+func TestGitSnapshotCountsUntrackedLines(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("one\ntwo\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, _, err := gitSnapshot(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Status != 'U' || files[0].Added != 3 {
+		t.Fatalf("files = %+v, want the untracked file with 3 added lines", files)
+	}
+	files, _, err = gitSnapshot(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 || files[0].Added != 0 {
+		t.Fatalf("a pill's read counted lines: %+v", files)
+	}
+}
+
+// TestGitBaseTextReadsHead: the editor's gutter compares with HEAD, and a
+// folder outside Git has no base at all.
+func TestGitBaseTextReadsHead(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-qm", "init")
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base, ok := gitBaseText(dir, "a.txt")
+	if !ok || base != "one\n" {
+		t.Fatalf("base = %q, %v; want HEAD's text", base, ok)
+	}
+	if _, ok := gitBaseText(t.TempDir(), "a.txt"); ok {
+		t.Fatal("a folder outside Git had a base")
+	}
+}
