@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -13,11 +14,12 @@ import (
 // words themselves, as one label, with no spinner beside them.
 func TestMergeChipShowsTheWait(t *testing.T) {
 	dir := t.TempDir()
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		w := &workspace{}
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, &pane{Worktree: &paneWorktree{
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, &pane{Worktree: &paneWorktree{
 				Path: dir, Branch: "b", Base: "main", PR: 7, State: "open",
 				busy:      worktreeBusyMerge,
 				busySteps: []worktreeStep{stepMergePR, stepSyncBase},
@@ -44,10 +46,11 @@ func TestWorkingSessionShowsASpinner(t *testing.T) {
 	s := &session{ID: "s", Label: "Trace", Root: leaf(p)}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, s, 0) })
 		})
 	}
 	tester := ui.NewTester(view, 320, 120)
@@ -57,6 +60,7 @@ func TestWorkingSessionShowsASpinner(t *testing.T) {
 	}
 
 	p.activity = nil
+	w.invalidate()
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleProgress, ""); ok {
 		t.Fatal("an idle session still draws a spinner")
@@ -73,16 +77,17 @@ func TestWorkingSessionDoesNotRebuild(t *testing.T) {
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
 	builds := 0
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		builds++
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, s, 0) })
 		})
 	}
 	tester := ui.NewTester(view, 320, 120)
 	tester.Frame()
-	if !tester.FramePending() {
+	if !tester.FrameRequested() {
 		t.Fatal("a working session asks for no frame: its spinner stands still")
 	}
 	builds = 0

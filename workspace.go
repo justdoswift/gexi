@@ -125,8 +125,6 @@ type workspace struct {
 	// appear is the look the window was last drawn in, and the dissolve of
 	// an appearance change running from it.
 	appear appearanceFade
-	// sidebarPos is how much of the sidebar shows while it slides.
-	sidebarPos sidebarSlide
 	// stageRailShown tells that the off-stage panes' rail has drawn once since
 	// the zoom began, so its cards slide in only on entry.
 	stageRailShown bool
@@ -148,9 +146,28 @@ type workspace struct {
 	// content is at least that tall, which keeps the idle fold at the
 	// list's bottom until the list outgrows the window and scrolls.
 	sidebarListH float32
-	// sidebarList gives the project rows their identity, so one that comes,
-	// goes or is reordered glides to its place.
-	sidebarList ui.ListState
+	// rev is the change counter the views follow: every state change the
+	// window shows bumps it (see invalidate).
+	rev *ui.Signal[uint64]
+	// layout counts the changes that remake the split tree: a session
+	// chosen, a pane opened or closed, a zoom, a pane moved. The terminal
+	// views hang under it, so a title or an agent's state changing does not
+	// remake them.
+	layout *ui.Signal[uint64]
+	// hidden tells that no part of the window shows, and hiddenStale that a
+	// change came while it did not. A window that draws no frames cannot
+	// settle the styles each rebuild makes (the toolkit sweeps them between
+	// frames), so the rebuild waits for the window to show, and one build
+	// then catches up. hiddenLayout says the split tree changed too.
+	hidden       ui.Reader[bool]
+	hiddenStale  bool
+	hiddenLayout bool
+	// sideWidth and stageScale are the sidebar's slide and the stage's zoom
+	// growth, made once as the window opens; sidebarScroll keeps the list's
+	// place while its rows are made again.
+	sideWidth     *ui.Animated
+	stageScale    *ui.Animated
+	sidebarScroll *ui.ScrollState
 	// updateVersion is the version the last check for updates found, "" when
 	// there is none: the footer's update button shows while it is set.
 	updateVersion string
@@ -182,7 +199,7 @@ type workspace struct {
 	// both start from the beginning.
 	themeQuery     string
 	themeQuerySeen string
-	themeScroll    [2]ui.ScrollState
+	themeScroll    [2]*ui.ScrollState
 	// terminalFontChoice and terminalSizeChoice are the settings page's
 	// fields; the Seen pair notices a new value so it is saved and applied
 	// once, not every frame.
@@ -613,7 +630,7 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	delete(w.collapsed, pr.ID)
 	w.FocusedPane = p.ID
 	w.focusReq = p.ID
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 	w.refreshGit()
 	return s, nil
@@ -674,7 +691,7 @@ func (w *workspace) splitPane(p *pane, ax axis, command []string, dir string) (*
 	if auto && p.Worktree != nil && !p.Worktree.Detected && dir != p.dir() {
 		w.flash(locales.WorktreeSplitProject())
 	}
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 	return np, nil
 }
@@ -713,7 +730,7 @@ func panesHaveAgent(panes []*pane) bool {
 func (w *workspace) confirmClose(title, message string, action func()) {
 	parent := w.win
 	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		res, err := askNative(mygo.MessageOptions{
 			Parent:             parent,
 			Type:               mygo.MessageWarning,
 			Title:              title,
@@ -1072,7 +1089,7 @@ func (w *workspace) closePane(p *pane) {
 	w.removePaneFromLayout(p)
 	w.stayZoomed(s, p)
 	w.fixFocusAfterRemoval(p)
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 }
 
@@ -1223,7 +1240,7 @@ func (w *workspace) selectSession(id string) {
 	if s.remote != nil {
 		w.notifyRemoteFocus(s)
 	}
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 	w.refreshGit()
 }
@@ -1331,7 +1348,7 @@ func (w *workspace) toggleZoom(p *pane) {
 		w.notifyRemoteFocus(s)
 	}
 	w.zoomSettling = true
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 }
 
@@ -1498,6 +1515,16 @@ func (w *workspace) cyclePane(delta int) {
 }
 
 func (w *workspace) invalidate() {
+	// A hidden window draws no frame, and the rebuild would leave what it
+	// makes behind until one does: the change waits for the window to show
+	// (see the watch in view).
+	if w.hidden != nil && w.hidden.Get() {
+		w.hiddenStale = true
+		return
+	}
+	// The views follow the revision by binding to it; the window's own
+	// repaint is for what is drawn straight onto the page.
+	w.revision().Update(func(n uint64) uint64 { return n + 1 })
 	if w.win != nil {
 		w.win.Invalidate()
 	}

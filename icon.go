@@ -9,8 +9,10 @@ import (
 	"image/png"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -286,7 +288,7 @@ func hexColor(s string) (r, g, b uint8) {
 	return uint8(v >> 16), uint8(v >> 8), uint8(v)
 }
 
-func colorHex(c ui.Color) string {
+func colorHex(c style.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
@@ -299,7 +301,17 @@ var sidebarMaterial bool
 // liquid reports whether the window leaves the sidebar's surface bare for the
 // system's material: the setting and a window the system gives a material to.
 // Off, the sidebar and the canvas paint the theme's own colours.
-func liquid(c *ui.Context) bool { return sidebarMaterial && c.Vibrancy() }
+func liquid() bool {
+	c := ui.Current()
+	return sidebarMaterial && c.Vibrancy().Get()
+}
+
+// image shows a source picked as the view is made: 1.0's Image takes a
+// concrete bitmap or SVG, not the interface a lookup returns, so it is
+// handed over through the function it follows.
+func imageOf(src ui.ImageSource) *ui.ImageElement {
+	return ui.Image(func() ui.ImageSource { return src })
+}
 
 // controlWash paints el with the theme's own ink: a hovered button, the
 // search field or the selected row reads as the theme's wash on the sidebar's
@@ -309,11 +321,11 @@ func liquid(c *ui.Context) bool { return sidebarMaterial && c.Vibrancy() }
 // lifts into a flat, desaturated grey. wash is how much ink: a hover is
 // 0.045, a selection 0.09. Where the sidebar is painted, fallback fills it as
 // before.
-func controlWash(c *ui.Context, el ui.Element, tk tokens, wash float32, fallback ui.Color) ui.Element {
-	if !liquid(c) {
-		return el.Background(fallback)
+func controlWash(el ui.Element, tk tokens, wash float32, fallback style.Color) ui.Element {
+	if !liquid() {
+		return el.Style(style.Background(fallback))
 	}
-	return el.Background(tk.Foreground.Alpha(wash))
+	return el.Style(style.Background(tk.Foreground.Alpha(wash)))
 }
 
 // pressScale is how far a control shrinks while the pointer holds it down:
@@ -327,10 +339,8 @@ const pressScale float32 = 0.97
 // happened between the press and the result. The scale is a drawn transform,
 // so the row it sits in keeps its size and its neighbours do not move.
 func pressFeedback(el ui.Element) ui.Element {
-	if !el.Pressed() {
-		return el
-	}
-	return el.Scale(pressScale, pressScale)
+	return el.Style(style.Pressed(style.Scale(pressScale)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut}, Pose: true}))
 }
 
 // hoverWash is what a control takes under the pointer. On the glass chrome it
@@ -342,36 +352,25 @@ func pressFeedback(el ui.Element) ui.Element {
 //
 // With the glass chrome off it is the ink wash the app had before, so the
 // switch still turns the whole look over at once.
-func hoverWash(c *ui.Context, el ui.Element, tk tokens) ui.Element {
-	hovered := el.Hovered()
-	if glassChrome() && liquid(c) {
-		// The material is only there while the pointer is. A native glass
-		// is its own layer under the page, so an element's opacity does not
-		// reach it: a material that is always set is always drawn, which is
-		// what put a pane of glass behind every button at rest. It arrives
-		// and leaves with the pointer instead, and the fade is the colour
-		// wash underneath, which the material covers while it shows.
-		if hovered {
-			return el.Material(noticeGlass(tk))
-		}
-		return el.Background(ui.Transparent)
-	}
-	target := ui.Transparent
-	if hovered {
-		target = hoverInk(c, tk)
-	}
-	return el.Background(el.AnimateColor("hoverWash", target,
-		ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}))
+func hoverWash(el ui.Element, tk tokens) ui.Element {
+	// A native glass cannot be a state attribute: the style only paints a
+	// colour, so a control under the pointer takes the ink wash on every
+	// surface. It is the same tint the wash had under the material.
+	return el.Style(
+		style.Background(style.Transparent),
+		style.Hover(style.Background(hoverInk(tk))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+	)
 }
 
 // hoverInk is the colour hoverWash settles on for this surface.
-func hoverInk(c *ui.Context, tk tokens) ui.Color {
+func hoverInk(tk tokens) style.Color {
 	if !glassChrome() {
 		// The old flat hover: a quiet step of the control surface, not the
 		// ink wash the glass chrome uses.
 		return tk.Active
 	}
-	if !liquid(c) {
+	if !liquid() {
 		return tk.Foreground.Alpha(0.05)
 	}
 	return tk.Foreground.Alpha(0.08)
@@ -380,8 +379,8 @@ func hoverInk(c *ui.Context, tk tokens) ui.Color {
 // iconButton is a 26pt hit area with an SF Symbol and a quiet hover state,
 // in place of mygo's default button chrome. A hint, when given, is the
 // tooltip the pointer shows over it.
-func iconButton(c *ui.Context, tk tokens, name string, action func(), hint ...string) {
-	iconButtonSized(c, tk, name, iconSize, 17, iconOnMaterial, action, hint...)
+func iconButton(tk tokens, name string, action func(), hint ...string) {
+	iconButtonSized(tk, name, iconSize, 17, iconOnMaterial, action, hint...)
 }
 
 // iconGlass is what a button's hover sits on.
@@ -397,40 +396,39 @@ const (
 )
 
 // iconButtonOnCard is iconButton over a pane card.
-func iconButtonOnCard(c *ui.Context, tk tokens, name string, action func(), hint ...string) {
-	iconButtonSized(c, tk, name, iconSize, 17, iconOnCard, action, hint...)
+func iconButtonOnCard(tk tokens, name string, action func(), hint ...string) {
+	iconButtonSized(tk, name, iconSize, 17, iconOnCard, action, hint...)
 }
 
 // iconButtonInFrame is iconButton over a surface the frame paints, as the
 // drawer's.
-func iconButtonInFrame(c *ui.Context, tk tokens, name string, action func(), hint ...string) {
-	iconButtonSized(c, tk, name, iconSize, 17, iconInFrame, action, hint...)
+func iconButtonInFrame(tk tokens, name string, action func(), hint ...string) {
+	iconButtonSized(tk, name, iconSize, 17, iconInFrame, action, hint...)
 }
 
 // iconButtonSmall is the list-row size: it sits quieter beside 12pt text.
 // A hint, when given, is the tooltip the pointer shows over it.
-func iconButtonSmall(c *ui.Context, tk tokens, name string, action func(), hint ...string) {
-	iconButtonSized(c, tk, name, iconSmallSize, 15, iconOnMaterial, action, hint...)
+func iconButtonSmall(tk tokens, name string, action func(), hint ...string) {
+	iconButtonSized(tk, name, iconSmallSize, 15, iconOnMaterial, action, hint...)
 }
 
 // iconMenuButton is iconButton that opens a menu. The menu is built when it
 // opens, so the host list is read fresh instead of at startup. A hint, when
 // given, is the tooltip the pointer shows over it.
-func iconMenuButton(c *ui.Context, tk tokens, name string, build func(m *ui.Menu), hint ...string) ui.Element {
-	return iconMenuButtonSized(c, tk, name, iconSize, 17, build, hint...)
+func iconMenuButton(tk tokens, name string, build func(m *ui.Menu), hint ...string) ui.Element {
+	return iconMenuButtonSized(tk, name, iconSize, 17, build, hint...)
 }
 
 // iconMenuButtonSmall is iconMenuButton at the list-row size, beside 12pt
 // text: the menu opens from the glyph itself, as the row has no button chrome
 // to show.
-func iconMenuButtonSmall(c *ui.Context, tk tokens, name string, build func(m *ui.Menu), hint ...string) ui.Element {
-	return iconMenuButtonSized(c, tk, name, iconSmallSize, 15, build, hint...)
+func iconMenuButtonSmall(tk tokens, name string, build func(m *ui.Menu), hint ...string) ui.Element {
+	return iconMenuButtonSized(tk, name, iconSmallSize, 15, build, hint...)
 }
 
-func iconMenuButtonSized(c *ui.Context, tk tokens, name string, size, glyph float32, build func(m *ui.Menu), hint ...string) ui.Element {
-	el := ui.Row(c).Width(size).Height(size).Radius(chromeRadius).
-		Center().Cursor(ui.CursorPointer)
-	el = hoverWash(c, el, tk)
+func iconMenuButtonSized(tk tokens, name string, size, glyph float32, build func(m *ui.Menu), hint ...string) ui.Element {
+	el := ui.Row().Style(style.Width(size), style.Height(size), style.Radius(chromeRadius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
+	el = hoverWash(el, tk)
 	el = pressFeedback(el)
 	if len(hint) > 0 && hint[0] != "" {
 		// The glyph is the button's only content, so the hint is also the
@@ -441,24 +439,23 @@ func iconMenuButtonSized(c *ui.Context, tk tokens, name string, size, glyph floa
 		if src := iconSource(name, colorHex(tk.MutedForeground)); src != nil {
 			// The glyph sits inside the button: the press has to reach the
 			// button so its menu opens.
-			ui.Image(c, src).Width(glyph).Height(glyph).IgnoreInput(true)
+			imageOf(src).Style(style.Width(glyph), style.Height(glyph)).IgnoreInput(true)
 		}
 	})
 	return el
 }
 
-func iconButtonSized(c *ui.Context, tk tokens, name string, size, glyph float32, place iconGlass, action func(), hint ...string) {
-	el := ui.Row(c).Width(size).Height(size).Radius(chromeRadius).
-		Center().Cursor(ui.CursorPointer)
+func iconButtonSized(tk tokens, name string, size, glyph float32, place iconGlass, action func(), hint ...string) {
+	el := ui.Row().Style(style.Width(size), style.Height(size), style.Radius(chromeRadius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
 	if place != iconOnMaterial {
 		// The hairline the hover adds is reserved while it is away, so the
 		// glyph does not move as the pointer comes and goes.
-		el = el.Border(1, ui.Transparent)
+		el = el.Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
 	}
 	// Every surface takes the same wash: a card, the drawer's frame and the
 	// window's material differ in what shows through, not in how a control
 	// answers the pointer. It eases in and out, so the glyph does not flash.
-	el = hoverWash(c, el, tk)
+	el = hoverWash(el, tk)
 	el = pressFeedback(el)
 	// A button, not just a picture: it takes the keyboard focus, Enter and
 	// Space press it, and assistive technology reads the hint as its name.
@@ -470,7 +467,7 @@ func iconButtonSized(c *ui.Context, tk tokens, name string, size, glyph float32,
 		if src := iconSource(name, colorHex(tk.MutedForeground)); src != nil {
 			// The image is its own hit target: a click on it does not
 			// reach the row behind it.
-			ui.Image(c, src).Width(glyph).Height(glyph).OnClick(action)
+			imageOf(src).Style(style.Width(glyph), style.Height(glyph)).OnClick(action)
 		}
 	})
 }

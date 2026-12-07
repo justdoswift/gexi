@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -118,10 +119,11 @@ func TestNonGitHubRepoHasNoWorktreeControls(t *testing.T) {
 	t.Run("no W button", func(t *testing.T) {
 		p := &pane{initialDir: dir}
 		w := newWS()
-		view := func(c *ui.Context) {
+		view := func() {
+			c := ui.Current()
 			tk := themeTokens(c.Theme())
-			ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-				w.paneWorktreeButton(c, tk, p)
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Background(tk.Background)).Children(func() {
+				w.paneWorktreeButton(tk, p)
 			})
 		}
 		tester := ui.NewTester(view, 220, 180)
@@ -134,10 +136,11 @@ func TestNonGitHubRepoHasNoWorktreeControls(t *testing.T) {
 	t.Run("checkout keeps its branch chip", func(t *testing.T) {
 		p := &pane{Worktree: &paneWorktree{Path: dir, Branch: "b", Base: "main"}}
 		w := newWS()
-		view := func(c *ui.Context) {
+		view := func() {
+			c := ui.Current()
 			tk := themeTokens(c.Theme())
-			ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-				w.paneWorktreeButton(c, tk, p)
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Background(tk.Background)).Children(func() {
+				w.paneWorktreeButton(tk, p)
 			})
 		}
 		tester := ui.NewTester(view, 220, 180)

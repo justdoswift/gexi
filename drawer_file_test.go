@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -37,10 +38,11 @@ func drawerWorkspace(t *testing.T, dir string) *workspace {
 
 // drawerTester draws only the drawer, at the width a file opens at.
 func drawerTester(w *workspace) *ui.Tester {
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Row(c).Fill().Background(tk.Background).Children(func() {
-			w.drawerView(c, tk)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+			w.drawerView(tk)
 		})
 	}
 	return ui.NewTester(view, 760, 640)
@@ -407,9 +409,10 @@ func TestFileFinderDialogListsMatches(t *testing.T) {
 	w.drawer.find.files = []string{"main.go", "README.md", "docs/main.md"}
 	w.drawer.find.query = "main"
 	w.filterFileFinder()
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.fileFinderDialog(c, tk)
+		w.fileFinderDialog(tk)
 	}, 700, 500)
 	tester.Frame()
 	if !tester.HasText("main.go") || !tester.HasText("docs/main.md") {

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -218,7 +219,6 @@ func replyMeasureFor(size float32) float32 {
 type replyState struct {
 	open    bool
 	closing bool
-	shown   bool
 	width   float32
 	pane    *pane
 	agent   agentKind
@@ -229,17 +229,66 @@ type replyState struct {
 	// toEnd asks the column to open on its newest turn, which is what the
 	// user came to read; scroll is where it shows the text.
 	toEnd  bool
-	scroll ui.ScrollState
+	scroll *ui.ScrollState
 	// wide fills the window with the reader, for reading a long answer
 	// without the panes beside it.
 	wide bool
+	// slide moves the column in from the right edge and out again, and
+	// widthAnim eases it to the width it is dragged to. Made once, by
+	// replyMotion, and read in the panel's style as they move.
+	slide      *ui.Animated
+	widthAnim  *ui.Animated
+	resizing   bool
+	resizeFrom float32
 }
 
+// replySlideOffset is how far off the right edge the reader starts and ends
+// its slide: it comes in from there and goes back out to it, faded as it
+// goes.
+const replySlideOffset float32 = 32
+
+// widthValue is the width the reader asks for, wide or not.
 func (r *replyState) widthValue() float32 {
 	if r.width <= 0 {
 		return replyWidthDefault
 	}
 	return r.width
+}
+
+// scrollState is where the reader shows its text: one state for as long as
+// the reader lives, so a conversation keeps the place it was read at until
+// another one opens.
+func (r *replyState) scrollState() *ui.ScrollState {
+	if r.scroll == nil {
+		r.scroll = ui.NewScrollState()
+	}
+	return r.scroll
+}
+
+// replyMotion is the reader's two animated values, made once with the window:
+// the width it is dragged to, and its slide off the right edge while it is
+// out.
+func (w *workspace) replyMotion() {
+	r := &w.reply
+	if r.slide != nil && r.widthAnim != nil {
+		return
+	}
+	a := ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut}
+	if r.widthAnim == nil {
+		r.widthAnim = ui.AnimateTo(func() float32 {
+			w.revision().Get()
+			return r.widthValue()
+		}, a)
+	}
+	if r.slide == nil {
+		r.slide = ui.AnimateTo(func() float32 {
+			w.revision().Get()
+			if r.open && !r.closing {
+				return 0
+			}
+			return replySlideOffset
+		}, a)
+	}
 }
 
 // openReply shows p's conversation. It returns false when the pane has no
@@ -274,7 +323,6 @@ func (w *workspace) showReply(p *pane) {
 	r := &w.reply
 	r.open = true
 	r.closing = false
-	r.shown = false
 	r.pane = p
 	r.agent = p.conversationAgent()
 	// The messages are copied so the column keeps the log it opened with; a
@@ -282,7 +330,7 @@ func (w *workspace) showReply(p *pane) {
 	r.msgs = append([]paneMessage(nil), p.conversation...)
 	r.trimmed = p.conversationTrimmed
 	r.toEnd = true
-	r.scroll = ui.ScrollState{}
+	r.scroll = ui.NewScrollState()
 	r.gen++
 	w.invalidate()
 }
@@ -315,13 +363,12 @@ func (w *workspace) closeReply() {
 				return
 			}
 			w.reply.closing = false
-			w.reply.shown = false
 			w.reply.pane = nil
 			w.reply.agent = ""
 			w.reply.msgs = nil
 			w.reply.trimmed = false
 			w.reply.toEnd = false
-			w.reply.scroll = ui.ScrollState{}
+			w.reply.scroll = ui.NewScrollState()
 			w.invalidate()
 		})
 	})
@@ -329,112 +376,129 @@ func (w *workspace) closeReply() {
 
 // replyView is the reader column itself. Like the drawer it is built only
 // while it opens, shows, or slides out.
-func (w *workspace) replyView(c *ui.Context, tk tokens) {
+func (w *workspace) replyView(tk tokens) {
 	r := &w.reply
-	if !r.open && !r.closing {
-		return
-	}
-	// The pane the snapshot belongs to can go away while the reader is open:
-	// closing it, or leaving its session, makes the old conversation stop
-	// being what the window is about.
-	if r.open && (r.pane == nil || w.paneByID(r.pane.ID) != r.pane ||
-		w.sessionOf(r.pane) != w.selected()) {
-		w.closeReply()
-		if !r.closing {
+	// The slide and the width are made once, with the window: the panel is
+	// made again as the app changes, and the values carry its motion across
+	// those builds.
+	w.replyMotion()
+	w.live(func() {
+		if !r.open && !r.closing {
 			return
 		}
-	}
-	c.Key("reply")
-	el := ui.Column(c).Absolute().Top(0).Bottom(0).Right(0)
-	// A reply is its own surface, as the drawer is: the theme's background and
-	// a hairline, not glass over the terminal.
-	if r.wide {
-		el = el.WidthPercent(100)
-	} else {
-		el = el.Width(el.Animate("replyWidth", r.widthValue(), sidebarMotion))
-	}
-	el = sheet(el.Background(tk.Background).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
-	el = el.Clip()
-	if el.OverlayShortcut(0, ui.KeyEscape) {
-		w.closeReply()
-	}
-	pose := ui.Pose{}
-	if r.closing {
-		pose = ui.Pose{X: 32, Fade: 1}
-	} else if !r.shown {
-		// The first frame starts it off the edge and transparent; the next
-		// frame lets it slide and fade in, as the drawer does.
-		r.shown = true
-		pose = ui.Pose{X: 32, Fade: 1}
-		c.After(time.Millisecond)
-	}
-	el = el.AnimatePose(pose, ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut})
-	el.Children(func() {
-		w.replyResizer(c, tk)
-		w.replyHeader(c, tk)
-		w.replyBody(c, tk)
+		// The pane the snapshot belongs to can go away while the reader is
+		// open: closing it, or leaving its session, makes the old
+		// conversation stop being what the window is about.
+		if r.open && (r.pane == nil || w.paneByID(r.pane.ID) != r.pane ||
+			w.sessionOf(r.pane) != w.selected()) {
+			w.closeReply()
+			if !r.closing {
+				return
+			}
+		}
+		// A reply is its own surface, as the drawer is: the theme's background
+		// and a hairline, not glass over the terminal. It comes in from the
+		// right edge, fading as it slides, and goes back the same way.
+		el := ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(0),
+			s.Overflow(s.Clip),
+			s.Width(func() float32 { return r.widthAnim.Get() }),
+			s.X(func() float32 { return r.slide.Get() }),
+			s.Opacity(func() float32 { return 1 - r.slide.Get()/replySlideOffset }),
+			s.Background(tk.Background), s.BorderWidth(0, 0, 0, 1), s.BorderColor(tk.Border))
+		if r.wide {
+			el = el.Style(s.Width(s.Percent(100)))
+		}
+		el = sheet(el, tk)
+		el.OverlayShortcut(0, ui.KeyEscape, func() {
+			w.closeReply()
+		})
+		el.Children(func() {
+			w.replyResizer(tk)
+			w.replyHeader(tk)
+			w.replyBody(tk)
+		})
 	})
 }
 
 // replyResizer is the reader's left edge, dragged to widen or narrow it for
 // this session. It starts at the width the drawer uses for a file.
-func (w *workspace) replyResizer(c *ui.Context, tk tokens) {
-	edge := ui.Box(c).Absolute().Left(-3).Top(0).Width(6).FillHeight().
-		Cursor(ui.CursorResizeEW)
-	if dx, _, ok := edge.Dragged(); ok && dx != 0 {
-		// Dragging the edge is asking for a width again, not for the window.
-		w.reply.wide = false
-		next := w.reply.widthValue() - dx
-		if next < replyWidthMin {
-			next = replyWidthMin
+func (w *workspace) replyResizer(tk tokens) {
+	r := &w.reply
+	edge := ui.Box().Style(s.Position(s.Absolute), s.Left(-3), s.Top(0), s.Width(6), s.Height(s.Fill), s.Cursor(s.CursorResizeEW))
+	// The press captures the pointer, so its moves come here wherever it
+	// goes: the edge follows the hand instead of waiting for the pointer to
+	// stay on it.
+	edge.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			r.resizing = true
+			r.resizeFrom = ev.Window.X
+		case ui.PointerMove:
+			if !r.resizing {
+				return
+			}
+			// The edge itself moves as the width changes, so the hand's
+			// place in the window is what the drag measures.
+			dx := ev.Window.X - r.resizeFrom
+			r.resizeFrom = ev.Window.X
+			if dx == 0 {
+				return
+			}
+			// Dragging the edge is asking for a width again, not for the window.
+			r.wide = false
+			next := r.widthValue() - dx
+			if next < replyWidthMin {
+				next = replyWidthMin
+			}
+			if next > replyWidthMax {
+				next = replyWidthMax
+			}
+			r.width = next
+			if r.widthAnim != nil {
+				r.widthAnim.Set(next)
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			r.resizing = false
 		}
-		if next > replyWidthMax {
-			next = replyWidthMax
-		}
-		w.reply.width = next
-		w.invalidate()
-	}
+	})
 }
 
 // replyHeader names the agent and whose conversation this is, with copy and
 // close on the right.
-func (w *workspace) replyHeader(c *ui.Context, tk tokens) {
+func (w *workspace) replyHeader(tk tokens) {
 	r := &w.reply
 	// The logo sits at 9 so the title's 28 is the same rail the conversation
 	// hangs from; the panel reads as one column, header included.
-	ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().Padding(0, 8, 0, 9).
-		BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(1).Children(func() {
+	ui.Row().Style(s.Height(headerHeight), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 8, 0, 9), s.BorderColor(tk.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Shrink(1)).Children(func() {
 			if len(r.msgs) > 0 {
 				if src := agentLogoSource(r.agent, tk); src != nil {
-					ui.Image(c, src).Width(13).Height(13)
+					imageOf(src).Style(s.Width(13), s.Height(13))
 				}
 				title := locales.ReplyTitle(r.agent.name())
-				ui.Text(c, title).FontSize(12).FontWeight(500).
-					SingleLine().Shrink(1).TextColor(tk.Foreground)
+				ui.Text(title).Style(s.FontSize(12), s.FontWeight(500), s.SingleLine(true), s.Shrink(1), s.TextColor(tk.Foreground))
 				meta := locales.ReplyMeta(strconv.Itoa(len(r.msgs)))
-				ui.Text(c, meta).FontSize(10.5).SingleLine().
-					TextColor(tk.MutedForeground)
+				ui.Text(meta).Style(s.FontSize(10.5), s.SingleLine(true), s.TextColor(tk.MutedForeground))
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if len(r.msgs) > 0 {
-			w.replyCopyButton(c, tk, conversationMarkdown(r.msgs))
+			w.replyCopyButton(tk, conversationMarkdown(r.msgs))
 		}
-		w.replyWideButton(c, tk)
-		iconButtonInFrame(c, tk, "x", func() { w.closeReply() }, locales.ReplyClose())
+		w.replyWideButton(tk)
+		iconButtonInFrame(tk, "x", func() { w.closeReply() }, locales.ReplyClose())
 	})
 }
 
 // replyWideButton fills the window with the reader, and gives the panes back
 // when the answer is read.
-func (w *workspace) replyWideButton(c *ui.Context, tk tokens) {
+func (w *workspace) replyWideButton(tk tokens) {
 	r := &w.reply
 	name, hint := "expand", locales.ReplyExpand()
 	if r.wide {
 		name, hint = "collapse", locales.ReplyCollapse()
 	}
-	iconButtonInFrame(c, tk, name, func() {
+	iconButtonInFrame(tk, name, func() {
 		r.wide = !r.wide
 		w.invalidate()
 	}, hint)
@@ -460,50 +524,45 @@ func conversationMarkdown(msgs []paneMessage) string {
 
 // replyCopyButton puts the conversation's markdown on the clipboard, which is
 // more useful than copying its typeset words.
-func (w *workspace) replyCopyButton(c *ui.Context, tk tokens, text string) {
-	el := ui.Row(c).Height(22).Padding(0, 8).Radius(5).Gap(6).
-		AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).
-		Label(locales.ReplyCopy())
-	if el.Hovered() {
-		el = el.Background(tk.Control.Alpha(0.2))
-	}
+func (w *workspace) replyCopyButton(tk tokens, text string) {
+	el := ui.Row().Style(s.Height(22), s.Padding(0, 8), s.Radius(5), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer),
+		s.Background(s.Transparent), s.Hover(s.Background(tk.Control.Alpha(0.2))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true})).
+		Role(ui.RoleButton).Label(locales.ReplyCopy())
 	el.OnClick(func() {
 		mygo.Clipboard.WriteText(text)
 		w.flash(locales.ReplyCopied())
 	}).Children(func() {
-		ui.Text(c, locales.ReplyCopy()).FontSize(11).FontWeight(500).
-			TextColor(tk.MutedForeground)
+		ui.Text(locales.ReplyCopy()).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tk.MutedForeground))
 	})
 }
 
 // replyBody is the scrolling column of typeset markdown: the user's turns and
 // the agent's answers in the order they were said, in the terminal's own type
 // and size. The text keeps its measure however wide the reader is dragged.
-func (w *workspace) replyBody(c *ui.Context, tk tokens) {
+func (w *workspace) replyBody(tk tokens) {
 	r := &w.reply
+	r.scrollState()
 	size, family := w.replyReaderSize(), w.replyReaderFont()
-	scroll := ui.Scroll(c.Key(r.gen)).Fill().TrackScroll(&r.scroll)
-	if r.toEnd && r.scroll.MaxY > 0 {
+	scroll := ui.ScrollView().Key(r.gen).Style(s.Width(s.Fill), s.Height(s.Fill)).TrackScroll(r.scroll)
+	if r.toEnd && r.scroll.MaxY() > 0 {
 		// The column knows how tall the conversation is only after it has
 		// laid it out, so the scroll to its end waits for that frame.
 		r.toEnd = false
-		r.scroll.Y = r.scroll.MaxY
+		r.scroll.ScrollTo(0, r.scroll.MaxY())
 	}
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(replyMeasureFor(size)).
-				Padding(22, 28, 36, 28).Selectable().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(replyMeasureFor(size)), s.Padding(22, 28, 36, 28)).Selectable().Children(func() {
 				if len(r.msgs) == 0 {
-					ui.Text(c, locales.ReplyEmpty()).Font(family).FontSize(size - 4).
-						TextColor(tk.MutedForeground)
+					ui.Text(locales.ReplyEmpty()).Style(s.Font(family), s.FontSize(size-4), s.TextColor(tk.MutedForeground))
 					return
 				}
 				if r.trimmed {
-					ui.Text(c, locales.ReplyTrimmed()).Font(family).FontSize(size-4).
-						Margin(0, 0, 16, 0).TextColor(tk.MutedForeground)
+					ui.Text(locales.ReplyTrimmed()).Style(s.Font(family), s.FontSize(size-4), s.Margin(0, 0, 16, 0), s.TextColor(tk.MutedForeground))
 				}
 				for i := range r.msgs {
-					w.replyMessage(c, tk, &r.msgs[i], i == 0, size, family)
+					w.replyMessage(tk, &r.msgs[i], i == 0, size, family)
 				}
 			})
 		})
@@ -513,25 +572,22 @@ func (w *workspace) replyBody(c *ui.Context, tk tokens) {
 // replyMessage lays out one side of the conversation. What the user said hangs
 // on a rule at the left under its own label; the answer hangs on the same rule
 // at the right, so the two speakers are told apart at a glance.
-func (w *workspace) replyMessage(c *ui.Context, tk tokens, m *paneMessage, first bool, size float32, family string) {
+func (w *workspace) replyMessage(tk tokens, m *paneMessage, first bool, size float32, family string) {
 	doc, source := m.document()
 	if !m.FromUser {
 		if doc == nil {
 			return
 		}
-		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).Children(func() {
-				replyBlocks(c, tk, source, doc, replyStyle{
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+				replyBlocks(tk, source, doc, replyStyle{
 					size: size, family: family, color: tk.Foreground,
 				}, true)
 				if m.Truncated {
-					ui.Text(c, locales.ReplyTruncated()).Font(family).
-						FontSize(size-4).Margin(8, 0, 0, 0).
-						TextColor(tk.MutedForeground)
+					ui.Text(locales.ReplyTruncated()).Style(s.Font(family), s.FontSize(size-4), s.Margin(8, 0, 0, 0), s.TextColor(tk.MutedForeground))
 				}
 			})
-			ui.Box(c).Width(2).Radius(1).Background(tk.Control).
-				AlignSelf(ui.Stretch)
+			ui.Box().Style(s.Width(2), s.Radius(1), s.Background(tk.Control), s.AlignSelf(s.Stretch))
 		})
 		return
 	}
@@ -539,24 +595,19 @@ func (w *workspace) replyMessage(c *ui.Context, tk tokens, m *paneMessage, first
 	if first {
 		top = 0
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).
-		Margin(top, 0, 10, 0).Children(func() {
-		ui.Box(c).Width(2).Radius(1).Background(tk.Control).
-			AlignSelf(ui.Stretch)
-		ui.Column(c).Grow(1).Shrink(1).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(12), s.Margin(top, 0, 10, 0)).Children(func() {
+		ui.Box().Style(s.Width(2), s.Radius(1), s.Background(tk.Control), s.AlignSelf(s.Stretch))
+		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			label := locales.ReplyUser() + " · " + m.At.Format("15:04")
-			ui.Text(c, label).Font(family).FontSize(size-4.5).FontWeight(500).
-				TextColor(tk.MutedForeground).Margin(0, 0, 5, 0)
+			ui.Text(label).Style(s.Font(family), s.FontSize(size-4.5), s.FontWeight(500), s.TextColor(tk.MutedForeground), s.Margin(0, 0, 5, 0))
 			if doc == nil {
 				return
 			}
-			replyBlocks(c, tk, source, doc, replyStyle{
+			replyBlocks(tk, source, doc, replyStyle{
 				size: size - 0.5, family: family, color: tk.Foreground,
 			}, true)
 			if m.Truncated {
-				ui.Text(c, locales.ReplyTruncated()).Font(family).
-					FontSize(size-4).Margin(6, 0, 0, 0).
-					TextColor(tk.MutedForeground)
+				ui.Text(locales.ReplyTruncated()).Style(s.Font(family), s.FontSize(size-4), s.Margin(6, 0, 0, 0), s.TextColor(tk.MutedForeground))
 			}
 		})
 	})
@@ -569,55 +620,55 @@ type replyStyle struct {
 	family    string
 	weight    int
 	italic    bool
-	color     ui.Color
+	color     s.Color
 	underline bool
 	strike    bool
 	code      bool
-	codeBg    ui.Color
+	codeBg    s.Color
 }
 
 // replyBlocks lays out the block children of n in order. first marks the one
 // that opens a message, which takes the room it needs from the question above
 // rather than from the space between turns.
-func replyBlocks(c *ui.Context, tk tokens, source []byte, n ast.Node, base replyStyle, first bool) {
+func replyBlocks(tk tokens, source []byte, n ast.Node, base replyStyle, first bool) {
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
-		replyBlock(c, tk, source, child, base, first)
+		replyBlock(tk, source, child, base, first)
 		first = false
 	}
 }
 
-func replyBlock(c *ui.Context, tk tokens, source []byte, n ast.Node, base replyStyle, first bool) {
+func replyBlock(tk tokens, source []byte, n ast.Node, base replyStyle, first bool) {
 	switch n := n.(type) {
 	case *ast.Heading:
-		replyHeading(c, tk, source, n, base, first)
+		replyHeading(tk, source, n, base, first)
 	case *ast.Paragraph:
-		replyParagraph(c, tk, source, n, base)
+		replyParagraph(tk, source, n, base)
 	case *ast.TextBlock:
-		replyParagraph(c, tk, source, n, base)
+		replyParagraph(tk, source, n, base)
 	case *ast.List:
-		replyList(c, tk, source, n, base)
+		replyList(tk, source, n, base)
 	case *ast.Blockquote:
-		replyBlockquote(c, tk, source, n, base)
+		replyBlockquote(tk, source, n, base)
 	case *ast.FencedCodeBlock:
-		replyCode(c, tk, source, n, string(n.Language(source)), base)
+		replyCode(tk, source, n, string(n.Language(source)), base)
 	case *ast.CodeBlock:
-		replyCode(c, tk, source, n, "", base)
+		replyCode(tk, source, n, "", base)
 	case *ast.ThematicBreak:
-		ui.Box(c).FillWidth().Height(1).Background(tk.Border).Margin(12, 0, 2, 0)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Border), s.Margin(12, 0, 2, 0))
 	case *ast.HTMLBlock:
-		replyRawHTML(c, tk, source, n)
+		replyRawHTML(tk, source, n)
 	case *gast.Table:
-		replyTable(c, tk, source, n, base)
+		replyTable(tk, source, n, base)
 	default:
 		if n.HasChildren() {
-			replyBlocks(c, tk, source, n, base, false)
+			replyBlocks(tk, source, n, base, false)
 		}
 	}
 }
 
 // replyHeading is a heading at one of the reader's three sizes, with room
 // above it so sections separate without a rule.
-func replyHeading(c *ui.Context, tk tokens, source []byte, n *ast.Heading, base replyStyle, first bool) {
+func replyHeading(tk tokens, source []byte, n *ast.Heading, base replyStyle, first bool) {
 	body := base.size
 	if body == 0 {
 		body = 13
@@ -636,20 +687,19 @@ func replyHeading(c *ui.Context, tk tokens, source []byte, n *ast.Heading, base 
 		// answer's own title rather than as part of the question above it.
 		top = 4
 	}
-	el := ui.RichText(c).FontSize(size).FontWeight(weight).
-		TextColor(tk.Foreground).LineHeight(1.3).Margin(top, 0, 2, 0)
+	el := ui.RichText(func() {}).Style(s.FontSize(size), s.FontWeight(s.Weight(weight)), s.TextColor(tk.Foreground), s.LineHeight(1.3), s.Margin(top, 0, 2, 0))
 	if base.family != "" {
-		el = el.Font(base.family)
+		el = el.Style(s.Font(base.family))
 	}
 	el.Children(func() {
-		replyInlineChildren(c, tk, source, n, replyStyle{
+		replyInlineChildren(tk, source, n, replyStyle{
 			size: size, family: base.family, weight: weight, color: tk.Foreground,
 		})
 	})
 }
 
 // replyParagraph is running text: a paragraph, or the tight item of a list.
-func replyParagraph(c *ui.Context, tk tokens, source []byte, n ast.Node, base replyStyle) {
+func replyParagraph(tk tokens, source []byte, n ast.Node, base replyStyle) {
 	if !n.HasChildren() {
 		return
 	}
@@ -660,19 +710,19 @@ func replyParagraph(c *ui.Context, tk tokens, source []byte, n ast.Node, base re
 	if style.color.A == 0 {
 		style.color = tk.Foreground
 	}
-	el := ui.RichText(c).FontSize(style.size).TextColor(style.color).
-		LineHeight(1.6)
+	attrs := []s.Attr{s.FontSize(style.size), s.TextColor(style.color), s.LineHeight(1.6)}
 	if style.family != "" {
-		el = el.Font(style.family)
+		attrs = append(attrs, s.Font(style.family))
 	}
 	if _, tight := n.Parent().(*ast.ListItem); !tight {
-		el = el.Margin(0, 0, 8, 0)
+		attrs = append(attrs, s.Margin(0, 0, 8, 0))
 	}
 	if style.weight > 0 {
-		el.FontWeight(style.weight)
+		attrs = append(attrs, s.FontWeight(style.weight))
 	}
+	el := ui.RichText(func() {}).Style(attrs...)
 	el.Children(func() {
-		replyInlineChildren(c, tk, source, n, style)
+		replyInlineChildren(tk, source, n, style)
 	})
 }
 
@@ -692,19 +742,19 @@ func listTask(li *ast.ListItem) (checked, ok bool) {
 
 // replyList indents each item under its marker. A nested list is a block in
 // the item's own column, so its markers step in with the content.
-func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyStyle) {
+func replyList(tk tokens, source []byte, n *ast.List, base replyStyle) {
 	ordered := n.IsOrdered()
 	number := n.Start
-	list := ui.Column(c).Gap(4).Margin(2, 0, 4, 0)
+	list := ui.Column().Style(s.Gap(4), s.Margin(2, 0, 4, 0))
 	list.Children(func() {
 		for item := n.FirstChild(); item != nil; item = item.NextSibling() {
 			li, ok := item.(*ast.ListItem)
 			if !ok {
 				continue
 			}
-			row := ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8)
+			row := ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(8))
 			row.Children(func() {
-				marker := ui.Column(c).Width(18).Shrink(0).AlignItems(ui.End)
+				marker := ui.Column().Style(s.Width(18), s.NoShrink(true), s.Align(s.End))
 				marker.Children(func() {
 					if checked, task := listTask(li); task {
 						// A task's box is its marker; the checkbox itself
@@ -713,7 +763,7 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 						if checked {
 							label, color = "✓", tk.Working
 						}
-						ui.Text(c, label).FontSize(13).TextColor(color)
+						ui.Text(label).Style(s.FontSize(13), s.TextColor(color))
 						return
 					}
 					label := "•"
@@ -721,11 +771,11 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 						label = fmt.Sprintf("%d.", number)
 						number++
 					}
-					ui.Text(c, label).FontSize(13).TextColor(tk.MutedForeground)
+					ui.Text(label).Style(s.FontSize(13), s.TextColor(tk.MutedForeground))
 				})
-				content := ui.Column(c).Grow(1).Shrink(1).Gap(4)
+				content := ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4))
 				content.Children(func() {
-					replyBlocks(c, tk, source, li, base, false)
+					replyBlocks(tk, source, li, base, false)
 				})
 			})
 		}
@@ -734,21 +784,21 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 
 // replyBlockquote sets its contents off with a vertical rule and the quieter
 // text colour, as a quotation reads on the web.
-func replyBlockquote(c *ui.Context, tk tokens, source []byte, n *ast.Blockquote, base replyStyle) {
+func replyBlockquote(tk tokens, source []byte, n *ast.Blockquote, base replyStyle) {
 	quote := base
 	quote.color = tk.MutedForeground
-	ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(12).Margin(4, 0, 6, 0).
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(12), s.Margin(4, 0, 6, 0)).
 		Children(func() {
-			ui.Box(c).Width(2).Background(tk.Control).AlignSelf(ui.Stretch)
-			ui.Column(c).Grow(1).Shrink(1).Gap(8).Children(func() {
-				replyBlocks(c, tk, source, n, quote, false)
+			ui.Box().Style(s.Width(2), s.Background(tk.Control), s.AlignSelf(s.Stretch))
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(8)).Children(func() {
+				replyBlocks(tk, source, n, quote, false)
 			})
 		})
 }
 
 // replyCode is a fenced or indented code block: its language, when it has
 // one, over a monospaced surface that keeps blank lines and leading spaces.
-func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language string, base replyStyle) {
+func replyCode(tk tokens, source []byte, n ast.Node, language string, base replyStyle) {
 	mono := base.size
 	if mono == 0 {
 		mono = 13
@@ -766,12 +816,10 @@ func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language str
 	if value == "" {
 		return
 	}
-	ui.Column(c).FillWidth().Radius(chromeRadius).Background(tk.Muted).
-		Border(1, tk.Border).Padding(9, 11).Margin(6, 0, 8, 0).
+	ui.Column().Style(s.Width(s.Fill), s.Radius(chromeRadius), s.Background(tk.Muted), s.BorderWidth(1), s.BorderColor(tk.Border), s.Padding(9, 11), s.Margin(6, 0, 8, 0)).
 		Children(func() {
 			if lang := strings.TrimSpace(language); lang != "" {
-				ui.Text(c, lang).Font(replyMonoFont).FontSize(mono-1).
-					TextColor(tk.MutedForeground).Margin(0, 0, 6, 0)
+				ui.Text(lang).Style(s.Font(replyMonoFont), s.FontSize(mono-1), s.TextColor(tk.MutedForeground), s.Margin(0, 0, 6, 0))
 			}
 			for _, line := range strings.Split(value, "\n") {
 				if line == "" {
@@ -779,8 +827,7 @@ func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language str
 					// line's height, and the gap inside the code.
 					line = " "
 				}
-				ui.Text(c, line).Font(replyMonoFont).FontSize(mono).
-					TextColor(tk.Foreground).FixedLineHeight(mono * 1.5)
+				ui.Text(line).Style(s.Font(replyMonoFont), s.FontSize(mono), s.TextColor(tk.Foreground), s.FixedLineHeight(mono*1.5))
 			}
 		})
 }
@@ -788,7 +835,7 @@ func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language str
 // replyTable draws a GFM table as a static grid: equal columns, a tinted
 // header, and hairlines between cells. It does not scroll on its own; the
 // reader's column is the one scroll.
-func replyTable(c *ui.Context, tk tokens, source []byte, n *gast.Table, base replyStyle) {
+func replyTable(tk tokens, source []byte, n *gast.Table, base replyStyle) {
 	cellSize := base.size
 	if cellSize == 0 {
 		cellSize = 13
@@ -822,23 +869,24 @@ func replyTable(c *ui.Context, tk tokens, source []byte, n *gast.Table, base rep
 		}
 	}
 	aligns := n.Alignments
-	ui.Column(c).FillWidth().Radius(chromeRadius).Border(1, tk.Border).Clip().
-		Margin(6, 0, 8, 0).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Radius(chromeRadius), s.BorderWidth(1), s.BorderColor(tk.Border), s.Overflow(s.Clip), s.Margin(6, 0, 8, 0)).Children(func() {
 		for i, row := range rows {
 			header := i == 0
-			line := ui.Row(c).FillWidth().AlignItems(ui.Stretch)
+			lineAttrs := []s.Attr{s.Width(s.Fill), s.Align(s.Stretch)}
 			if header {
-				line = line.Background(tk.Muted)
+				lineAttrs = append(lineAttrs, s.Background(tk.Muted))
 			}
 			if i < len(rows)-1 {
-				line = line.BorderWidth(0, 0, 1, 0).BorderColor(tk.Border)
+				lineAttrs = append(lineAttrs, s.BorderWidth(0, 0, 1, 0), s.BorderColor(tk.Border))
 			}
+			line := ui.Row().Style(lineAttrs...)
 			line.Children(func() {
 				for j := 0; j < cols; j++ {
-					cell := ui.Column(c).Grow(1).Shrink(1).Padding(7, 10)
+					cellAttrs := []s.Attr{s.Grow(1), s.Shrink(1), s.Padding(7, 10)}
 					if j < cols-1 {
-						cell = cell.BorderWidth(0, 1, 0, 0).BorderColor(tk.Border)
+						cellAttrs = append(cellAttrs, s.BorderWidth(0, 1, 0, 0), s.BorderColor(tk.Border))
 					}
+					cell := ui.Column().Style(cellAttrs...)
 					var tc *gast.TableCell
 					if j < len(row) {
 						tc = row[j]
@@ -851,22 +899,22 @@ func replyTable(c *ui.Context, tk tokens, source []byte, n *gast.Table, base rep
 						if header {
 							weight = 600
 						}
-						el := ui.RichText(c).FontSize(size).LineHeight(1.45).
-							TextColor(tk.Foreground)
+						cellAttrs := []s.Attr{s.FontSize(size), s.LineHeight(1.45), s.TextColor(tk.Foreground)}
 						if base.family != "" {
-							el = el.Font(base.family)
+							cellAttrs = append(cellAttrs, s.Font(base.family))
 						}
 						if weight > 0 {
-							el.FontWeight(weight)
+							cellAttrs = append(cellAttrs, s.FontWeight(weight))
 						}
 						switch {
 						case tc.Alignment == gast.AlignCenter || (tc.Alignment == gast.AlignNone && j < len(aligns) && aligns[j] == gast.AlignCenter):
-							el.TextAlign(ui.Center)
+							cellAttrs = append(cellAttrs, s.TextAlign(s.Center))
 						case tc.Alignment == gast.AlignRight || (tc.Alignment == gast.AlignNone && j < len(aligns) && aligns[j] == gast.AlignRight):
-							el.TextAlign(ui.End)
+							cellAttrs = append(cellAttrs, s.TextAlign(s.End))
 						}
+						el := ui.RichText(func() {}).Style(cellAttrs...)
 						el.Children(func() {
-							replyInlineChildren(c, tk, source, tc, replyStyle{
+							replyInlineChildren(tk, source, tc, replyStyle{
 								size: size, family: base.family, weight: weight,
 								color: tk.Foreground,
 							})
@@ -880,7 +928,7 @@ func replyTable(c *ui.Context, tk tokens, source []byte, n *gast.Table, base rep
 
 // replyRawHTML keeps raw markup visible as text. The reader has no HTML
 // engine, and a line of markup is more honest than dropping it.
-func replyRawHTML(c *ui.Context, tk tokens, source []byte, n *ast.HTMLBlock) {
+func replyRawHTML(tk tokens, source []byte, n *ast.HTMLBlock) {
 	var b strings.Builder
 	if lines := n.Lines(); lines != nil {
 		for i := 0; i < lines.Len(); i++ {
@@ -892,19 +940,18 @@ func replyRawHTML(c *ui.Context, tk tokens, source []byte, n *ast.HTMLBlock) {
 	if value == "" {
 		return
 	}
-	ui.Text(c, value).Font(replyMonoFont).FontSize(11.5).
-		TextColor(tk.MutedForeground).FixedLineHeight(17).Margin(2, 0, 4, 0)
+	ui.Text(value).Style(s.Font(replyMonoFont), s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.FixedLineHeight(17), s.Margin(2, 0, 4, 0))
 }
 
 // replyInlineChildren emits the inline content of a block into the RichText
 // that is being built.
-func replyInlineChildren(c *ui.Context, tk tokens, source []byte, n ast.Node, style replyStyle) {
+func replyInlineChildren(tk tokens, source []byte, n ast.Node, style replyStyle) {
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
-		replyInline(c, tk, source, child, style)
+		replyInline(tk, source, child, style)
 	}
 }
 
-func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style replyStyle) {
+func replyInline(tk tokens, source []byte, n ast.Node, style replyStyle) {
 	switch n := n.(type) {
 	case *ast.Text:
 		value := string(n.Segment.Value(source))
@@ -914,19 +961,19 @@ func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style repl
 		if n.HardLineBreak() {
 			value += "\n"
 		}
-		replyInlineText(c, value, style)
+		replyInlineText(value, style)
 	case *ast.String:
-		replyInlineText(c, string(n.Value), style)
+		replyInlineText(string(n.Value), style)
 	case *ast.CodeSpan:
 		code := style
 		code.code = true
 		// One step further from the page than a fenced block, and in the
 		// same direction, so code reads as the same material in both
 		// appearances instead of floating on top of the page in dark.
-		code.codeBg = tk.Muted.MixOklab(ui.RGB(0, 0, 0), 0.04)
+		code.codeBg = tk.Muted.MixOklab(s.RGB(0, 0, 0), 0.04)
 		code.size = style.size - 0.5
 		code.color = tk.Foreground
-		replyInlineText(c, string(n.Text(source)), code)
+		replyInlineText(string(n.Text(source)), code)
 	case *ast.Emphasis:
 		next := style
 		switch {
@@ -939,15 +986,15 @@ func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style repl
 			// a mistake, so a run with Han in it is emphasized by weight.
 			next.weight = 600
 		}
-		replyInlineChildren(c, tk, source, n, next)
+		replyInlineChildren(tk, source, n, next)
 	case *ast.Link:
-		link := ui.Link(c, "", string(n.Destination)).
+		link := ui.Link("", string(n.Destination)).
 			Tooltip(string(n.Destination))
 		link.Children(func() {
 			next := style
 			next.underline = true
-			next.color = ui.Color{}
-			replyInlineChildren(c, tk, source, n, next)
+			next.color = s.Color{}
+			replyInlineChildren(tk, source, n, next)
 		})
 	case *ast.AutoLink:
 		url := string(n.URL(source))
@@ -955,29 +1002,29 @@ func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style repl
 		if label == "" {
 			label = url
 		}
-		link := ui.Link(c, "", url).Tooltip(url)
+		link := ui.Link("", url).Tooltip(url)
 		link.Children(func() {
 			next := style
 			next.underline = true
-			next.color = ui.Color{}
-			replyInlineText(c, label, next)
+			next.color = s.Color{}
+			replyInlineText(label, next)
 		})
 	case *ast.Image:
 		// No image engine: keep the alt text and the URL, which is what the
 		// text was carrying anyway.
 		alt := style
 		alt.italic = true
-		replyInlineChildren(c, tk, source, n, alt)
+		replyInlineChildren(tk, source, n, alt)
 		if dest := string(n.Destination); dest != "" {
-			replyInlineText(c, " (", style)
-			link := ui.Link(c, "", dest).Tooltip(dest)
+			replyInlineText(" (", style)
+			link := ui.Link("", dest).Tooltip(dest)
 			link.Children(func() {
 				next := style
 				next.underline = true
-				next.color = ui.Color{}
-				replyInlineText(c, dest, next)
+				next.color = s.Color{}
+				replyInlineText(dest, next)
 			})
-			replyInlineText(c, ")", style)
+			replyInlineText(")", style)
 		}
 	case *gast.TaskCheckBox:
 		// The list item's marker carries the box; drawing it again would
@@ -986,11 +1033,11 @@ func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style repl
 	case *ast.RawHTML:
 		for i := 0; i < n.Segments.Len(); i++ {
 			seg := n.Segments.At(i)
-			replyInlineText(c, string(seg.Value(source)), style)
+			replyInlineText(string(seg.Value(source)), style)
 		}
 	default:
 		if n.HasChildren() {
-			replyInlineChildren(c, tk, source, n, style)
+			replyInlineChildren(tk, source, n, style)
 		}
 	}
 }
@@ -1023,38 +1070,39 @@ func hasHan(s string) bool {
 	return false
 }
 
-func replyInlineText(c *ui.Context, value string, style replyStyle) {
+func replyInlineText(value string, style replyStyle) {
 	if value == "" {
 		return
 	}
-	el := ui.Text(c, value)
+	attrs := []s.Attr{}
 	if style.size > 0 {
-		el.FontSize(style.size)
+		attrs = append(attrs, s.FontSize(style.size))
 	}
 	if style.family != "" {
 		// A span carries its own family: the rich text around it only sets
 		// the size and colour its spans inherit.
-		el = el.Font(style.family)
+		attrs = append(attrs, s.Font(style.family))
 	}
 	if style.weight > 0 {
-		el.FontWeight(style.weight)
+		attrs = append(attrs, s.FontWeight(style.weight))
 	}
 	if style.italic {
-		el.Italic()
+		attrs = append(attrs, s.Italic(true))
 	}
 	if style.color.A > 0 {
-		el.TextColor(style.color)
+		attrs = append(attrs, s.TextColor(style.color))
 	}
 	if style.underline {
-		el.Underline()
+		attrs = append(attrs, s.Underline(true))
 	}
 	if style.strike {
-		el.Strikethrough()
+		attrs = append(attrs, s.Strikethrough(true))
 	}
 	if style.code {
-		el.Font(replyMonoFont)
+		attrs = append(attrs, s.Font(replyMonoFont))
 		if style.codeBg.A > 0 {
-			el.TextBackground(style.codeBg)
+			attrs = append(attrs, s.TextBackground(style.codeBg))
 		}
 	}
+	ui.Text(value).Style(attrs...)
 }

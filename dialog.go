@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,8 +34,8 @@ type dialogAction struct {
 }
 
 // alpha returns c at the given opacity.
-func alpha(c ui.Color, a float32) ui.Color {
-	return ui.RGBA(c.R, c.G, c.B, a)
+func alpha(c s.Color, a float32) s.Color {
+	return s.RGBA(c.R, c.G, c.B, a)
 }
 
 // systemDanger is the red a destructive control wears: the system's own, not
@@ -45,11 +46,11 @@ func alpha(c ui.Color, a float32) ui.Color {
 // line in a diff. A button is not a line of text: macOS paints its
 // destructive controls in system red, and a brick pill beside a blue one
 // looks like a third-party widget rather than part of the sheet.
-func systemDanger(tk tokens) ui.Color {
+func systemDanger(tk tokens) s.Color {
 	if tk.Dark {
-		return ui.RGB(0xff, 0x45, 0x3a) // systemRed, dark appearance
+		return s.RGB(0xff, 0x45, 0x3a) // systemRed, dark appearance
 	}
-	return ui.RGB(0xff, 0x3b, 0x30) // systemRed, light appearance
+	return s.RGB(0xff, 0x3b, 0x30) // systemRed, light appearance
 }
 
 // dialogTheme is the palette the toolkit's controls (fields, check boxes,
@@ -61,7 +62,7 @@ func dialogTheme(tk tokens) *ui.Theme {
 	if tk.Dark {
 		t = ui.DarkTheme()
 	}
-	t.Background = ui.Transparent
+	t.Background = s.Transparent
 	// The surfaces stay opaque: with Reduce Transparency the glass draws
 	// the theme's Surface as itself, and a see-through one would leave the
 	// dialog over the dimmed window.
@@ -121,7 +122,7 @@ func dialogGlass(tk tokens) glass.Glass {
 // rim. build adds the heading, the form, and the footer to a column that
 // fills the panel. Escape and a press outside close the dialog through
 // *open.
-func dialogFrame(c *ui.Context, tk tokens, open *bool, width float32, build func()) {
+func (w *workspace) dialogFrame(tk tokens, open *bool, width float32, build func()) {
 	// The panel is one sheet of the system's material, not a sheet laid on
 	// another: the glass is the panel's own surface, shaped by its radius,
 	// so the rim the system lights is the panel's only edge. A material on
@@ -129,121 +130,108 @@ func dialogFrame(c *ui.Context, tk tokens, open *bool, width float32, build func
 	// system's glass view is placed under the window at the box's size,
 	// and the panel's clip cannot cut it — which is what drew a border
 	// round a border.
-	shade := ui.RGBA(0, 0, 0, 0.24)
+	shade := s.RGBA(0, 0, 0, 0.24)
 	if !tk.Dark {
-		shade = ui.RGBA(0, 0, 0, 0.12)
+		shade = s.RGBA(0, 0, 0, 0.12)
 	}
-	shadow := alpha(ui.RGB(0, 0, 0), 0.5)
+	shadow := alpha(s.RGB(0, 0, 0), 0.5)
 	if !tk.Dark {
-		shadow = alpha(ui.RGB(0, 0, 0), 0.18)
+		shadow = alpha(s.RGB(0, 0, 0), 0.18)
 	}
-	ui.DialogBase(c, open, func(back, panel ui.Element) {
+	ui.DialogBase(w.dialogOpen(open), func(back, panel ui.Element) {
 		// The window dims as the panel arrives and clears as it leaves, so a
 		// dialog reads as a layer coming over the work, not as a full-screen
 		// flip. The panel itself rises a hair and settles from just under
 		// full size, the way a sheet of glass would be set down.
-		back.Background(shade).Transition(ui.ElementTransition{
-			Duration:     dialogMotion,
-			Ease:         ui.EaseOut,
-			ExitDuration: dialogExitMotion,
-			Enter:        &ui.Motion{},
-			Exit:         &ui.Motion{},
-		})
-		panel.Width(width).Clip().Gap(0).Padding(0).Radius(22).
-			Material(dialogGlass(tk)).
-			Shadow(0, 40, 100, 0, shadow).
-			Transition(ui.ElementTransition{
-				Duration:     dialogMotion,
-				Ease:         ui.EaseOut,
+		back.Style(s.Background(shade))
+		panel.Style(
+			s.Width(width), s.Overflow(s.Clip), s.Gap(0), s.Padding(0), s.Radius(22),
+			s.Shadow(s.BoxShadow{Y: 40, Blur: 100, Color: shadow}),
+			ui.Animate(&ui.Transition{
+				Animation:    ui.Animation{Duration: dialogMotion, Ease: ui.EaseOut},
 				ExitDuration: dialogExitMotion,
-				Enter:        &ui.Motion{Y: 6, Scale: 0.97},
-				Exit:         &ui.Motion{Y: 4, Scale: 0.985},
+				Pose:         true,
 				Colors:       true,
-				Shadows:      true,
-			}).
-			Children(func() {
-				ui.Themed(c, dialogTheme(tk)).FillWidth().Children(build)
-			})
+				Shadow:       true,
+			}),
+			s.Enter(s.Y(6), s.Scale(0.97)),
+			s.Exit(s.Y(4), s.Scale(0.985)),
+		).Material(dialogGlass(tk)).Children(func() {
+			ui.Themed(dialogTheme(tk)).Style(s.Width(s.Fill)).Children(build)
+		})
 	})
 }
 
 // dialogHeading is the title that every dialog opens with, and the one line
 // of explanation that belongs with it.
-func dialogHeading(c *ui.Context, tk tokens, title, hint string) {
-	ui.Column(c).FillWidth().Padding(24, 24, 18, 24).Gap(7).Children(func() {
-		ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(tk.Foreground)
+func dialogHeading(tk tokens, title, hint string) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(24, 24, 18, 24), s.Gap(7)).Children(func() {
+		ui.Text(title).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(tk.Foreground))
 		if hint != "" {
-			ui.Text(c, hint).FontSize(12).TextColor(tk.MutedForeground).
-				Width(0).MinWidthPercent(100)
+			ui.Text(hint).Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.Width(0), s.MinWidth(s.Percent(
+				100)))
 		}
 	})
 }
 
 // dialogBody is the form between the heading and the footer.
-func dialogBody(c *ui.Context, build func()) {
-	ui.Column(c).FillWidth().Padding(0, 24, 22, 24).Gap(10).Children(build)
+func dialogBody(build func()) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(0, 24, 22, 24), s.Gap(10)).Children(build)
 }
 
 // dialogMessage writes the paragraphs of an alert's message.
-func dialogMessage(c *ui.Context, tk tokens, message string) {
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+func dialogMessage(tk tokens, message string) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		for _, para := range strings.Split(message, "\n\n") {
 			if para == "" {
 				continue
 			}
-			ui.Text(c, para).FontSize(13).LineHeight(1.45).TextColor(tk.MutedForeground).
-				Width(0).MinWidthPercent(100)
+			ui.Text(para).Style(s.FontSize(13), s.LineHeight(1.45), s.TextColor(tk.MutedForeground), s.Width(0), s.MinWidth(s.Percent(
+				100)))
 		}
 	})
 }
 
 // dialogWarning is one consequence that costs files, marked with a danger
 // dot so it reads apart from the explanation above it.
-func dialogWarning(c *ui.Context, tk tokens, message string) {
-	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-		ui.Box(c).Width(6).Height(6).Radius(3).Shrink(0).Margin(5, 0, 0, 0).
-			Background(systemDanger(tk))
-		ui.Text(c, message).FontSize(12.5).TextColor(systemDanger(tk)).Grow(1)
+func dialogWarning(tk tokens, message string) {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Start)).Children(func() {
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Margin(5, 0, 0, 0), s.Background(systemDanger(tk)))
+		ui.Text(message).Style(s.FontSize(12.5), s.TextColor(systemDanger(tk)), s.Grow(1))
 	})
 }
 
 // dialogInput is a text field on the glass: a faint well whose border takes
 // the text colour when it has the focus.
-func dialogInput(c *ui.Context, tk tokens, value *string, placeholder string) ui.Element {
-	return ui.TextInput(c, value).Height(34).FontSize(13).
-		Padding(0, 10).Radius(chromeRadius).
-		Background(tk.Foreground.Alpha(0.06)).
-		Border(1, tk.Foreground.Alpha(0.12)).
-		Placeholder(placeholder).PlaceholderColor(tk.MutedForeground).
-		FocusRingColor(alpha(tk.Foreground, 0.35))
+func (w *workspace) dialogInput(tk tokens, value *string, placeholder string) *ui.TextInputElement {
+	in := ui.TextInput(w.field(value))
+	in.Placeholder(placeholder)
+	in.Style(s.Height(34), s.FontSize(13), s.Padding(0, 10), s.Radius(chromeRadius), s.Background(tk.Foreground.Alpha(0.06)), s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.12)), s.PlaceholderColor(tk.MutedForeground))
+	in.FocusRingColor(alpha(tk.Foreground, 0.35))
+	return in
 }
 
 // dialogLabel names a field in the muted text above it.
-func dialogLabel(c *ui.Context, tk tokens, label string) {
-	ui.Text(c, label).FontSize(12).TextColor(tk.MutedForeground)
+func dialogLabel(tk tokens, label string) {
+	ui.Text(label).Style(s.FontSize(12), s.TextColor(tk.MutedForeground))
 }
 
 // dialogError is the line a form shows when its last answer did not work.
 // It drops in under the field and fades away when the next try clears it, so
 // a failed attempt does not push the footer down and back in one frame.
-func dialogError(c *ui.Context, tk tokens, message string) {
+func dialogError(tk tokens, message string) {
 	if message == "" {
 		return
 	}
-	ui.Text(c, message).FontSize(12).TextColor(systemDanger(tk)).
-		Width(0).MinWidthPercent(100).
-		Transition(ui.ElementTransition{
-			Duration: 140 * time.Millisecond,
-			Ease:     ui.EaseOut,
-			Enter:    &ui.Motion{Y: -2},
-			Exit:     &ui.Motion{Y: -2},
-		})
+	ui.Text(message).Style(s.FontSize(12), s.TextColor(systemDanger(tk)), s.Width(0), s.MinWidth(s.Percent(100)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Pose: true}),
+		s.Enter(s.Y(-2)), s.Exit(s.Y(-2)))
 }
 
 // dialogFooter is the rule and the actions at the bottom of a dialog. The
 // quiet actions come first, and the one the dialog exists for last, where
 // the eye and the Return key expect it.
-func dialogFooter(c *ui.Context, tk tokens, actions ...dialogAction) {
+func dialogFooter(tk tokens, actions ...dialogAction) {
 	// A dialog carries one filled button. Where a primary action is among
 	// them, a destructive one is the way out of that action rather than the
 	// point of the dialog, and steps back to the quiet glass: two saturated
@@ -254,18 +242,17 @@ func dialogFooter(c *ui.Context, tk tokens, actions ...dialogAction) {
 			demoteDanger = true
 		}
 	}
-	ui.Row(c).FillWidth().Height(60).Padding(0, 18).Gap(8).
-		AlignItems(ui.Center).Justify(ui.End).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(60), s.Padding(0, 18), s.Gap(8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
 		// The rule fades out toward the corners, so it reads as a fold in
 		// the glass rather than a line drawn across it.
-		ui.Box(c).Absolute().Left(18).Right(18).Top(0).Height(1).IgnoreInput(true).
-			LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-				{Color: ui.Transparent, At: 0},
-				{Color: tk.Foreground.Alpha(0.14), At: 0.5},
-				{Color: ui.Transparent, At: 1},
-			}})
+		ui.Box().Style(s.Position(s.Absolute), s.Left(18), s.Right(18), s.Top(0), s.Height(1), ui.GradientFill(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+			{Color: s.Transparent, At: 0},
+			{Color: tk.Foreground.Alpha(0.14), At: 0.5},
+			{Color: s.Transparent, At: 1},
+		}})).IgnoreInput(true)
+
 		for _, a := range actions {
-			dialogButton(c, tk, a, demoteDanger)
+			dialogButton(tk, a, demoteDanger)
 		}
 	})
 }
@@ -279,15 +266,8 @@ func dialogFooter(c *ui.Context, tk tokens, actions ...dialogAction) {
 // material paints: a shader's frost has nothing under it but transparency,
 // which comes out a flat grey board. A control on a sheet of glass is a
 // control, not a second sheet.
-func dialogButton(c *ui.Context, tk tokens, a dialogAction, demoteDanger bool) {
-	b := ui.Button(c, "").Label(a.label).Height(32).Padding(0, 16).
-		Radius(16).Cursor(ui.CursorPointer).OnClick(a.run).
-		Children(func() {
-			ui.Text(c, a.label).FontSize(12.5).FontWeight(500)
-		})
-	if a.auto {
-		b = b.AutoFocus()
-	}
+func dialogButton(tk tokens, a dialogAction, demoteDanger bool) {
+	c := ui.Current()
 	kind := a.kind
 	if kind == dialogDanger && demoteDanger {
 		kind = dialogQuiet
@@ -299,20 +279,18 @@ func dialogButton(c *ui.Context, tk tokens, a dialogAction, demoteDanger bool) {
 	if accent.A == 0 {
 		accent = tk.SystemAccent
 	}
-	hover := b.Hovered()
+	base := s.Of(s.Height(32), s.Padding(0, 16), s.Radius(16), s.Cursor(s.CursorPointer),
+		s.TextColor(tk.Foreground),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}))
+	var hover s.Attr
 	switch kind {
 	case dialogPrimary:
-		fill := accent
-		if hover {
-			fill = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
-		}
-		b = b.Background(fill).TextColor(ui.RGB(255, 255, 255))
+		base = s.Of(base, s.Background(accent), s.TextColor(s.RGB(255, 255, 255)))
+		hover = s.Of(s.Background(accent.MixOklab(s.RGB(255, 255, 255), 0.14)), s.TextColor(s.RGB(255, 255, 255)))
 	case dialogDanger:
-		fill := systemDanger(tk)
-		if hover {
-			fill = fill.MixOklab(ui.RGB(255, 255, 255), 0.14)
-		}
-		b = b.Background(fill).TextColor(ui.RGB(255, 255, 255))
+		red := systemDanger(tk)
+		base = s.Of(base, s.Background(red), s.TextColor(s.RGB(255, 255, 255)))
+		hover = s.Of(s.Background(red.MixOklab(s.RGB(255, 255, 255), 0.14)), s.TextColor(s.RGB(255, 255, 255)))
 	default:
 		// A demoted destructive action keeps the danger colour on its
 		// words: still legible as the one that costs something, without
@@ -324,14 +302,17 @@ func dialogButton(c *ui.Context, tk tokens, a dialogAction, demoteDanger bool) {
 		// The quiet button is the panel's own paper, a step darker under
 		// the pointer: a filled control, not a wash that vanishes into the
 		// glass behind it.
-		fill := tk.Foreground.Alpha(0.07)
-		if hover {
-			fill = tk.Foreground.Alpha(0.12)
-		}
-		b = b.Background(fill).TextColor(text).Border(1, tk.Foreground.Alpha(0.12))
+		base = s.Of(base, s.Background(tk.Foreground.Alpha(0.07)), s.TextColor(text), s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.12)))
+		hover = s.Of(s.Background(tk.Foreground.Alpha(0.12)), s.TextColor(text))
+	}
+	b := ui.Button("").Label(a.label).Style(base, s.Hover(hover)).OnClick(a.run).
+		Children(func() {
+			ui.Text(a.label).Style(s.FontSize(12.5), s.FontWeight(500))
+		})
+	if a.auto {
+		b = b.AutoFocus()
 	}
 	// The press is the same on every kind: the fill says what the button
-	// does, the shrink says the click landed. Scale draws the shrink on the
-	// node the button already is, so the call changes it in place.
+	// does, the shrink says the click landed.
 	pressFeedback(b)
 }

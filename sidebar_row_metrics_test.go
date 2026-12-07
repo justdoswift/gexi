@@ -29,8 +29,8 @@ func TestSidebarRowsShareTheirMetrics(t *testing.T) {
 
 	mustUse := []string{
 		"sidebarRowRadius()",
-		"MarginY(rowMarginY)",
-		"Border(1, ui.Transparent)",
+		"rowMarginY",
+		"BorderWidth(1)",
 		"sidebarRowFont",
 	}
 	heights := []string{"sidebarRowHeight", "sidebarHeaderHeight"}
@@ -65,6 +65,9 @@ func TestSidebarRowsShareTheirMetrics(t *testing.T) {
 		}
 		if !containsAny(body, heights) {
 			t.Errorf("%s: names no shared height", where)
+		}
+		if !containsAny(body, []string{"style.Transparent", "s.Transparent"}) {
+			t.Errorf("%s: no transparent hairline", where)
 		}
 		if !containsAny(body, gaps) {
 			t.Errorf("%s: names no shared gap", where)

@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -21,42 +22,28 @@ func (w *workspace) sessionRowMenu(m *ui.Menu, s *session) {
 	// A session on another Mac is its host's to name and close; this window
 	// has neither command.
 	if s.remote != nil {
-		if m.Item(locales.CloseSession()).Chosen() {
-			w.closeSession(s)
-		}
+		m.Item(locales.CloseSession()).OnClick(func() { w.closeSession(s) })
 		return
 	}
-	if m.Item(locales.Rename()).Chosen() {
-		w.openSessionRename(s)
-	}
+	m.Item(locales.Rename()).OnClick(func() { w.openSessionRename(s) })
 	m.Separator()
 	// The two ways a session leaves the running list sit here too, so the
 	// menu does what the close button's dialog asks without a second
 	// question.
-	if m.Item(locales.SessionArchive()).Chosen() {
-		w.putSessionAway(s, true)
-	}
-	if m.Item(locales.SessionIdle()).Chosen() {
-		w.putSessionAway(s, false)
-	}
+	m.Item(locales.SessionArchive()).OnClick(func() { w.putSessionAway(s, true) })
+	m.Item(locales.SessionIdle()).OnClick(func() { w.putSessionAway(s, false) })
 }
 
 func (w *workspace) projectRowMenu(m *ui.Menu, pr *project) {
 	// A paired Mac is forgotten rather than named here: its name belongs to
 	// the host.
 	if pr.remote != nil {
-		if m.Item(locales.SettingsRemoteRemove()).Danger().Chosen() {
-			w.closeProject(pr)
-		}
+		m.Item(locales.SettingsRemoteRemove()).Danger().OnClick(func() { w.closeProject(pr) })
 		return
 	}
-	if m.Item(locales.Rename()).Chosen() {
-		w.openProjectRename(pr)
-	}
+	m.Item(locales.Rename()).OnClick(func() { w.openProjectRename(pr) })
 	m.Separator()
-	if m.Item(locales.CloseProject()).Danger().Chosen() {
-		w.closeProject(pr)
-	}
+	m.Item(locales.CloseProject()).Danger().OnClick(func() { w.closeProject(pr) })
 }
 
 func (w *workspace) openSessionRename(s *session) {
@@ -142,26 +129,20 @@ func (w *workspace) paneHeaderMenu(m *ui.Menu, p *pane) {
 	if p.remote != nil {
 		return
 	}
-	if m.Item(locales.RenamePane()).Chosen() {
-		w.openPaneRename(p)
-	}
+	m.Item(locales.RenamePane()).OnClick(func() { w.openPaneRename(p) })
 	if p.canNameFromFirstMessage() {
-		if m.Item(locales.PaneNameFromFirstMessage()).Chosen() {
+		m.Item(locales.PaneNameFromFirstMessage()).OnClick(func() {
 			w.openPaneRename(p)
 			w.generatePaneName()
-		}
+		})
 	}
 	if p.Label != "" {
 		m.Separator()
-		if m.Item(locales.PaneNameReset()).Chosen() {
-			w.clearPaneName(p)
-		}
+		m.Item(locales.PaneNameReset()).OnClick(func() { w.clearPaneName(p) })
 	}
 	if len(p.conversation) > 0 {
 		m.Separator()
-		if m.Item(locales.PaneReplyMenu()).Chosen() {
-			w.toggleReply(p)
-		}
+		m.Item(locales.PaneReplyMenu()).OnClick(func() { w.toggleReply(p) })
 	}
 }
 
@@ -490,59 +471,87 @@ func paneNameSubject(subject string) string {
 	return subject
 }
 
-func (w *workspace) paneRenameDialog(c *ui.Context, tk tokens) {
-	actions := []dialogAction{}
-	if p := w.paneRenameTarget; p != nil && p.canNameFromFirstMessage() {
-		label := locales.PaneNameFromFirstMessage()
-		if w.paneRenameBusy {
-			label = locales.PaneNameWorking()
-		}
-		actions = append(actions, dialogAction{label: label, kind: dialogQuiet, run: w.generatePaneName})
-	}
-	actions = append(actions,
-		dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: w.cancelPaneRename},
-		dialogAction{label: locales.RenameConfirm(), kind: dialogPrimary, run: w.submitPaneRename},
-	)
-	dialogFrame(c, tk, &w.paneRenameOpen, 420, func() {
-		dialogHeading(c, tk, locales.RenamePaneTitle(), locales.RenamePaneHint())
-		dialogBody(c, func() {
-			input := dialogInput(c, tk, &w.paneRenameText, locales.RenamePanePlaceholder()).
-				Label(locales.RenamePanePlaceholder()).AutoFocus()
-			if w.paneRenameSelect {
-				input.SetTextSelection(0, utf8.RuneCountInString(w.paneRenameText))
-				w.paneRenameSelect = false
-			}
-			input.OnSubmit(func() { w.submitPaneRename() })
-			dialogError(c, tk, w.paneRenameErr)
+func (w *workspace) paneRenameDialog(tk tokens) {
+	w.dialogFrame(tk, &w.paneRenameOpen, 420, func() {
+		dialogHeading(tk, locales.RenamePaneTitle(), locales.RenamePaneHint())
+		dialogBody(func() {
+			in := w.renameField(tk, &w.paneRenameText, locales.RenamePanePlaceholder(), &w.paneRenameSelect)
+			in.Label(locales.RenamePanePlaceholder()).AutoFocus()
+			in.OnSubmit(func() { w.submitPaneRename() })
+			w.renameError(tk, &w.paneRenameErr)
 		})
-		dialogFooter(c, tk, actions...)
+		// The buttons are made with the rest of the panel, but what they say
+		// and whether the first one shows follow the pane: naming it from its
+		// first message while the panel is already open changes them.
+		w.live(func() {
+			actions := []dialogAction{}
+			if p := w.paneRenameTarget; p != nil && p.canNameFromFirstMessage() {
+				label := locales.PaneNameFromFirstMessage()
+				if w.paneRenameBusy {
+					label = locales.PaneNameWorking()
+				}
+				actions = append(actions, dialogAction{label: label, kind: dialogQuiet, run: w.generatePaneName})
+			}
+			actions = append(actions,
+				dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: w.cancelPaneRename},
+				dialogAction{label: locales.RenameConfirm(), kind: dialogPrimary, run: w.submitPaneRename},
+			)
+			dialogFooter(tk, actions...)
+		})
 	})
 }
 
-func (w *workspace) sidebarRenameDialog(c *ui.Context, tk tokens) {
-	title := locales.RenameSessionTitle()
-	placeholder := locales.RenameSessionPlaceholder()
-	hint := locales.RenameSessionHint()
-	if w.sidebarRenameProject != nil {
-		title = locales.RenameProjectTitle()
-		placeholder = locales.RenameProjectPlaceholder()
-		hint = ""
-	}
-	dialogFrame(c, tk, &w.sidebarRenameOpen, 400, func() {
-		dialogHeading(c, tk, title, hint)
-		dialogBody(c, func() {
-			input := dialogInput(c, tk, &w.sidebarRenameText, placeholder).
-				Label(placeholder).AutoFocus()
-			if w.sidebarRenameSelect {
-				input.SetTextSelection(0, utf8.RuneCountInString(w.sidebarRenameText))
-				w.sidebarRenameSelect = false
-			}
-			input.OnSubmit(func() { w.submitSidebarRename() })
-			dialogError(c, tk, w.sidebarRenameErr)
+func (w *workspace) sidebarRenameDialog(tk tokens) {
+	w.dialogFrame(tk, &w.sidebarRenameOpen, 400, func() {
+		title := locales.RenameSessionTitle()
+		placeholder := locales.RenameSessionPlaceholder()
+		hint := locales.RenameSessionHint()
+		if w.sidebarRenameProject != nil {
+			title = locales.RenameProjectTitle()
+			placeholder = locales.RenameProjectPlaceholder()
+			hint = ""
+		}
+		dialogHeading(tk, title, hint)
+		dialogBody(func() {
+			in := w.renameField(tk, &w.sidebarRenameText, placeholder, &w.sidebarRenameSelect)
+			in.Label(placeholder).AutoFocus()
+			in.OnSubmit(func() { w.submitSidebarRename() })
+			w.renameError(tk, &w.sidebarRenameErr)
 		})
-		dialogFooter(c, tk,
+		dialogFooter(tk,
 			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: w.cancelSidebarRename},
 			dialogAction{label: locales.RenameConfirm(), kind: dialogPrimary, run: w.submitSidebarRename},
 		)
+	})
+}
+
+// renameField is the dialog's own text field: dialogInput's look, kept here
+// because the prompt opens with the whole name taken, so typing replaces it
+// rather than appending to it, and taking a selection is a method of the
+// field's own type.
+func (w *workspace) renameField(tk tokens, value *string, placeholder string, selectAll *bool) *ui.TextInputElement {
+	in := ui.TextInput(w.field(value)).Placeholder(placeholder)
+	in.Style(s.Height(34), s.FontSize(13), s.Padding(0, 10), s.Radius(chromeRadius),
+		s.Background(tk.Foreground.Alpha(0.06)), s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.12)),
+		s.PlaceholderColor(tk.MutedForeground)).
+		FocusRingColor(alpha(tk.Foreground, 0.35))
+	// A prompt that opens on a name it came with has it taken, as it always
+	// had: the caret lands at its end, and the next letter starts over.
+	if *selectAll {
+		in.SetTextSelection(0, utf8.RuneCountInString(*value))
+		*selectAll = false
+	}
+	return in
+}
+
+// renameError shows the line a prompt shows when its last answer did not
+// work. It follows the app's state, so a failed try appears under the field
+// without the field being made again, and its caret stays where it was.
+func (w *workspace) renameError(tk tokens, msg *string) {
+	ui.Show(func() bool {
+		w.revision().Get()
+		return *msg != ""
+	}, func() {
+		dialogError(tk, *msg)
 	})
 }

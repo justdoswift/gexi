@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,13 +15,15 @@ import (
 // dialog is a layer coming over the work rather than a frame flipped.
 func TestDialogFrameEasesInAndOut(t *testing.T) {
 	open := false
-	tester := ui.NewTester(func(c *ui.Context) {
+	w := &workspace{}
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Background(tk.Background).Children(func() {
-			dialogFrame(c, tk, &open, 360, func() {
-				dialogHeading(c, tk, "Title", "One line about it")
-				dialogBody(c, func() {
-					ui.Text(c, "Body").FontSize(13).TextColor(tk.Foreground)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+			w.dialogFrame(tk, &open, 360, func() {
+				dialogHeading(tk, "Title", "One line about it")
+				dialogBody(func() {
+					ui.Text("Body").Style(s.FontSize(13), s.TextColor(tk.Foreground))
 				})
 			})
 		})
@@ -31,6 +34,7 @@ func TestDialogFrameEasesInAndOut(t *testing.T) {
 	}
 
 	open = true
+	w.invalidate()
 	tester.Frame()
 	first := inkPixels(tester.Image())
 	tester.Advance(dialogMotion / 2)
@@ -42,6 +46,7 @@ func TestDialogFrameEasesInAndOut(t *testing.T) {
 	}
 
 	open = false
+	w.invalidate()
 	tester.Frame()
 	during := inkPixels(tester.Image())
 	if during == 0 {
@@ -58,11 +63,12 @@ func TestDialogFrameEasesInAndOut(t *testing.T) {
 // steps back to the quiet glass so the eye knows which button Return takes.
 func TestDialogFooterCarriesOneFilledAction(t *testing.T) {
 	draw := func(actions ...dialogAction) *image.RGBA {
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			tk := themeTokens(c.Theme())
-			ui.Column(c).Fill().Background(tk.Background).Children(func() {
-				ui.Column(c).Width(420).Padding(0).Background(tk.Background).Children(func() {
-					dialogFooter(c, tk, actions...)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+				ui.Column().Style(s.Width(420), s.Padding(0), s.Background(tk.Background)).Children(func() {
+					dialogFooter(tk, actions...)
 				})
 			})
 		}, 520, 120)
@@ -107,8 +113,6 @@ func TestDialogFooterCarriesOneFilledAction(t *testing.T) {
 		t.Fatalf("a destructive action beside a primary one still fills %d red pixels", got)
 	}
 }
-
-
 
 // TestDialogPanelIsTheSystemMaterial checks the panel is made of the system's
 // own glass rather than a painted fill. A dialog is the largest small surface

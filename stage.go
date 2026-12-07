@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -166,7 +167,7 @@ func (w *workspace) stagePane(p *pane) {
 	}
 	w.FocusedPane = p.ID
 	w.focusReq = p.ID
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 }
 
@@ -384,7 +385,7 @@ const stageFitWait = 150 * time.Millisecond
 // comes forward is then already the size the stage lays it out at, and the
 // program in it neither reflows nor redraws its whole screen at the moment
 // its card moves — which is what a full-screen agent caught mid-frame.
-func (w *workspace) fitRailToStage(c *ui.Context, s *session, stage *pane) {
+func (w *workspace) fitRailToStage(s *session, stage *pane) {
 	if s == nil || s.Root == nil || stage == nil || stage.term == nil || stage.viewW <= 0 {
 		return
 	}
@@ -396,7 +397,7 @@ func (w *workspace) fitRailToStage(c *ui.Context, s *session, stage *pane) {
 	// A stage still finding its size is not one to move the rail to.
 	if g != w.stageFit.grid {
 		w.stageFit.grid, w.stageFit.at, w.stageFit.done = g, time.Now(), false
-		c.After(stageFitWait)
+		w.frames(stageFitWait)
 		return
 	}
 	if w.stageFit.done || w.stageFit.at.IsZero() || time.Since(w.stageFit.at) < stageFitWait {
@@ -423,7 +424,7 @@ func (w *workspace) fitRailToStage(c *ui.Context, s *session, stage *pane) {
 
 // stageOverlay draws the rail in the band beside the stage: cards standing at
 // the right edge, vertically centered, each one the mirror of a pane it hides.
-func (w *workspace) stageOverlay(c *ui.Context, tk tokens, s *session, stageH float32) {
+func (w *workspace) stageOverlay(tk tokens, s *session, stageH float32) {
 	panes := w.stageRailPanes(s)
 	if len(panes) == 0 {
 		return
@@ -445,18 +446,23 @@ func (w *workspace) stageOverlay(c *ui.Context, tk tokens, s *session, stageH fl
 	if top < stageRailInset {
 		top = stageRailInset
 	}
-	pose := ui.Pose{}
-	if !w.stageRailShown {
+	first := !w.stageRailShown
+	if first {
 		w.stageRailShown = true
-		pose = ui.Pose{X: 16, Fade: 1}
-		c.After(time.Millisecond)
 	}
-	rail := ui.Box(c).Width(stageCardW).Height(stackH).Absolute().
-		Right(stageRailInset).Top(top).
-		AnimatePose(pose, stageCardSpring)
-	rail.Children(func() {
+	trail := ui.Box().Style(
+		style.Width(stageCardW), style.Height(stackH), style.Position(style.Absolute),
+		style.Right(stageRailInset), style.Top(top),
+		ui.Animate(&ui.Transition{Animation: stageCardSpring, Pose: true, Opacity: true}),
+	)
+	if first {
+		// A rail coming in lands from the edge, the cards one after the
+		// next.
+		trail = trail.Style(style.Enter(style.X(16), style.Opacity(0)))
+	}
+	trail.Children(func() {
 		for i, p := range panes {
-			w.stageCardAt(c, tk, p, float32(i)*step, i, len(panes))
+			w.stageCardAt(tk, p, float32(i)*step, i, len(panes))
 		}
 	})
 }
@@ -475,39 +481,29 @@ func (w *workspace) stageCardOffset() float32 {
 // size; top is where it sits in the stack, which overlap shortens when the
 // rail is full. index is its place in the rail of count: cards further back
 // sit deeper, and a rail coming in lands one card after the next.
-func (w *workspace) stageCardAt(c *ui.Context, tk tokens, p *pane, top float32, index, count int) {
-	wrap := ui.Box(c).Width(stageCardW).Height(stageCardH).Absolute().Left(0).Top(top)
-	// A card that has just joined the rail comes in from the edge; one that
-	// was already there stays put while the stage changes behind it.
-	pose := ui.Pose{}
-	anim := stageCardSpring
+func (w *workspace) stageCardAt(tk tokens, p *pane, top float32, index, count int) {
+	wrap := ui.Box().Style(
+		style.Width(stageCardW), style.Height(stageCardH), style.Position(style.Absolute), style.Left(0), style.Top(top),
+		style.Cursor(style.CursorPointer),
+		ui.Animate(&ui.Transition{Animation: stageCardSpring, Pose: true, Opacity: true}),
+	)
+	// A card that has just joined the rail comes in from the edge: the pane
+	// that was on stage comes back small, from where the stage was, and any
+	// other card slides in a little. One that was already there stays put
+	// while the stage changes behind it.
 	if !p.stageCardShown {
 		p.stageCardShown = true
 		p.stageCardTop = top
 		if p.stageCardShrink {
-			// The pane that was on stage comes back small: it starts where
-			// the stage was, and shrinks into its card.
 			p.stageCardShrink = false
-			pose = ui.Pose{Scale: 2.4, X: -w.stageCardOffset()}
+			wrap = wrap.Style(style.Enter(style.Scale(2.4), style.X(-w.stageCardOffset()), style.Opacity(0)))
 		} else {
-			pose = ui.Pose{X: 16, Fade: 1, Scale: 0.98}
-			d := stageCardSpring
-			d.Delay = time.Duration(index) * 24 * time.Millisecond
-			anim = d
+			wrap = wrap.Style(style.Enter(style.X(16), style.Scale(0.98), style.Opacity(0)))
 		}
-		c.After(time.Millisecond)
-	} else if p.stageCardTop != top {
-		// The rail closed up under this card: it keeps the place the eye
-		// last saw it in and slides to its new slot, so the stack settles
-		// instead of the cards jumping one rung.
-		pose = ui.Pose{Y: p.stageCardTop - top}
-		p.stageCardTop = top
-		c.After(time.Millisecond)
 	}
-	wrap = wrap.AnimatePose(pose, anim)
 	pick := func() { w.stagePane(p) }
-	wrap.OnClick(pick).Cursor(ui.CursorPointer).Tooltip(p.title()).Children(func() {
-		w.stageCardPanel(c, tk, p, pick, count-1-index)
+	wrap.OnClick(pick).Tooltip(p.title()).Children(func() {
+		w.stageCardPanel(tk, p, pick, count-1-index)
 	})
 }
 
@@ -515,69 +511,68 @@ func (w *workspace) stageCardAt(c *ui.Context, tk tokens, p *pane, top float32, 
 // lit top edge, the name strip, and the live mirror under it. The pointer
 // lifts it a hundredth of itself and takes the rim from the hairline to the
 // text's own tone, as a window under the pointer lifts in the Finder.
-func (w *workspace) stageCardPanel(c *ui.Context, tk tokens, p *pane, pick func(), depth int) {
-	ink := ui.RGB(0x11, 0x11, 0x1a)
+func (w *workspace) stageCardPanel(tk tokens, p *pane, pick func(), depth int) {
+	ink := style.RGB(0x11, 0x11, 0x1a)
 	// The screen is the pane's own paper, so the mirror inside sits on the
 	// colour it was drawn on and the thumbnail reads as that terminal; the
 	// name strip above it takes the floating surface, one step off the paper,
 	// as a window's title bar does.
-	panel := ui.Column(c).Fill().Clip().Radius(stageCardRadius).
-		Background(tk.Background).
-		Transition(ui.ElementTransition{
-			Duration: hoverMotion,
-			Ease:     ui.EaseOut,
-			Colors:   true,
-			Shadows:  true,
-		})
-	hover := panel.Hovered()
-	rim := tk.Border
-	if hover {
-		rim = tk.Foreground.Alpha(0.22)
-		panel = panel.AnimatePose(ui.Pose{Scale: 1.012}, stageCardSpring)
-	}
+	//
 	// The elevation, as the app's raised cards have it: a contact shadow and
 	// two that fall further and softer. Cards further back sit lower and
 	// cast less, and the pointer's own card casts more, so the stack reads as
-	// depth rather than as a column of equal tiles. The count and order of
-	// the shadows never change, which is what lets the transition animate
-	// them one by one.
+	// depth rather than as a column of equal tiles.
 	rest := 1 - float32(min(depth, 3))*0.07
-	deep := float32(1)
-	if hover {
-		deep = 1.5
+	hover := ui.NewSignal(false)
+	shadow := func(mult float32) style.Attr {
+		if tk.Dark {
+			return style.Shadow(
+				style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.34*rest*mult)},
+				style.BoxShadow{Y: 6, Blur: 16, Spread: -4, Color: style.RGBA(0, 0, 0, 0.40*rest*mult)},
+				style.BoxShadow{Y: 16, Blur: 32, Spread: -10, Color: style.RGBA(0, 0, 0, 0.48*rest*mult)},
+			)
+		}
+		return style.Shadow(
+			style.BoxShadow{Y: 1, Blur: 2, Color: ink.Alpha(0.06 * rest * mult)},
+			style.BoxShadow{Y: 6, Blur: 16, Spread: -4, Color: ink.Alpha(0.09 * rest * mult)},
+			style.BoxShadow{Y: 16, Blur: 32, Spread: -10, Color: ink.Alpha(0.11 * rest * mult)},
+		)
 	}
+	panel := ui.Column().Style(
+		style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.Radius(stageCardRadius),
+		style.Background(tk.Background), style.BorderWidth(1), style.BorderColor(tk.Border),
+		shadow(1),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true, Shadow: true, Pose: true}),
+		style.Hover(style.BorderColor(tk.Foreground.Alpha(0.22)), style.Scale(1.012), shadow(1.5)),
+	)
 	if tk.Dark {
-		panel = panel.
-			InsetShadow(0, 1, 2, 0, ui.RGB(0xff, 0xff, 0xff).Alpha(0.06)).
-			Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.34*rest)).
-			Shadow(0, 6, 16, -4, ui.RGB(0, 0, 0).Alpha(0.40*rest*deep)).
-			Shadow(0, 16, 32, -10, ui.RGB(0, 0, 0).Alpha(0.48*rest*deep))
-	} else {
-		panel = panel.
-			Shadow(0, 1, 2, 0, ink.Alpha(0.06*rest)).
-			Shadow(0, 6, 16, -4, ink.Alpha(0.09*rest*deep)).
-			Shadow(0, 16, 32, -10, ink.Alpha(0.11*rest*deep))
+		panel = panel.Style(style.Shadow(
+			style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0xff, 0xff, 0xff, 0.06), Inset: true},
+		))
 	}
-	panel = panel.Border(1, rim).OnClick(pick)
+	panel.OnHover(func(in bool) { hover.Set(in) })
+	panel.OnClick(pick)
 	panel.Children(func() {
 		// The name strip stands where a window's title bar does, so a rail of
 		// terminals can be told apart before any of the text is readable.
-		ui.Row(c).Height(stageCardHeaderH).Padding(0, 10, 0, 10).Gap(6).
-			Center().Background(floatingFill(tk)).Children(func() {
+		ui.Row().Style(style.Height(stageCardHeaderH), style.Padding(0, 10, 0, 10), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.Background(floatingFill(tk))).Children(func() {
 			if src := paneMark(p, tk); src != nil {
-				ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
+				imageOf(src).Style(style.Width(13), style.Height(13)).IgnoreInput(true)
 			}
-			name := tk.MutedForeground
-			if hover {
-				name = tk.Foreground
-			}
-			ui.Text(c, p.title()).FontSize(11).FontWeight(600).
-				TextColor(name).SingleLine()
-			ui.Spacer(c)
+			ui.Text(func() string {
+				w.revision().Get()
+				return p.title()
+			}).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(func() style.Color {
+				if hover.Get() {
+					return tk.Foreground
+				}
+				return tk.MutedForeground
+			}), style.SingleLine(true))
+			ui.Spacer()
 		})
-		ui.Box(c).Height(1).Background(tk.Border)
-		ui.Box(c).Fill().Clip().Children(func() {
-			w.stageMirrorView(c, tk, p)
+		ui.Box().Style(style.Height(1), style.Background(tk.Border))
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip)).Children(func() {
+			w.stageMirrorView(tk, p)
 		})
 	})
 }
@@ -586,14 +581,13 @@ func (w *workspace) stageCardPanel(c *ui.Context, tk tokens, p *pane, pick func(
 // whole, the way a window is thumbnailed. Keeping its own proportions keeps
 // the text readable as a shape; filling the card by cropping turns a screen
 // of text into a blur of glyphs.
-func (w *workspace) stageMirrorView(c *ui.Context, tk tokens, p *pane) {
+func (w *workspace) stageMirrorView(tk tokens, p *pane) {
 	bodyH := stageCardH - stageCardHeaderH - 1
 	if p.stageMirror == nil {
 		// A terminal that has not opened its preview yet still says where
 		// the pane is.
-		ui.Column(c).Fill().Center().Padding(12).Children(func() {
-			ui.Text(c, abbreviate(p.dir())).FontSize(9.5).SingleLine().
-				TextColor(tk.MutedForeground)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(12)).Children(func() {
+			ui.Text(abbreviate(p.dir())).Style(style.FontSize(9.5), style.SingleLine(true), style.TextColor(tk.MutedForeground))
 		})
 		return
 	}
@@ -601,9 +595,10 @@ func (w *workspace) stageMirrorView(c *ui.Context, tk tokens, p *pane) {
 	scale := min(stageCardW/natW, bodyH/natH)
 	left := (stageCardW - natW*scale) / 2
 	top := (bodyH - natH*scale) / 2
-	terminal.View(c, p.stageMirror.sink).Width(natW).Height(natH).Absolute().
-		Left(left).Top(top).TransformOrigin(0, 0).Scale(scale, scale).
-		IgnoreInput(true)
+	terminal.View(p.stageMirror.sink).Style(
+		style.Width(natW), style.Height(natH), style.Position(style.Absolute),
+		style.Left(left), style.Top(top), style.Origin(0, 0), style.Scale(scale),
+	).IgnoreInput(true)
 }
 
 // stageMirrorSize is the size a mirror draws at before its card scales it:

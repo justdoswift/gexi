@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -262,113 +263,136 @@ func (w *workspace) openDrawerPathNow(path string, line int) {
 
 // fileFinderDialog is Go to File: one field, the ranked paths under it, and
 // the line a query can name after a colon.
-func (w *workspace) fileFinderDialog(c *ui.Context, tk tokens) {
+//
+// The dialog is mounted for the window's life and shows while its signal says
+// so; its content is made each time it opens. What changes while it is open —
+// the read of the project, the query's head, the row the keys are on — is
+// made again within it, and the field itself stays where it is so typing
+// keeps the caret.
+func (w *workspace) fileFinderDialog(tk tokens) {
 	f := &w.drawer.find
-	panel := ui.DialogBase(c, &f.open, func(back, panel ui.Element) {
-		shade := ui.RGBA(0, 0, 0, 0.10)
+	ui.DialogBase(w.dialogOpen(&f.open), func(back, panel ui.Element) {
+		shade := s.RGBA(0, 0, 0, 0.10)
 		if tk.Dark {
-			shade = ui.RGBA(0, 0, 0, 0.32)
+			shade = s.RGBA(0, 0, 0, 0.32)
 		}
-		back.Background(shade).Transition(ui.ElementTransition{
-			Duration:     dialogMotion,
-			Ease:         ui.EaseOut,
-			ExitDuration: dialogExitMotion,
-			Enter:        &ui.Motion{},
-			Exit:         &ui.Motion{},
-		})
-		panel.Transition(ui.ElementTransition{
-			Duration:     dialogMotion,
-			Ease:         ui.EaseOut,
-			ExitDuration: dialogExitMotion,
-			Enter:        &ui.Motion{Y: -10, Scale: 0.98},
-			Exit:         &ui.Motion{Y: -6, Scale: 0.99},
-		})
-		panel = raised(panel.Width(560).Clip().Radius(12).Background(tk.Background), tk)
+		back.Style(s.Background(shade), ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: dialogMotion, Ease: ui.EaseOut},
+			Colors:    true,
+		}))
+		panel.Style(
+			s.Width(560), s.Overflow(s.Clip), s.Radius(12), s.Background(tk.Background),
+			ui.Animate(&ui.Transition{
+				Animation:    ui.Animation{Duration: dialogMotion, Ease: ui.EaseOut},
+				ExitDuration: dialogExitMotion,
+				Colors:       true,
+				Pose:         true,
+				Shadow:       true,
+			}),
+			s.Enter(s.Y(-10), s.Scale(0.98)),
+			s.Exit(s.Y(-6), s.Scale(0.99)),
+		)
+		panel = raised(panel, tk)
 		panel.Children(func() {
-			ui.Column(c).FillWidth().Children(func() {
-				field := ui.Row(c).Height(52).FillWidth().AlignItems(ui.Center).Gap(8).
-					PaddingStart(16).PaddingEnd(16).Cursor(ui.CursorText)
+			ui.Column().Style(s.Width(s.Fill)).Children(func() {
+				query := w.field(&f.query)
+				field := ui.Row().Style(s.Height(52), s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.PaddingStart(16), s.PaddingEnd(16), s.Cursor(s.CursorText))
 				var in ui.Element
 				field.OnClick(func() { in.Focus() }).Children(func() {
 					if src := iconSource("search", colorHex(tk.MutedForeground)); src != nil {
-						ui.Image(c, src).Width(16).Height(16).IgnoreInput(true)
+						imageOf(src).Style(s.Width(16), s.Height(16)).IgnoreInput(true)
 					}
-					in = ui.TextInputBase(c, &f.query).Label(locales.MenuGoToFile()).
-						Placeholder(locales.FileFindPlaceholder()).
-						PlaceholderColor(tk.MutedForeground).
-						FontSize(14).FontWeight(300).FillWidth().AutoFocus()
-				})
-				ui.Box(c).Height(1).FillWidth().Background(tk.Border)
-				if in.Changed() {
-					f.cursor = 0
-					w.filterFileFinder()
-				}
-				switch {
-				case f.loading:
-					ui.Text(c, locales.DrawerLoading()).FontSize(13).
-						TextColor(tk.MutedForeground).Padding(14, 12, 14, 12)
-				case f.err != "":
-					ui.Text(c, locales.FileFindFailed(f.err)).FontSize(12).
-						TextColor(tk.MutedForeground).Padding(14, 12, 14, 12)
-				case len(f.results) == 0:
-					ui.Text(c, locales.FileFindEmpty()).FontSize(13).
-						TextColor(tk.MutedForeground).Padding(14, 12, 14, 12)
-				default:
-					n := len(f.results)
-					switch {
-					case c.Shortcut(0, ui.KeyDown):
-						f.cursor = min(f.cursor+1, n-1)
-						w.invalidate()
-					case c.Shortcut(0, ui.KeyUp):
-						f.cursor = max(f.cursor-1, 0)
-						w.invalidate()
-					case c.Shortcut(0, ui.KeyHome):
-						f.cursor = 0
-						w.invalidate()
-					case c.Shortcut(0, ui.KeyEnd):
-						f.cursor = n - 1
-						w.invalidate()
-					}
-					if in.Submitted() {
-						w.openFoundFile(f.results[f.cursor])
-					}
-					ui.Scroll(c).FillWidth().MaxHeight(360).Padding(6).
-						ScrollbarStyle(sidebarScrollbar).Children(func() {
-						w.fileFinderRows(c, tk)
+					input := ui.TextInputBase(query).Placeholder(locales.FileFindPlaceholder())
+					input.Label(locales.MenuGoToFile())
+					// The keys the field would move its caret with move
+					// the choice instead, as a finder's list does.
+					input.OnTextKey(func(k ui.TextKey) bool {
+						n := len(f.results)
+						switch k.Key {
+						case ui.KeyDown:
+							if n > 0 {
+								f.cursor = min(f.cursor+1, n-1)
+								w.invalidate()
+							}
+							return true
+						case ui.KeyUp:
+							if n > 0 {
+								f.cursor = max(f.cursor-1, 0)
+								w.invalidate()
+							}
+							return true
+						case ui.KeyHome:
+							f.cursor = 0
+							w.invalidate()
+							return true
+						case ui.KeyEnd:
+							if n > 0 {
+								f.cursor = n - 1
+								w.invalidate()
+							}
+							return true
+						}
+						return false
 					})
-				}
-				ui.Box(c).Height(1).FillWidth().Background(tk.Border)
-				ui.Text(c, locales.FileFindHint()).FontSize(10.5).
-					TextColor(tk.MutedForeground).Padding(7, 12, 8, 12)
+					input.OnSubmit(func() {
+						if n := len(f.results); n > 0 {
+							w.openFoundFile(f.results[min(f.cursor, n-1)])
+						}
+					})
+					input.OnChange(func() {
+						f.query = query.Peek()
+						f.cursor = 0
+						w.filterFileFinder()
+						w.invalidate()
+					})
+					in = input.Style(s.PlaceholderColor(tk.MutedForeground), s.FontSize(14), s.FontWeight(300), s.Width(s.Fill)).AutoFocus()
+				})
+				ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(tk.Border))
+				w.live(func() {
+					w.fileFinderResults(tk)
+				})
+				ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(tk.Border))
+				ui.Text(locales.FileFindHint()).Style(s.FontSize(10.5), s.TextColor(tk.MutedForeground), s.Padding(7, 12, 8, 12))
 			})
 		})
 	})
-	if panel.Dismissed() {
-		w.closeFileFinder()
+}
+
+// fileFinderResults is what the box shows under its field: the read, the
+// query's head, or why there is neither.
+func (w *workspace) fileFinderResults(tk tokens) {
+	f := &w.drawer.find
+	switch {
+	case f.loading:
+		ui.Text(locales.DrawerLoading()).Style(s.FontSize(13), s.TextColor(tk.MutedForeground), s.Padding(14, 12, 14, 12))
+	case f.err != "":
+		ui.Text(locales.FileFindFailed(f.err)).Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.Padding(14, 12, 14, 12))
+	case len(f.results) == 0:
+		ui.Text(locales.FileFindEmpty()).Style(s.FontSize(13), s.TextColor(tk.MutedForeground), s.Padding(14, 12, 14, 12))
+	default:
+		ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(360), s.Padding(6)).
+			ScrollbarStyle(sidebarScrollbar).Children(func() {
+			w.fileFinderRows(tk)
+		})
 	}
 }
 
 // fileFinderRows lists the query's head, the chosen row marked as the
 // search's results are.
-func (w *workspace) fileFinderRows(c *ui.Context, tk tokens) {
+func (w *workspace) fileFinderRows(tk tokens) {
 	f := &w.drawer.find
 	for i, p := range f.results {
 		chosen := i == f.cursor
-		row := ui.ButtonBase(c).Height(30).FillWidth().Justify(ui.Start).
-			AlignItems(ui.Center).Gap(8).PaddingStart(10).PaddingEnd(10).
-			Radius(chromeRadius).MarginX(2).MarginY(1).
+		row := ui.ButtonBase().Style(s.Height(30), s.Width(s.Fill), s.Justify(s.Start), s.Align(s.Center), s.Gap(8), s.PaddingStart(10), s.PaddingEnd(10), s.Radius(chromeRadius), s.Margin(1, 2, 1, 2)).
 			Label(p).Role(ui.RoleGroup).AccessSelected(chosen)
-		if chosen || row.Hovered() {
-			if liquid(c) {
-				row = rowSkin(row, c, tk)
-			} else {
-				row = row.Background(tk.Foreground.Alpha(0.08))
-			}
+		row = hoverWash(row, tk)
+		if chosen {
+			row = row.Style(s.Background(tk.Foreground.Alpha(0.08)))
 		}
 		pick := func() { w.openFoundFile(p) }
 		row.OnClick(pick).Children(func() {
 			if src := iconSource(fileIconName(filepath.Base(p)), colorHex(tk.MutedForeground)); src != nil {
-				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+				imageOf(src).Style(s.Width(14), s.Height(14)).IgnoreInput(true)
 			}
 			name, dir := filepath.Base(p), filepath.Dir(p)
 			if dir == "." {
@@ -378,13 +402,11 @@ func (w *workspace) fileFinderRows(c *ui.Context, tk tokens) {
 			if ch, ok := w.drawer.byPath[p]; ok {
 				color = changeColor(tk, ch.Status)
 			}
-			ui.Text(c, name).FontSize(12.5).FontWeight(500).SingleLine().
-				TextColor(color).Shrink(1).OnClick(pick)
+			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(500), s.SingleLine(true), s.TextColor(color), s.Shrink(1)).OnClick(pick)
 			if dir != "" {
-				ui.Text(c, dir).FontSize(11).SingleLine().
-					TextColor(tk.MutedForeground).Shrink(2).OnClick(pick)
+				ui.Text(dir).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(tk.MutedForeground), s.Shrink(2)).OnClick(pick)
 			}
-			ui.Spacer(c).OnClick(pick)
+			ui.Spacer().OnClick(pick)
 		})
 	}
 }

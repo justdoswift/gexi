@@ -3,6 +3,7 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -22,17 +23,17 @@ const (
 // The four rings, inside to outside, tuned once for each appearance. Spark
 // runs violet into gold, the icon's own purple at the bottom of the page.
 var (
-	sparkDark = [4]ui.Color{
-		ui.RGB(140, 100, 255),
-		ui.RGB(200, 130, 255),
-		ui.RGB(255, 200, 110),
-		ui.RGB(255, 235, 170),
+	sparkDark = [4]s.Color{
+		s.RGB(140, 100, 255),
+		s.RGB(200, 130, 255),
+		s.RGB(255, 200, 110),
+		s.RGB(255, 235, 170),
 	}
-	sparkLight = [4]ui.Color{
-		ui.RGB(130, 95, 240),
-		ui.RGB(185, 125, 245),
-		ui.RGB(245, 185, 80),
-		ui.RGB(250, 215, 120),
+	sparkLight = [4]s.Color{
+		s.RGB(130, 95, 240),
+		s.RGB(185, 125, 245),
+		s.RGB(245, 185, 80),
+		s.RGB(250, 215, 120),
 	}
 )
 
@@ -198,7 +199,7 @@ func (p *pane) stopHalo() {
 
 // haloAt draws the sweep at t, from 0 to 1, in the chrome's appearance.
 // still is the reduced-motion form: the rings alone, held in place.
-func haloAt(t float32, tk tokens, still bool) ui.Effect {
+func haloAt(t float32, tk tokens, still bool) ui.ElementEffect {
 	on := func(b bool) float32 {
 		if b {
 			return 1
@@ -224,11 +225,16 @@ func haloAt(t float32, tk tokens, still bool) ui.Effect {
 	}})
 }
 
-// haloEffect is the haloing pane's effect for this frame, or nil once the
-// sweep is over. It asks for the next frame while it runs, and reads the
-// appearance from the chrome's tokens so a light or dark switch moves its
-// colours with the page.
-func (p *pane) haloEffect(c *ui.Context, tk tokens) ui.Effect {
+// haloEffect is the haloing pane's effect, or nil once the sweep is over. It
+// reads the appearance from the chrome's tokens so a light or dark switch
+// moves its colours with the page.
+//
+// The sweep is a drawing that moves with the frame, so it paints itself: the
+// effect reads the time as it paints and asks for the next frame until the
+// light has crossed the pane, instead of the window building its view again
+// for every step of it.
+func (p *pane) haloEffect(tk tokens) ui.ElementEffect {
+	c := ui.Current()
 	if p.haloStart.IsZero() {
 		return nil
 	}
@@ -242,6 +248,44 @@ func (p *pane) haloEffect(c *ui.Context, tk tokens) ui.Effect {
 		p.haloStart = time.Time{}
 		return nil
 	}
-	c.AnimationFrame()
-	return haloAt(float32(elapsed)/float32(dur), tk, still)
+	return haloRun{pane: p, tk: tk, still: still, dur: dur}
+}
+
+// haloRun is the completion sweep while it runs: the halo's shader, drawn
+// from where the sweep has got to as the element paints, so it moves on the
+// window's frames without a binding or a build of its own.
+type haloRun struct {
+	pane  *pane
+	tk    tokens
+	still bool
+	dur   time.Duration
+}
+
+// EffectMargin is the shader's reach beyond the pane's box: it reads and
+// moves the pane's own pixels, and none outside it.
+func (h haloRun) EffectMargin() ui.Point { return ui.Point{} }
+
+// PaintEffect draws the sweep at where the clock has it, and asks for the
+// next frame while it still moves. A sweep that has ended, or one a handler
+// stopped while this painted, shows the pane as it is.
+func (h haloRun) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
+	start := h.pane.haloStart
+	if start.IsZero() {
+		h.plain(p, box, content, inset)
+		return
+	}
+	elapsed := p.Now().Sub(start)
+	if elapsed >= h.dur {
+		h.plain(p, box, content, inset)
+		return
+	}
+	p.RepaintNext()
+	haloAt(float32(elapsed)/float32(h.dur), h.tk, h.still).PaintEffect(p, box, content, inset)
+}
+
+// plain paints the pane's own content, the light gone: the sweep's end shows
+// the terminal as it is rather than running its shader to change nothing.
+func (h haloRun) plain(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
+	scale := p.Scale()
+	p.ImageRegion(content, ui.Rect{X: inset.X, Y: inset.Y, W: box.W * scale, H: box.H * scale}, box)
 }

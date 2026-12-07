@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -14,12 +15,13 @@ import (
 // the chip instead of holding a button of its own.
 func TestWorktreeChipMenu(t *testing.T) {
 	dir := t.TempDir()
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		// GitHub's repo, so the chip is the pull request's.
 		w := &workspace{prHosts: map[string]bool{dir: true}}
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, &pane{Worktree: &paneWorktree{
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, &pane{Worktree: &paneWorktree{
 				Path: dir, Branch: "b", Base: "main",
 			}})
 		})
@@ -31,7 +33,7 @@ func TestWorktreeChipMenu(t *testing.T) {
 		t.Fatal("the PR chip is not drawn")
 	}
 	// The chevron sits past the label, across the rule.
-	tester.ClickAt(r.X+r.W+13, r.Y+r.H/2)
+	tester.ClickAt(ui.Point{X: r.X + r.W + 13, Y: r.Y + r.H/2})
 	tester.Frame()
 	for _, s := range tester.Texts() {
 		if s == locales.WorktreeLeave() {
@@ -49,10 +51,11 @@ func TestMissingWorktreeChip(t *testing.T) {
 		Path: filepath.Join(t.TempDir(), "gone"), Branch: "b", Base: "main",
 	}}
 	w := &workspace{}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, p)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, p)
 		})
 	}
 	tester := ui.NewTester(view, 220, 180)
@@ -64,7 +67,7 @@ func TestMissingWorktreeChip(t *testing.T) {
 	if !ok {
 		t.Fatal("the missing chip is not drawn")
 	}
-	tester.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tester.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tester.Frame()
 	if p.Worktree != nil {
 		t.Fatal("the gone worktree was not cleared")
@@ -73,12 +76,13 @@ func TestMissingWorktreeChip(t *testing.T) {
 
 func TestDetectedWorktreeChipHasNoMenu(t *testing.T) {
 	dir := t.TempDir()
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		// GitHub's repo, so the chip is the pull request's.
 		w := &workspace{prHosts: map[string]bool{dir: true}}
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, &pane{Worktree: &paneWorktree{
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, &pane{Worktree: &paneWorktree{
 				Path: dir, Branch: "b", Base: "main", Detected: true,
 			}})
 		})
@@ -89,7 +93,7 @@ func TestDetectedWorktreeChipHasNoMenu(t *testing.T) {
 	if !ok {
 		t.Fatal("the PR chip is not drawn")
 	}
-	tester.ClickAt(r.X+r.W+13, r.Y+r.H/2)
+	tester.ClickAt(ui.Point{X: r.X + r.W + 13, Y: r.Y + r.H/2})
 	tester.Frame()
 	for _, s := range tester.Texts() {
 		if s == locales.WorktreeLeave() {
@@ -103,11 +107,12 @@ func TestDetectedWorktreeChipHasNoMenu(t *testing.T) {
 // the chevron half at its right end.
 func TestLeavingChipIsOneCenteredSpinner(t *testing.T) {
 	dir := t.TempDir()
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		w := &workspace{}
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, &pane{
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, &pane{
 				Worktree:     &paneWorktree{Path: dir, Branch: "b", Base: "main"},
 				worktreeBusy: worktreeBusyLeave,
 			})

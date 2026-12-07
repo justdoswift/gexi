@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -83,7 +84,8 @@ func (w *workspace) appearanceTokens(dark bool) tokens {
 
 // tokens is the chrome's palette for the frame: the appearance the window
 // draws and the theme picked for it.
-func (w *workspace) tokens(c *ui.Context) tokens {
+func (w *workspace) tokens() tokens {
+	c := ui.Current()
 	t := c.Theme()
 	return themeTokensFor(t, w.appearanceThemeName(t.Dark))
 }
@@ -175,8 +177,8 @@ func (w *workspace) updateChrome() {
 // themePreview is what a card draws: the theme's own colours, as the
 // terminal would show them.
 type themePreview struct {
-	bg, fg, accent ui.Color
-	palette        [16]ui.Color
+	bg, fg, accent s.Color
+	palette        [16]s.Color
 }
 
 func previewFor(dark bool, name string) themePreview {
@@ -213,132 +215,126 @@ const (
 	themeNameH   float32 = 20
 )
 
-func (w *workspace) themesPage(c *ui.Context, tk tokens) {
-	ui.TextInput(c, &w.themeQuery).Placeholder(locales.ThemesSearch()).
-		Height(28).FontSize(12)
-
+func (w *workspace) themesPage(tk tokens) {
+	c := ui.Current()
+	query := w.field(&w.themeQuery)
+	in := ui.TextInput(query).Placeholder(locales.ThemesSearch()).
+		Style(s.Height(28), s.FontSize(12))
 	// A new query starts both carousels from the beginning, where the
-	// matches are. Building is the only place the field changes, so the
-	// last query seen is enough to notice it.
-	if w.themeQuery != w.themeQuerySeen {
-		w.themeQuerySeen = w.themeQuery
+	// matches are.
+	in.OnChange(func() {
 		for i := range w.themeScroll {
-			w.themeScroll[i].X = 0
+			if st := w.themeScroll[i]; st != nil {
+				st.ScrollTo(0, 0)
+			}
 		}
-	}
+	})
 
 	active := c.Theme().Dark
-	w.themeSection(c, tk, false, !active)
-	w.themeSection(c, tk, true, active)
+	// The carousels show the theme picked and the Mac's appearance; the
+	// search field above them stays as it is, so typing keeps the caret
+	// while the app reads its state elsewhere.
+	w.live(func() {
+		w.themeSection(tk, query, false, !active)
+		w.themeSection(tk, query, true, active)
+	})
 }
 
-func (w *workspace) themeSection(c *ui.Context, tk tokens, dark, active bool) {
+func (w *workspace) themeSection(tk tokens, query *ui.Signal[string], dark, active bool) {
 	title := locales.ThemesLightMode()
 	if dark {
 		title = locales.ThemesDarkMode()
 	}
-	ui.Row(c).Gap(6).Children(func() {
-		ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(tk.Foreground)
+	ui.Row().Style(s.Gap(6)).Children(func() {
+		ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Foreground))
 		if active {
-			ui.Text(c, locales.ThemesActive()).FontSize(11).TextColor(tk.MutedForeground)
+			ui.Text(locales.ThemesActive()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground))
 		}
 	})
 
 	// Column labels: Default over its own card, Built-in over the carousel,
 	// as Rex lays the two out.
-	ui.Row(c).Gap(16).Children(func() {
-		ui.Row(c).Width(themeCardW).Children(func() {
-			ui.Text(c, locales.ThemesDefault()).FontSize(11).TextColor(tk.MutedForeground)
+	ui.Row().Style(s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Width(themeCardW)).Children(func() {
+			ui.Text(locales.ThemesDefault()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground))
 		})
-		ui.Text(c, locales.ThemesBuiltIn()).FontSize(11).TextColor(tk.MutedForeground)
+		ui.Text(locales.ThemesBuiltIn()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground))
 	})
 
-	ui.Row(c).Gap(16).Children(func() {
+	ui.Row().Style(s.Gap(16)).Children(func() {
 		selected := w.appearanceThemeName(dark) == ""
-		w.themeCard(c, tk, "", previewFor(dark, ""), selected, func() {
+		w.themeCard(tk, "", previewFor(dark, ""), selected, func() {
 			w.setTheme(dark, "")
 		})
-		ui.Box(c).Width(1).Height(themeCardH + 4 + themeNameH).Background(tk.Border)
-		w.themeCarousel(c, tk, dark)
+		ui.Box().Style(s.Width(1), s.Height(themeCardH+4+themeNameH), s.Background(tk.Border))
+		w.themeCarousel(tk, query, dark)
 	})
 }
 
-func (w *workspace) themeCarousel(c *ui.Context, tk tokens, dark bool) {
-	entries := catalogFor(dark)
-	if q := strings.ToLower(strings.TrimSpace(w.themeQuery)); q != "" {
-		entries = slices.DeleteFunc(slices.Clone(entries), func(e themeEntry) bool {
+func (w *workspace) themeCarousel(tk tokens, query *ui.Signal[string], dark bool) {
+	// The list follows the query: the rows of the themes that stopped
+	// matching go, the ones that stayed keep their place, and the new ones
+	// come in where they belong.
+	entries := ui.NewMemoFunc(func() []themeEntry {
+		q := strings.ToLower(strings.TrimSpace(query.Get()))
+		all := catalogFor(dark)
+		if q == "" {
+			return all
+		}
+		return slices.DeleteFunc(slices.Clone(all), func(e themeEntry) bool {
 			return !strings.Contains(strings.ToLower(e.name), q)
 		})
-	}
-	if len(entries) == 0 {
-		ui.Text(c, locales.ThemesNone()).FontSize(11).TextColor(tk.MutedForeground).
-			Padding(2, 0, 0, 0)
-		return
-	}
+	}, nil)
 
-	step := themeCardW + themeCardGap
-	state := &w.themeScroll[boolInt(dark)]
-	// Only the cards around the viewport are built: hundreds of themes are
-	// a row long enough to make laying all of them out each frame wasteful.
-	// The window is wider than any settings window, so a fling never
-	// outruns it between frames.
-	const window = 14
-	start := int(state.X/step) - 1
-	if start < 0 {
-		start = 0
-	}
-	end := min(len(entries), start+window)
-	if end == len(entries) && start > 0 {
-		start = max(0, end-window)
-	}
-
-	ui.ScrollHorizontal(c).Height(themeCardH + 4 + themeNameH).
-		FillWidth().TrackScroll(state).Gap(themeCardGap).Children(func() {
-		if start > 0 {
-			ui.Box(c).Width(float32(start)*step - themeCardGap)
-		}
-		for _, e := range entries[start:end] {
-			entry := e
-			selected := w.appearanceThemeName(dark) == entry.name
-			w.themeCard(c, tk, entry.name, previewFor(dark, entry.name), selected, func() {
-				w.setTheme(dark, entry.name)
+	state := w.themeScrollFor(dark)
+	ui.Show(func() bool { return len(entries.Get()) == 0 }, func() {
+		ui.Text(locales.ThemesNone()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.Padding(2, 0, 0, 0))
+	}, func() {
+		ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Height(themeCardH+4+themeNameH), s.Width(s.Fill), s.Gap(themeCardGap)).TrackScroll(state).Children(func() {
+			ui.For(entries, func(e themeEntry) string { return e.name }, func(e themeEntry) {
+				selected := w.appearanceThemeName(dark) == e.name
+				w.themeCard(tk, e.name, previewFor(dark, e.name), selected, func() {
+					w.setTheme(dark, e.name)
+				})
 			})
-		}
-		if rest := len(entries) - end; rest > 0 {
-			ui.Box(c).Width(float32(rest)*step - themeCardGap)
-		}
+		})
 	})
+}
+
+// themeScrollFor is one appearance's carousel position, made the first time
+// the page shows.
+func (w *workspace) themeScrollFor(dark bool) *ui.ScrollState {
+	i := boolInt(dark)
+	if w.themeScroll[i] == nil {
+		w.themeScroll[i] = ui.NewScrollState()
+	}
+	return w.themeScroll[i]
 }
 
 // themeCard is one theme's card: its background, its own text, a prompt in
 // the ANSI colours, the cursor, and the sixteen palette dots, with the name
 // beneath. The chosen card takes a ring in the system's accent.
-func (w *workspace) themeCard(c *ui.Context, tk tokens, name string, pv themePreview, selected bool, pick func()) {
-	ui.Column(c).Width(themeCardW).Gap(4).Children(func() {
+func (w *workspace) themeCard(tk tokens, name string, pv themePreview, selected bool, pick func()) {
+	ui.Column().Style(s.Width(themeCardW), s.Gap(4)).Children(func() {
 		border, width := pv.bg.MixOklab(pv.fg, 0.16), float32(1)
 		if selected {
 			border, width = tk.SystemAccent, 2
 		}
-		card := ui.Column(c).Width(themeCardW).Height(themeCardH).Radius(8).
-			Padding(9).Background(pv.bg).Border(width, border).
-			Cursor(ui.CursorPointer)
+		card := ui.Column().Style(s.Width(themeCardW), s.Height(themeCardH), s.Radius(8), s.Padding(9), s.Background(pv.bg), s.BorderWidth(width), s.BorderColor(border), s.Cursor(s.CursorPointer))
 		card.OnClick(pick).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Text(c, "Aa").FontSize(16).FontWeight(600).
-					TextColor(pv.fg).OnClick(pick)
-				ui.Spacer(c)
-				pill := ui.Row(c).Height(20).Padding(0, 6, 0, 6).Radius(4).
-					Background(pv.palette[0]).OnClick(pick)
+			ui.Row().Style(s.Gap(6)).Children(func() {
+				ui.Text("Aa").Style(s.FontSize(16), s.FontWeight(600), s.TextColor(pv.fg)).OnClick(pick)
+				ui.Spacer()
+				pill := ui.Row().Style(s.Height(20), s.Padding(0, 6, 0, 6), s.Radius(4), s.Background(pv.palette[0])).OnClick(pick)
 				pill.Children(func() {
-					ui.Text(c, "~/").FontSize(11).TextColor(pv.palette[3]).OnClick(pick)
+					ui.Text("~/").Style(s.FontSize(11), s.TextColor(pv.palette[3])).OnClick(pick)
 				})
-				ui.Box(c).Width(10).Height(20).Radius(4).
-					Background(pv.accent).OnClick(pick)
+				ui.Box().Style(s.Width(10), s.Height(20), s.Radius(4), s.Background(pv.accent)).OnClick(pick)
 			})
-			ui.Spacer(c)
-			ui.Row(c).Gap(2).Children(func() {
+			ui.Spacer()
+			ui.Row().Style(s.Gap(2)).Children(func() {
 				for _, col := range pv.palette {
-					ui.Box(c).Width(6).Height(6).Radius(3).Background(col)
+					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(col))
 				}
 			})
 		})
@@ -351,7 +347,6 @@ func (w *workspace) themeCard(c *ui.Context, tk tokens, name string, pv themePre
 		if selected {
 			color = tk.Foreground
 		}
-		ui.Text(c, label).Width(themeCardW).FontSize(11).TextColor(color).
-			TextAlign(ui.Center).SingleLine()
+		ui.Text(label).Style(s.Width(themeCardW), s.FontSize(11), s.TextColor(color), s.TextAlign(s.Center), s.SingleLine(true))
 	})
 }

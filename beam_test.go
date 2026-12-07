@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,12 +39,11 @@ func beamAt(dark bool, phase float32, still bool) *image.RGBA {
 // beamFrame draws the card with or without the light, so a test can compare
 // the two.
 func beamFrame(dark bool, phase float32, still, lit bool) *image.RGBA {
-	tk := defaultTokens(dark, ui.RGB(0xac, 0x46, 0xea))
+	tk := defaultTokens(dark, s.RGB(0xac, 0x46, 0xea))
 	now := time.Unix(0, int64(float64(beamCycle)*float64(phase)))
-	view := func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(0x0e, 0x0e, 0x10)).Padding(20).Children(func() {
-			card := ui.Box(c).Width(300).Height(200).Radius(windowRadius).Clip().
-				Background(tk.Background)
+	view := func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0x0e, 0x0e, 0x10)), s.Padding(20)).Children(func() {
+			card := ui.Box().Style(s.Width(300), s.Height(200), s.Radius(windowRadius), s.Overflow(s.Clip), s.Background(tk.Background))
 			if lit {
 				card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 					paintPaneBeam(p, r, tk, true, now, still, time.Time{})
@@ -123,19 +123,21 @@ func TestBeamStaysOnTheBorder(t *testing.T) {
 // paint itself has to see the work is over, or a turn that ends without an
 // event leaves its light running for good.
 func TestBeamStopsWhenTheWorkEndsWithoutARebuild(t *testing.T) {
-	tk := defaultTokens(true, ui.RGB(0xac, 0x46, 0xea))
-	p := &pane{outAt: time.Now()}
+	tk := defaultTokens(true, s.RGB(0xac, 0x46, 0xea))
+	// The tester's clock starts at a fixed time; the beam's ease-in reads
+	// the painter's clock, so its start is set there too.
+	p := &pane{outAt: time.Now(), beamStart: time.Unix(1_000_000, 0)}
 	p.activity = &agentActivity{State: activityWorking}
-	view := func(c *ui.Context) {
-		ui.Column(c).Fill().Background(ui.RGB(0x0e, 0x0e, 0x10)).Padding(20).Children(func() {
-			card := ui.Box(c).Width(300).Height(200).Radius(windowRadius).Clip().
-				Background(tk.Background)
+	view := func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0x0e, 0x0e, 0x10)), s.Padding(20)).Children(func() {
+			card := ui.Box().Style(s.Width(300), s.Height(200), s.Radius(windowRadius), s.Overflow(s.Clip), s.Background(tk.Background))
 			if p.working() {
 				start := p.beamStart
 				card.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 					if !p.working() {
 						return
 					}
+					pt.RepaintNext()
 					paintPaneBeam(pt, r, tk, true, pt.Now(), false, start)
 				})
 			}

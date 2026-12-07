@@ -19,6 +19,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/loading"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -1848,33 +1849,56 @@ func (w *workspace) closeCommitDialog() {
 // checkout holds work that has not been committed, and the description
 // GitHub shows with the pull request. Both open holding what the pane's
 // agent wrote, so the user reads them before they are pushed.
-func (w *workspace) commitDialog(c *ui.Context, tk tokens) {
-	dialogFrame(c, tk, &w.commitOpen, 480, func() {
-		dialogHeading(c, tk, locales.WorktreePRDialogTitle(), w.commitHint)
-		dialogBody(c, func() {
+func (w *workspace) commitDialog(tk tokens) {
+	w.dialogFrame(tk, &w.commitOpen, 480, func() {
+		dialogHeading(tk, locales.WorktreePRDialogTitle(), w.commitHint)
+		dialogBody(func() {
 			if w.commitNeeds {
-				dialogLabel(c, tk, locales.CommitMessageTitle())
-				in := dialogInput(c, tk, &w.commitText, locales.CommitMessagePlaceholder()).AutoFocus()
-				in.OnSubmit(func() { w.submitCommitMessage() })
+				dialogLabel(tk, locales.CommitMessageTitle())
+				dialogSubmit(w.dialogInput(tk, &w.commitText, locales.CommitMessagePlaceholder()).AutoFocus(),
+					w.submitCommitMessage)
 			}
-			dialogLabel(c, tk, locales.WorktreePRBodyLabel())
-			body := ui.TextArea(c, &w.prBody).FillWidth().Height(88).FontSize(13).
-				Padding(8, 10).Radius(chromeRadius).
-				Background(tk.Foreground.Alpha(0.06)).
-				Border(1, tk.Foreground.Alpha(0.12)).
-				Placeholder(locales.WorktreePRBodyPlaceholder()).
-				PlaceholderColor(tk.MutedForeground).
+			dialogLabel(tk, locales.WorktreePRBodyLabel())
+			body := ui.TextArea(w.field(&w.prBody)).
+				Placeholder(locales.WorktreePRBodyPlaceholder()).Style(style.Width(style.Fill), style.Height(88), style.FontSize(13), style.Padding(8, 10), style.Radius(chromeRadius), style.Background(tk.Foreground.Alpha(0.06)), style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.12)), style.PlaceholderColor(tk.MutedForeground)).
 				FocusRingColor(alpha(tk.Foreground, 0.35))
 			if !w.commitNeeds {
 				body.AutoFocus()
 			}
-			dialogError(c, tk, w.commitErr)
+			// The line a refused press wrote comes and goes while the
+			// dialog stays as it is, so the fields keep the caret.
+			w.live(func() { dialogError(tk, w.commitErr) })
 		})
-		dialogFooter(c, tk,
+		dialogFooter(tk,
 			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: w.cancelCommitMessage},
 			dialogAction{label: locales.WorktreeOpenPR(), kind: dialogPrimary, run: w.submitCommitMessage},
 		)
 	})
+}
+
+// dialogSubmit makes the Return key in a dialog's field answer the dialog, as
+// the field it was in 1.0's immediate-mode form did. The shared field hands
+// back a plain element, so the key is taken before the field's own editing.
+func dialogSubmit(el ui.Element, run func()) ui.Element {
+	return el.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key != ui.KeyEnter || k.Mods != 0 {
+			return false
+		}
+		run()
+		return true
+	})
+}
+
+// toggleField turns a check box's bool into the signal 1.0's check boxes take,
+// as field does for a text, and writes what the user set back into the bool.
+// The bool it starts from is the app's, so the box opens checked or not as the
+// app made it, and what the user does is what the app reads when it answers.
+func (w *workspace) toggleField(p *bool) *ui.Signal[bool] {
+	sig := ui.NewSignal(*p)
+	ui.WatchFunc(sig.Get, func(v, _ bool) {
+		*p = v
+	}, nil)
+	return sig
 }
 
 // mergePullRequest merges the PR on GitHub and fast-forwards the local base
@@ -2116,24 +2140,24 @@ func (w *workspace) confirmArchiveWorktree(p *pane) {
 // archiveWorktreeDialog asks about one worktree: the branch it keeps and the
 // files that go with the folder. The body is one line; the destructive
 // consequences that are not obvious carry the danger colour.
-func (w *workspace) archiveWorktreeDialog(c *ui.Context, tk tokens) {
+func (w *workspace) archiveWorktreeDialog(tk tokens) {
 	p := w.archiveTarget
 	if p == nil {
 		return
 	}
-	dialogFrame(c, tk, &w.archiveOpen, 430, func() {
-		dialogHeading(c, tk, locales.WorktreeArchiveTitle(), w.archiveBranch)
-		dialogBody(c, func() {
-			ui.Text(c, locales.WorktreeArchiveBody()).
-				FontSize(13).TextColor(tk.MutedForeground).Width(0).MinWidthPercent(100)
+	w.dialogFrame(tk, &w.archiveOpen, 430, func() {
+		dialogHeading(tk, locales.WorktreeArchiveTitle(), w.archiveBranch)
+		dialogBody(func() {
+			ui.Text(locales.WorktreeArchiveBody()).
+				Style(style.FontSize(13), style.TextColor(tk.MutedForeground), style.Width(0), style.MinWidth(style.Percent(100)))
 			if w.archiveDirty {
-				dialogWarning(c, tk, locales.WorktreeArchiveDirty())
+				dialogWarning(tk, locales.WorktreeArchiveDirty())
 			}
 			if w.archiveIgnored {
-				dialogWarning(c, tk, locales.WorktreeArchiveIgnored())
+				dialogWarning(tk, locales.WorktreeArchiveIgnored())
 			}
 		})
-		dialogFooter(c, tk,
+		dialogFooter(tk,
 			dialogAction{label: locales.Cancel(), kind: dialogQuiet, auto: true, run: func() {
 				w.archiveOpen = false
 			}},
@@ -2872,26 +2896,33 @@ func (w *workspace) cancelWorktreeCreate() {
 
 // worktreeCreateDialog is the W prompt: a branch name and whether the
 // project's uncommitted changes move with the pane.
-func (w *workspace) worktreeCreateDialog(c *ui.Context, tk tokens) {
-	dialogFrame(c, tk, &w.worktreeCreateOpen, 480, func() {
-		dialogHeading(c, tk, locales.WorktreeCreateTitle(), "")
-		dialogBody(c, func() {
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				dialogLabel(c, tk, locales.WorktreeCreateName())
-				in := dialogInput(c, tk, &w.worktreeCreateName,
-					locales.WorktreeCreateNamePlaceholder()).AutoFocus()
-				in.OnSubmit(func() { w.submitWorktreeCreate() })
+func (w *workspace) worktreeCreateDialog(tk tokens) {
+	w.dialogFrame(tk, &w.worktreeCreateOpen, 480, func() {
+		dialogHeading(tk, locales.WorktreeCreateTitle(), "")
+		dialogBody(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+				dialogLabel(tk, locales.WorktreeCreateName())
+				dialogSubmit(w.dialogInput(tk, &w.worktreeCreateName,
+					locales.WorktreeCreateNamePlaceholder()).AutoFocus(), w.submitWorktreeCreate)
 			})
+			// The check box is the app's own field, so it is given the
+			// signal the toolkit sets and the field follows it.
+			carry := w.toggleField(&w.worktreeCreateCarry)
 			if w.worktreeCreateFiles > 0 {
-				ui.Checkbox(c, &w.worktreeCreateCarry,
+				ui.Checkbox(carry,
 					locales.WorktreeCreateCarry(strconv.Itoa(w.worktreeCreateFiles)))
 			}
-			if w.worktreeCreateHint != "" {
-				ui.Text(c, w.worktreeCreateHint).FontSize(12).TextColor(tk.Waiting).
-					Width(0).MinWidthPercent(100)
-			}
+			// The line about the project's other panes is read as the
+			// dialog opens; one written later shows without remaking the
+			// field above it.
+			w.live(func() {
+				if w.worktreeCreateHint != "" {
+					ui.Text(w.worktreeCreateHint).Style(style.FontSize(12), style.TextColor(tk.Waiting), style.Width(0), style.MinWidth(style.Percent(
+						100)))
+				}
+			})
 		})
-		dialogFooter(c, tk,
+		dialogFooter(tk,
 			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: w.cancelWorktreeCreate},
 			dialogAction{label: locales.WorktreeCreateConfirm(), kind: dialogPrimary, run: w.submitWorktreeCreate},
 		)
@@ -2960,15 +2991,16 @@ func (w *workspace) cancelRenameBranch() {
 	w.invalidate()
 }
 
-func (w *workspace) renameBranchDialog(c *ui.Context, tk tokens) {
-	dialogFrame(c, tk, &w.renameOpen, 420, func() {
-		dialogHeading(c, tk, locales.WorktreeRenameTitle(), "")
-		dialogBody(c, func() {
-			in := dialogInput(c, tk, &w.renameText, "").AutoFocus()
-			in.OnSubmit(func() { w.submitRenameBranch() })
-			dialogError(c, tk, w.renameErr)
+func (w *workspace) renameBranchDialog(tk tokens) {
+	w.dialogFrame(tk, &w.renameOpen, 420, func() {
+		dialogHeading(tk, locales.WorktreeRenameTitle(), "")
+		dialogBody(func() {
+			dialogSubmit(w.dialogInput(tk, &w.renameText, "").AutoFocus(), w.submitRenameBranch)
+			// A name already taken is said under the field, which stays
+			// where it is so the next try keeps the caret.
+			w.live(func() { dialogError(tk, w.renameErr) })
 		})
-		dialogFooter(c, tk,
+		dialogFooter(tk,
 			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: w.cancelRenameBranch},
 			dialogAction{label: locales.WorktreeRenameConfirm(), kind: dialogPrimary, run: w.submitRenameBranch},
 		)
@@ -3295,44 +3327,42 @@ func (w *workspace) leaveWorktreeAfter(p *pane, confirmed bool) {
 // opens the worktree menu, where leaving the checkout sits. Leaving is
 // rare, so it shares the chip instead of holding a button of its own, and
 // while it runs the whole chip becomes the spinner. bg is the chip's fill,
-// ui.Transparent for the quiet chip that tints as the pointer crosses it,
+// style.Transparent for the quiet chip that tints as the pointer crosses it,
 // and fg colours its label and chevron.
-func (w *workspace) worktreeActionChip(c *ui.Context, tk tokens, p *pane, bg, fg ui.Color,
+func (w *workspace) worktreeActionChip(tk tokens, p *pane, bg, fg style.Color,
 	hint string, action func(), label func()) {
-	quiet := bg == ui.Transparent
-	group := ui.Row(c).Height(22).Radius(headerRadius).Center().
-		Border(1, ui.Transparent)
+	quiet := bg == style.Transparent
+	group := ui.Row().Style(style.Height(22), style.Radius(headerRadius), style.Align(style.Center), style.Justify(style.Center), style.BorderWidth(1), style.BorderColor(style.Transparent))
 	if quiet {
 		// The quiet chip is a raised tag of its own, as leaf's chips are,
 		// rather than a surface that only appears under the pointer: the
 		// header always says where the checkout is.
-		group = badge(c, group, tk, group.Hovered())
+		group = badge(group, tk, false)
 	} else {
 		// The merge chip's fill is its status: green can merge, amber is
 		// still checking, red is blocked. Easing the fill lets a check
 		// finishing turn the button rather than swap it.
-		group = group.Background(group.AnimateColor("worktreeChipFill", bg,
-			ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}))
+		group = group.Style(style.Background(bg),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}))
 	}
 	// Leaving is the chip's own work, not the menu's: the label and the
 	// chevron give way to the spinner in the middle, so the wait reads the
 	// same on every chip that carries the menu instead of sitting in the
 	// chevron's narrow half.
 	if p.worktreeBusy == worktreeBusyLeave {
-		group.Padding(0, 7, 0, 7).Tooltip(locales.WorktreeLeaving()).
-			Children(func() { worktreeSpinner(c, tk, locales.WorktreeLeaving()) })
+		group.Style(style.Padding(0, 7, 0, 7)).Tooltip(locales.WorktreeLeaving()).
+			Children(func() { worktreeSpinner(tk, locales.WorktreeLeaving()) })
 		return
 	}
 	group.Children(func() {
 		// A checkout gexi only found has no Leave menu: the chip is one
 		// press, so it takes the whole pill.
 		detected := p.Worktree != nil && p.Worktree.Detected
-		main := ui.Row(c).Height(22).Padding(0, 6, 0, 8).
-			Center().Cursor(ui.CursorPointer).Tooltip(hint).OnClick(action)
+		main := ui.Row().Style(style.Height(22), style.Padding(0, 6, 0, 8), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(hint).OnClick(action)
 		if detected {
-			main = main.Padding(0, 8, 0, 8).Radius(headerRadius)
+			main = main.Style(style.Padding(0, 8, 0, 8), style.Radius(headerRadius))
 		} else {
-			main = main.Radius(headerRadius)
+			main = main.Style(style.Radius(headerRadius))
 		}
 		main.Children(label)
 		if detected {
@@ -3344,41 +3374,38 @@ func (w *workspace) worktreeActionChip(c *ui.Context, tk tokens, p *pane, bg, fg
 		if !quiet {
 			rule = fg.Alpha(0.28)
 		}
-		ui.Box(c).Width(1).Height(12).Background(rule)
+		ui.Box().Style(style.Width(1), style.Height(12), style.Background(rule))
 		chevron := fg
 		if quiet {
 			// The chevron is a secondary press: it stays quieter than
 			// the label it follows.
 			chevron = tk.MutedForeground
 		}
-		w.worktreeMenuSegment(c, tk, p, chevron)
+		w.worktreeMenuSegment(tk, p, chevron)
 	})
 }
 
 // worktreeMenuSegment is the chevron half of worktreeActionChip.
-func (w *workspace) worktreeMenuSegment(c *ui.Context, tk tokens, p *pane, fg ui.Color) {
-	seg := ui.Row(c).Width(18).Height(22).Radius(headerRadius).
-		Center().Cursor(ui.CursorPointer).Tooltip(locales.WorktreeLeaveHint())
+func (w *workspace) worktreeMenuSegment(tk tokens, p *pane, fg style.Color) {
+	seg := ui.Row().Style(style.Width(18), style.Height(22), style.Radius(headerRadius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(locales.WorktreeLeaveHint())
 	wt := p.Worktree
 	seg.PopoverMenuButton(func(m *ui.Menu) {
 		// Renaming after a pull request exists would detach the branch from
 		// its PR, so it is only offered while the branch is still local.
-		if m.Item(locales.WorktreeRename()).
-			Disabled(wt == nil || wt.busy != "" || wt.PR != 0 || wt.State == worktreeMerged).Chosen() {
-			w.promptRenameBranch(p)
-		}
+		m.Item(locales.WorktreeRename()).
+			Disabled(wt == nil || wt.busy != "" || wt.PR != 0 || wt.State == worktreeMerged).
+			OnClick(func() { w.promptRenameBranch(p) })
 		m.Separator()
-		if m.Item(locales.WorktreeLeave()).Disabled(wt == nil || wt.busy != "").Chosen() {
-			w.promptLeaveWorktree(p)
-		}
+		m.Item(locales.WorktreeLeave()).Disabled(wt == nil || wt.busy != "").
+			OnClick(func() { w.promptLeaveWorktree(p) })
 	}, ui.PopoverMenuButtonOptions{
-		Panel: func(panel ui.Element) { menuPanel(panel, c, tk) },
-		Item:  func(item ui.Element) { menuItemLook(c, item, tk) },
+		Panel: menuPanelStyle(tk),
+		Item:  menuItemStyle(),
 	}).Children(func() {
 		if src := iconSource("chevron-down", colorHex(fg)); src != nil {
 			// The glyph sits inside the button: the press has to reach
 			// the segment so its menu opens.
-			ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
+			imageOf(src).Style(style.Width(10), style.Height(10)).IgnoreInput(true)
 		}
 	})
 }
@@ -3685,24 +3712,50 @@ type worktreeSlot struct{ pane string }
 // paneWorktreeButton is the worktree control in the pane header. It makes a
 // worktree for the pane; once it has one, the same slot shows PR / Merge
 // instead.
-func (w *workspace) paneWorktreeButton(c *ui.Context, tk tokens, p *pane) {
+func (w *workspace) paneWorktreeButton(tk tokens, p *pane) {
 	// The W button makes a checkout for the pull request that follows it. A
 	// repository gexi has no pull requests on keeps the button off. A pane
 	// already in a checkout keeps its chip, so it can still leave.
-	if p.Worktree == nil && !w.canPR(p.dir()) {
-		return
+	ui.Show(func() bool {
+		w.revision().Get()
+		return p.Worktree != nil || w.canPR(p.dir())
+	}, func() {
+		slot := ui.Row().Key("worktree-slot:"+p.ID).Style(
+			// The control rises into the header and settles away from it as
+			// the work gives it a checkout or takes it back.
+			ui.Animate(&ui.Transition{
+				Animation: ui.Animation{Duration: chipMotion, Ease: ui.EaseOut},
+				Pose:      true,
+				Opacity:   true,
+				Match:     worktreeSlot{p.ID},
+			}),
+			style.Enter(style.Opacity(0), style.Y(2)),
+			style.Exit(style.Opacity(0), style.Y(-2)),
+		)
+		slot.Children(func() {
+			// The control is one form while the pane has no checkout, and
+			// another once it has: W, a wait, the branch, PR, Merge,
+			// Archive. A form is made as the pane reaches it, and takes its
+			// place in the same slot.
+			ui.DynamicOn(func() string {
+				w.revision().Get()
+				return w.worktreeChipKey(p)
+			}, func(string) {
+				w.paneWorktreeForm(tk, p)
+			})
+		})
+	})
+}
+
+// worktreeChipKey is everything the header control shows: the form it is in
+// and the words in it, so it is made again as either changes and left alone
+// while both stay as they are.
+func (w *workspace) worktreeChipKey(p *pane) string {
+	key := w.worktreeChipForm(p)
+	if p.Worktree == nil {
+		return key
 	}
-	slot := ui.Row(c.Key("worktree-slot:" + p.ID + ":" + w.worktreeChipForm(p)))
-	slot.Transition(ui.ElementTransition{
-		Duration: chipMotion,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{Y: 2},
-		Exit:     &ui.Motion{Y: -2},
-		Match:    worktreeSlot{p.ID},
-	})
-	slot.Children(func() {
-		w.paneWorktreeForm(c, tk, p)
-	})
+	return key + "|" + p.Worktree.Branch + "|" + strconv.Itoa(p.Worktree.PR)
 }
 
 // worktreeChipForm is which of the header control's forms the pane is in.
@@ -3740,7 +3793,9 @@ func (w *workspace) worktreeChipForm(p *pane) string {
 	return "pr:" + wt.State
 }
 
-func (w *workspace) paneWorktreeForm(c *ui.Context, tk tokens, p *pane) {
+// paneWorktreeForm is one form of the header control, made as the pane reaches
+// it (worktreeChipKey).
+func (w *workspace) paneWorktreeForm(tk tokens, p *pane) {
 	if p.Worktree == nil {
 		// WD, not the whole word: the control sits in a row of icons and
 		// tags, and two letters keep it the width of the ones beside it.
@@ -3752,21 +3807,18 @@ func (w *workspace) paneWorktreeForm(c *ui.Context, tk tokens, p *pane) {
 			busy = locales.WorktreeCreating()
 			action = func() {}
 		}
-		el := ui.Row(c).Height(chipHeight).Padding(0, chipPadX).Radius(chipRadius).
-			Border(1, ui.Transparent).
-			Center().Cursor(ui.CursorPointer).Tooltip(hint)
-		el = badge(c, el, tk, el.Hovered())
+		el := ui.Row().Style(style.Height(chipHeight), style.Padding(0, chipPadX), style.Radius(chipRadius), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(hint)
+		el = badge(el, tk, false)
 		el.OnClick(action).Children(func() {
 			if busy != "" {
-				worktreeSpinner(c, tk, busy)
+				worktreeSpinner(tk, busy)
 				return
 			}
-			ui.Text(c, label).FontSize(chipFont).FontWeight(600).
-				TextColor(tk.Foreground).OnClick(action)
+			ui.Text(label).Style(style.FontSize(chipFont), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
 		})
 		return
 	}
-	w.worktreeButtonView(c, tk, p)
+	w.worktreeButtonView(tk, p)
 }
 
 // worktreeButtonView is the PR control in the pane header, left of the pane
@@ -3775,19 +3827,16 @@ func (w *workspace) paneWorktreeForm(c *ui.Context, tk tokens, p *pane) {
 // would not merge it, and otherwise merges on the press. After the merge it
 // becomes Archive, which clears the pane and its checkout away. Each form
 // carries the worktree menu on its right, where leaving the checkout sits.
-func (w *workspace) worktreeButtonView(c *ui.Context, tk tokens, p *pane) {
+func (w *workspace) worktreeButtonView(tk tokens, p *pane) {
 	wt := p.Worktree
 	// The checkout can be deleted while gexi runs. There is no git work to
 	// offer then, only a way to clear the binding and find the worktree page.
 	if !worktreeCheckoutExists(wt) {
 		action := func() { w.dropGoneWorktree(p) }
-		el := ui.Row(c).Height(chipHeight).Padding(0, chipPadX).Radius(chipRadius).
-			Border(1, ui.Transparent).
-			Center().Cursor(ui.CursorPointer).Tooltip(locales.WorktreeGoneHint())
-		el = badge(c, el, tk, el.Hovered())
+		el := ui.Row().Style(style.Height(chipHeight), style.Padding(0, chipPadX), style.Radius(chipRadius), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(locales.WorktreeGoneHint())
+		el = badge(el, tk, false)
 		el.OnClick(action).Children(func() {
-			ui.Text(c, locales.WorktreeGone()).FontSize(chipFont).FontWeight(600).
-				TextColor(tk.MutedForeground).OnClick(action)
+			ui.Text(locales.WorktreeGone()).Style(style.FontSize(chipFont), style.FontWeight(600), style.TextColor(tk.MutedForeground)).OnClick(action)
 		})
 		return
 	}
@@ -3796,10 +3845,9 @@ func (w *workspace) worktreeButtonView(c *ui.Context, tk tokens, p *pane) {
 		// sitting beside them: the label is the button's own and reads as
 		// one control while it works. Archiving runs while the checkout is
 		// already merged, so this comes before the Archive form.
-		worktreeChip(c, tk).OnClick(func() {}).
+		worktreeChip(tk).OnClick(func() {}).
 			Tooltip(busy).Children(func() {
-			ui.Text(c, busy).FontSize(chipFont).FontWeight(600).
-				TextColor(tk.Foreground).SingleLine()
+			ui.Text(busy).Style(style.FontSize(chipFont), style.FontWeight(600), style.TextColor(tk.Foreground), style.SingleLine(true))
 		})
 		return
 	}
@@ -3807,10 +3855,9 @@ func (w *workspace) worktreeButtonView(c *ui.Context, tk tokens, p *pane) {
 		// There is no pull request to open, so the chip is the checkout
 		// itself: its branch, and the menu that renames or leaves it. The
 		// branch's own press shows the folder, which is where the work is.
-		w.worktreeActionChip(c, tk, p, ui.Transparent, tk.Foreground, wt.Path,
+		w.worktreeActionChip(tk, p, style.Transparent, tk.Foreground, wt.Path,
 			func() { openPath(wt.Path) }, func() {
-				ui.Text(c, wt.Branch).FontSize(11).FontWeight(600).
-					TextColor(tk.Foreground).SingleLine()
+				ui.Text(wt.Branch).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground), style.SingleLine(true))
 			})
 		return
 	}
@@ -3818,39 +3865,43 @@ func (w *workspace) worktreeButtonView(c *ui.Context, tk tokens, p *pane) {
 		if wt.Detected {
 			// gexi does not own this checkout, so there is nothing to
 			// archive; the merged pull request itself stays reachable.
-			w.pullRequestChip(c, tk, p, true)
+			w.pullRequestChip(tk, p, true)
 			return
 		}
 		action := func() { w.archiveMergedWorktree(p) }
-		w.worktreeActionChip(c, tk, p, ui.Transparent, tk.Foreground,
+		w.worktreeActionChip(tk, p, style.Transparent, tk.Foreground,
 			locales.WorktreeArchiveHint(), action, func() {
-				ui.Text(c, locales.WorktreeArchive()).FontSize(11).FontWeight(600).
-					TextColor(tk.Foreground).OnClick(action)
+				ui.Text(locales.WorktreeArchive()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
 			})
 		return
 	}
 	if wt.PR == 0 {
 		action := func() { w.createPullRequest(p) }
-		w.worktreeActionChip(c, tk, p, ui.Transparent, tk.Foreground,
+		w.worktreeActionChip(tk, p, style.Transparent, tk.Foreground,
 			wt.Branch+" → "+wt.Base, action, func() {
-				ui.Text(c, locales.WorktreePR()).FontSize(11).FontWeight(600).
-					TextColor(tk.Foreground).OnClick(action)
+				ui.Text(locales.WorktreePR()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
 			})
 		return
 	}
 	// The menu sits on the chip farthest right: Merge while it shows, the
-	// pull request itself otherwise.
-	w.pullRequestChip(c, tk, p, wt.State != "open")
-	if wt.State == "open" {
-		w.mergeChip(c, tk, p)
-	}
+	// pull request itself otherwise. What the pull request's own means — the
+	// checks, the review, whether GitHub would merge it — changes while the
+	// chip says it, so the chips are read as the app has it now.
+	w.live(func() {
+		wt := p.Worktree
+		if wt == nil {
+			return
+		}
+		w.pullRequestChip(tk, p, wt.State != "open")
+		if wt.State == "open" {
+			w.mergeChip(tk, p)
+		}
+	})
 }
 
-func worktreeChip(c *ui.Context, tk tokens) ui.Element {
-	el := ui.Row(c).Height(chipHeight).Padding(0, chipPadX).Radius(chipRadius).
-		Border(1, ui.Transparent).
-		Center().Cursor(ui.CursorPointer)
-	return badge(c, el, tk, el.Hovered())
+func worktreeChip(tk tokens) ui.Element {
+	el := ui.Row().Style(style.Height(chipHeight), style.Padding(0, chipPadX), style.Radius(chipRadius), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
+	return badge(el, tk, false)
 }
 
 func worktreeBusyLabel(wt *paneWorktree) string {
@@ -3879,7 +3930,7 @@ func worktreeBusyLabelOf(busy string) string {
 // pullRequestChip shows the number and opens the page, as Conductor's #8376 ↗.
 // onItsOwn says no Merge button follows it, so the chip carries the
 // worktree menu itself.
-func (w *workspace) pullRequestChip(c *ui.Context, tk tokens, p *pane, onItsOwn bool) {
+func (w *workspace) pullRequestChip(tk tokens, p *pane, onItsOwn bool) {
 	wt := p.Worktree
 	action := func() {
 		w.refreshWorktree(p)
@@ -3888,16 +3939,15 @@ func (w *workspace) pullRequestChip(c *ui.Context, tk tokens, p *pane, onItsOwn 
 		}
 	}
 	content := func() {
-		ui.Text(c, "#"+strconv.Itoa(wt.PR)).FontSize(11).FontWeight(600).
-			TextColor(tk.Foreground).OnClick(action)
-		ui.Text(c, "↗").FontSize(10).TextColor(tk.MutedForeground).OnClick(action)
+		ui.Text("#"+strconv.Itoa(wt.PR)).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
+		ui.Text("↗").Style(style.FontSize(10), style.TextColor(tk.MutedForeground)).OnClick(action)
 	}
 	if onItsOwn {
-		w.worktreeActionChip(c, tk, p, ui.Transparent, tk.Foreground,
+		w.worktreeActionChip(tk, p, style.Transparent, tk.Foreground,
 			prStatusHint(wt), action, content)
 		return
 	}
-	worktreeChip(c, tk).Tooltip(prStatusHint(wt)).OnClick(action).Children(content)
+	worktreeChip(tk).Tooltip(prStatusHint(wt)).OnClick(action).Children(content)
 }
 
 // mergeStatus is the short label Conductor puts beside the pull request:
@@ -3943,7 +3993,7 @@ func (w *workspace) mergeStatusOf(s worktreeStatus) (label string, ready, danger
 // stays disabled while GitHub would refuse the merge. A press refreshes the
 // status first, so a check that finished since the last look still lets it
 // through, and one that started failing is said in a flash instead.
-func (w *workspace) mergeChip(c *ui.Context, tk tokens, p *pane) {
+func (w *workspace) mergeChip(tk tokens, p *pane) {
 	wt := p.Worktree
 	label, ready, danger := w.mergeStatus(wt)
 	// The button's colour is the status: green can merge, amber is still
@@ -3964,9 +4014,8 @@ func (w *workspace) mergeChip(c *ui.Context, tk tokens, p *pane) {
 		}
 	}
 	action := func() { w.requestMerge(p) }
-	w.worktreeActionChip(c, tk, p, bg, fg, hint, action, func() {
-		ui.Text(c, locales.WorktreeMerge()).FontSize(11).FontWeight(600).
-			TextColor(fg).OnClick(action)
+	w.worktreeActionChip(tk, p, bg, fg, hint, action, func() {
+		ui.Text(locales.WorktreeMerge()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg)).OnClick(action)
 	})
 }
 
@@ -3997,8 +4046,8 @@ func prStatusHint(wt *paneWorktree) string {
 // worktreeSpinner is a header button at work: loading.dev's morphing square
 // where the label was, so the wait reads as work rather than a truncated
 // word. label names the operation for assistive technology.
-func worktreeSpinner(c *ui.Context, tk tokens, label string) {
-	loading.Morph(c, loading.Options{Size: 12, Color: tk.MutedForeground}).Label(label)
+func worktreeSpinner(tk tokens, label string) {
+	loading.Morph(loading.Options{Size: 12, Color: tk.MutedForeground}).Label(label)
 }
 
 // worktreeStepLabel names one stage in the user's language.

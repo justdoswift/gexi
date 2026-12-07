@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 )
@@ -122,17 +123,17 @@ func beamSmooth(x float32) float32 {
 // beamPair is the two beams of an appearance: the first, and the one half a
 // revolution behind it, which the demo draws a little wider.
 type beamPair struct {
-	first, second ui.Color
+	first, second s.Color
 }
 
 var beamPairDark = beamPair{
-	first:  ui.RGB(239, 68, 68),
-	second: ui.RGB(59, 130, 246),
+	first:  s.RGB(239, 68, 68),
+	second: s.RGB(59, 130, 246),
 }
 
 var beamPairLight = beamPair{
-	first:  ui.RGB(220, 38, 38),
-	second: ui.RGB(37, 99, 235),
+	first:  s.RGB(220, 38, 38),
+	second: s.RGB(37, 99, 235),
 }
 
 // paintPaneBeam draws the beams around the pane's border. r is the pane's box

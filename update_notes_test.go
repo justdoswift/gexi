@@ -143,3 +143,117 @@ func TestUpdateNotesSource(t *testing.T) {
 		t.Fatalf("archive is %q", got)
 	}
 }
+
+// TestNewestReleaseTag picks the newest release of the feed by version, not
+// the newest the feed happens to list first, and orders pre-release suffixes
+// numerically. A beta build of 0.1.0 is newer than the 0.0.194 release, and
+// beta.10 is newer than beta.9.
+func TestNewestReleaseTag(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries []string
+		want    string
+	}{
+		{
+			name:    "a beta of the next version is newer than the release",
+			entries: []string{"v0.0.194", "v0.1.0-beta.1"},
+			want:    "v0.1.0-beta.1",
+		},
+		{
+			name:    "beta.10 comes after beta.9",
+			entries: []string{"v0.1.0-beta.9", "v0.1.0-beta.10"},
+			want:    "v0.1.0-beta.10",
+		},
+		{
+			name:    "a settled release beats its own beta",
+			entries: []string{"v0.1.0-beta.3", "v0.1.0"},
+			want:    "v0.1.0",
+		},
+		{
+			name:    "entries that name no version are skipped",
+			entries: []string{"Release notes", "v0.0.194", "Changelog"},
+			want:    "v0.0.194",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var feed strings.Builder
+			feed.WriteString(`<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">`)
+			for _, e := range tt.entries {
+				feed.WriteString("<entry><title>" + e + "</title></entry>")
+			}
+			feed.WriteString("</feed>")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.WriteString(w, feed.String())
+			}))
+			defer srv.Close()
+
+			got, err := newestReleaseTag(context.Background(), srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Fatalf("newest tag is %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestUpdateNotesSourceBeta reads the manifest of the newest release of all
+// when the beta channel is on: the latest release is always a stable one,
+// and a beta is never it.
+func TestUpdateNotesSourceBeta(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		switch r.URL.Path {
+		case "/releases.atom":
+			io.WriteString(w, `<feed><entry><title>v0.0.194</title></entry><entry><title>v0.1.0-beta.1</title></entry></feed>`)
+		case "/releases/download/v0.1.0-beta.1/update-darwin-arm64.json":
+			io.WriteString(w, `{"version":"0.1.0-beta.1","notes":"### 0.1.0-beta.1\n\n- 测试版。"}`)
+		case "/releases/latest/download/update-darwin-arm64.json":
+			io.WriteString(w, `{"version":"0.0.194","notes":"### 0.0.194\n\n- 正式版。"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	src := updateNotesSource{
+		manifestURL: srv.URL + "/releases/latest/download/update-darwin-arm64.json",
+		atomURL:     srv.URL + "/releases.atom",
+	}
+	body, err := src.Manifest(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(body)
+	body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Version != "0.1.0-beta.1" {
+		t.Fatalf("beta channel read the manifest of %q, want the beta", manifest.Version)
+	}
+	// The settled channel still reads the latest release.
+	body, err = src.Manifest(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewDecoder(body).Decode(&manifest); err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	if manifest.Version != "0.0.194" {
+		t.Fatalf("settled channel read the manifest of %q, want the release", manifest.Version)
+	}
+	if len(asked) != 3 || asked[0] != "/releases.atom" || asked[2] != "/releases/latest/download/update-darwin-arm64.json" {
+		t.Fatalf("requests are %v", asked)
+	}
+}

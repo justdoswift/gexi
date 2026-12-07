@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -814,11 +815,12 @@ func TestWorktreesPageDrawsEveryState(t *testing.T) {
 		ID: "old", ProjectDir: root, Root: root,
 		Path: filepath.Join(t.TempDir(), "old"), Branch: "old-branch",
 	}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Scroll(c).Fill().Children(func() {
-			ui.Column(c).FillWidth().Padding(20, 28, 32, 28).Gap(16).Children(func() {
-				w.worktreesPage(c, tk)
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Padding(20, 28, 32, 28), style.Gap(16)).Children(func() {
+				w.worktreesPage(tk)
 			})
 		})
 	}
@@ -846,14 +848,17 @@ func TestWorktreesPageRowsLeaveWithMotion(t *testing.T) {
 		{ID: "a", ProjectDir: "/tmp/project", Root: "/tmp/project", Path: "/tmp/project/a", Branch: "a-branch"},
 		{ID: "b", ProjectDir: "/tmp/project", Root: "/tmp/project", Path: "/tmp/project/b", Branch: "b-branch"},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Background(tk.Background).Padding(20).Children(func() {
-			settingsCardMotion(c, tk, "project", func() {
-				for i := range w.archived {
-					row := worktreeRow{archived: &w.archived[i]}
-					w.worktreeRowSlot(c, tk, row, i == 0)
-				}
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tk.Background), style.Padding(20)).Children(func() {
+			settingsCardMotion(tk, "project", func() {
+				w.live(func() {
+					for i := range w.archived {
+						row := worktreeRow{archived: &w.archived[i]}
+						w.worktreeRowSlot(tk, row, i == 0)
+					}
+				})
 			})
 		})
 	}, 520, 300)
@@ -861,6 +866,7 @@ func TestWorktreesPageRowsLeaveWithMotion(t *testing.T) {
 	before := inkPixels(tester.Image())
 
 	w.archived = w.archived[:1]
+	w.invalidate()
 	tester.Frame()
 	during := inkPixels(tester.Image())
 	tester.Advance(rowMotion)
@@ -904,6 +910,7 @@ func TestWorktreesPageShowsClearProgress(t *testing.T) {
 
 	// Once the batch is done, the button asks first, in the system's alert.
 	w.archivedClear = nil
+	w.invalidate()
 	tester.Frame()
 	asked := make(chan mygo.MessageOptions, 1)
 	answered := make(chan int, 1)
@@ -942,8 +949,9 @@ func TestArchiveDialogShowsWhatGoes(t *testing.T) {
 		archiveDirty:   true,
 		archiveIgnored: true,
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
-		w.archiveWorktreeDialog(c, themeTokens(c.Theme()))
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		w.archiveWorktreeDialog(themeTokens(c.Theme()))
 	}, 600, 500)
 	tester.Frame()
 	for _, text := range []string{

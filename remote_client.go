@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -463,32 +464,66 @@ func isPairingCode(s string) bool {
 	return true
 }
 
-func (w *workspace) hostDialog(c *ui.Context, tk tokens) {
-	dialogFrame(c, tk, &w.hostOpen, 460, func() {
+func (w *workspace) hostDialog(tk tokens) {
+	w.dialogFrame(tk, &w.hostOpen, 460, func() {
 		// One line, one field. A Mac on the tailnet is picked on the Remote
 		// page and needs nothing typed; this dialog is for an address, and
 		// the code only replaces the field when the host asks for one.
-		dialogHeading(c, tk, locales.RemoteAddTitle(), "")
-		dialogBody(c, func() {
-			if w.hostNeedsCode {
-				dialogInput(c, tk, &w.hostCode, "000000").OnSubmit(func() { w.submitHost() })
-			} else {
-				dialogInput(c, tk, &w.hostAddr, locales.RemoteAddAddressPlaceholder()).
-					OnSubmit(func() { w.submitHost() })
-			}
-			dialogError(c, tk, w.hostErr)
+		dialogHeading(tk, locales.RemoteAddTitle(), "")
+		dialogBody(func() {
+			// The host decides which field it wants, and it says so while
+			// the dialog is open: the address gives way to the code when
+			// the first try comes back asking for one.
+			ui.Show(func() bool {
+				w.revision().Get()
+				return w.hostNeedsCode
+			}, func() {
+				w.hostSubmitOnReturn(w.dialogInput(tk, &w.hostCode, "000000"))
+			}, func() {
+				w.hostSubmitOnReturn(w.dialogInput(tk, &w.hostAddr, locales.RemoteAddAddressPlaceholder()))
+			})
+			// The error is the host's answer to the last try, which arrives
+			// after the dialog is up: the line follows it, and the field
+			// above keeps its text and its caret.
+			ui.DynamicOn(func() string {
+				w.revision().Get()
+				return w.hostErr
+			}, func(message string) {
+				dialogError(tk, message)
+			})
 		})
-		label := locales.RemoteConnect()
-		if w.hostBusy {
-			label = locales.RemoteConnecting()
+		// Connect turns into Connecting while the pairing runs, and back
+		// when it answers: the footer is made again for that one change.
+		ui.DynamicOn(func() bool {
+			w.revision().Get()
+			return w.hostBusy
+		}, func(busy bool) {
+			label := locales.RemoteConnect()
+			if busy {
+				label = locales.RemoteConnecting()
+			}
+			dialogFooter(tk,
+				dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: func() {
+					w.hostOpen = false
+					w.invalidate()
+				}},
+				dialogAction{label: label, kind: dialogPrimary, run: w.submitHost},
+			)
+		})
+	})
+}
+
+// hostSubmitOnReturn pairs the host on Return in the dialog's field. The 1.0
+// input reports its submit to its own owner only, and the dialog's field is
+// made by dialogInput as a plain element, so the key is taken here instead: a
+// handler on the field runs before the field's own, as its submit would.
+func (w *workspace) hostSubmitOnReturn(field *ui.TextInputElement) {
+	field.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key != ui.KeyEnter || k.Mods != 0 {
+			return false
 		}
-		dialogFooter(c, tk,
-			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: func() {
-				w.hostOpen = false
-				w.invalidate()
-			}},
-			dialogAction{label: label, kind: dialogPrimary, run: w.submitHost},
-		)
+		w.submitHost()
+		return true
 	})
 }
 
@@ -553,14 +588,14 @@ func (w *workspace) remoteMenu(m *ui.Menu) {
 	}
 	for _, entry := range w.settings.RemoteHosts {
 		host := entry
-		if m.Item(host.Name + "  " + remoteAddressLabel(host)).Chosen() {
+		m.Item(host.Name + "  " + remoteAddressLabel(host)).OnClick(func() {
 			w.openRemoteHost(host)
-		}
+		})
 	}
 	m.Separator()
-	if m.Item(locales.RemoteAddTitle()).Chosen() {
+	m.Item(locales.RemoteAddTitle()).OnClick(func() {
 		w.openHostDialog()
-	}
+	})
 }
 
 // MARK: the hosts as projects
@@ -1463,21 +1498,34 @@ func remoteLeaveMessage(dirty bool, ahead int, branch string) string {
 // another Mac: the chips the host's header shows, drawn from what its poll
 // brought, with every press going back to the host, since the checkout and
 // its pull request are there.
-func (w *workspace) remoteWorktreeButton(c *ui.Context, tk tokens, p *pane) {
+func (w *workspace) remoteWorktreeButton(tk tokens, p *pane) {
 	link := p.remote
 	if link == nil {
 		return
 	}
-	slot := ui.Row(c.Key("remote-worktree-slot:" + p.ID + ":" + remoteWorktreeChipForm(link)))
-	slot.Transition(ui.ElementTransition{
-		Duration: chipMotion,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{Y: 2},
-		Exit:     &ui.Motion{Y: -2},
-		Match:    worktreeSlot{"remote:" + p.ID},
-	})
-	slot.Children(func() {
-		w.remoteWorktreeForm(c, tk, p)
+	// The control takes a new form as the host's checkout changes, and the
+	// form crosses over in the slot: what the poll brought decides the form,
+	// so the slot follows it rather than being made once.
+	ui.DynamicOn(func() string {
+		w.revision().Get()
+		return remoteWorktreeChipForm(link)
+	}, func(form string) {
+		slot := ui.Row().Key("remote-worktree-slot:" + p.ID + ":" + form)
+		slot.Style(
+			ui.Animate(&ui.Transition{
+				Animation: ui.Animation{Duration: chipMotion, Ease: ui.EaseOut},
+				Position:  true,
+				Size:      true,
+				Colors:    true,
+				Shadow:    true,
+				Match:     worktreeSlot{"remote:" + p.ID},
+			}),
+			style.Enter(style.Y(2)),
+			style.Exit(style.Y(-2)),
+		)
+		slot.Children(func() {
+			w.remoteWorktreeForm(tk, p)
+		})
 	})
 }
 
@@ -1512,7 +1560,17 @@ func remoteWorktreeChipForm(link *remotePaneLink) string {
 	return "pr:" + wt.State
 }
 
-func (w *workspace) remoteWorktreeForm(c *ui.Context, tk tokens, p *pane) {
+// remoteWorktree is the checkout the host last said the pane is in, read as it
+// is now: the poll puts a new one in its place, so a binding that follows it
+// shows what that poll brought.
+func (p *pane) remoteWorktree() *remoteWorktree {
+	if p == nil || p.remote == nil {
+		return nil
+	}
+	return p.remote.worktree
+}
+
+func (w *workspace) remoteWorktreeForm(tk tokens, p *pane) {
 	if p.remote == nil {
 		return
 	}
@@ -1526,17 +1584,14 @@ func (w *workspace) remoteWorktreeForm(c *ui.Context, tk tokens, p *pane) {
 			hint = locales.WorktreeCreating()
 			action = func() {}
 		}
-		el := ui.Row(c).Height(22).Padding(0, 7, 0, 7).Radius(headerRadius).
-			Border(1, ui.Transparent).
-			Center().Cursor(ui.CursorPointer).Tooltip(hint)
-		el = badge(c, el, tk, el.Hovered())
+		el := ui.Row().Style(style.Height(22), style.Padding(0, 7, 0, 7), style.Radius(headerRadius), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(hint)
+		el = badge(el, tk, false)
 		el.OnClick(action).Children(func() {
 			if link.worktreeBusy != "" {
-				worktreeSpinner(c, tk, locales.WorktreeCreating())
+				worktreeSpinner(tk, locales.WorktreeCreating())
 				return
 			}
-			ui.Text(c, label).FontSize(11).FontWeight(600).
-				TextColor(tk.Foreground).OnClick(action)
+			ui.Text(label).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
 		})
 		return
 	}
@@ -1544,71 +1599,64 @@ func (w *workspace) remoteWorktreeForm(c *ui.Context, tk tokens, p *pane) {
 	// to offer then, only the way to clear the binding.
 	if wt.Missing {
 		action := func() { link.conn.paneWorktree(p, "drop") }
-		el := ui.Row(c).Height(22).Padding(0, 7, 0, 7).Radius(headerRadius).
-			Border(1, ui.Transparent).
-			Center().Cursor(ui.CursorPointer).Tooltip(locales.WorktreeGoneHint())
-		el = badge(c, el, tk, el.Hovered())
+		el := ui.Row().Style(style.Height(22), style.Padding(0, 7, 0, 7), style.Radius(headerRadius), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(locales.WorktreeGoneHint())
+		el = badge(el, tk, false)
 		el.OnClick(action).Children(func() {
-			ui.Text(c, locales.WorktreeGone()).FontSize(11).FontWeight(600).
-				TextColor(tk.MutedForeground).OnClick(action)
+			ui.Text(locales.WorktreeGone()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.MutedForeground)).OnClick(action)
 		})
 		return
 	}
 	if wt.State == worktreeMerged {
 		if wt.Detected {
-			w.remotePullRequestChip(c, tk, p, wt, true)
+			w.remotePullRequestChip(tk, p, wt, true)
 			return
 		}
 		action := func() { link.conn.paneWorktree(p, "archive") }
-		w.remoteWorktreeActionChip(c, tk, p, wt, ui.Transparent, tk.Foreground,
+		w.remoteWorktreeActionChip(tk, p, wt, nil, tk.Foreground,
 			locales.WorktreeArchiveHint(), action, func() {
-				ui.Text(c, locales.WorktreeArchive()).FontSize(11).FontWeight(600).
-					TextColor(tk.Foreground).OnClick(action)
+				ui.Text(locales.WorktreeArchive()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
 			})
 		return
 	}
 	if busy := worktreeBusyLabelOf(wt.Busy); busy != "" {
-		worktreeChip(c, tk).OnClick(func() {}).Tooltip(busy).Children(func() {
-			ui.Text(c, busy).FontSize(11).FontWeight(600).
-				TextColor(tk.Foreground).SingleLine()
+		worktreeChip(tk).OnClick(func() {}).Tooltip(busy).Children(func() {
+			ui.Text(busy).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground), style.SingleLine(true))
 		})
 		return
 	}
 	if wt.PR == 0 {
 		action := func() { link.conn.paneWorktree(p, "pr") }
-		w.remoteWorktreeActionChip(c, tk, p, wt, ui.Transparent, tk.Foreground,
+		w.remoteWorktreeActionChip(tk, p, wt, nil, tk.Foreground,
 			wt.Branch+" → "+wt.Base, action, func() {
-				ui.Text(c, locales.WorktreePR()).FontSize(11).FontWeight(600).
-					TextColor(tk.Foreground).OnClick(action)
+				ui.Text(locales.WorktreePR()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
 			})
 		return
 	}
-	w.remotePullRequestChip(c, tk, p, wt, wt.State != "open")
+	w.remotePullRequestChip(tk, p, wt, wt.State != "open")
 	if wt.State == "open" {
-		w.remoteMergeChip(c, tk, p, wt)
+		w.remoteMergeChip(tk, p, wt)
 	}
 }
 
 // remotePullRequestChip shows the number and opens the page here, where it
 // is read, as Conductor's #8376 ↗. onItsOwn says no Merge button follows it,
 // so the chip carries the worktree menu itself.
-func (w *workspace) remotePullRequestChip(c *ui.Context, tk tokens, p *pane, wt *remoteWorktree, onItsOwn bool) {
+func (w *workspace) remotePullRequestChip(tk tokens, p *pane, wt *remoteWorktree, onItsOwn bool) {
 	action := func() {
 		if wt.URL != "" {
 			openPath(wt.URL)
 		}
 	}
 	content := func() {
-		ui.Text(c, "#"+strconv.Itoa(wt.PR)).FontSize(11).FontWeight(600).
-			TextColor(tk.Foreground).OnClick(action)
-		ui.Text(c, "↗").FontSize(10).TextColor(tk.MutedForeground).OnClick(action)
+		ui.Text("#"+strconv.Itoa(wt.PR)).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(tk.Foreground)).OnClick(action)
+		ui.Text("↗").Style(style.FontSize(10), style.TextColor(tk.MutedForeground)).OnClick(action)
 	}
 	hint := remotePRStatusHint(wt)
 	if onItsOwn {
-		w.remoteWorktreeActionChip(c, tk, p, wt, ui.Transparent, tk.Foreground, hint, action, content)
+		w.remoteWorktreeActionChip(tk, p, wt, nil, tk.Foreground, hint, action, content)
 		return
 	}
-	worktreeChip(c, tk).Tooltip(hint).OnClick(action).Children(content)
+	worktreeChip(tk).Tooltip(hint).OnClick(action).Children(content)
 }
 
 // remotePRStatusHint is the tip over the pull request chip: the host's own
@@ -1640,51 +1688,61 @@ func remotePRStatusHint(wt *remoteWorktree) string {
 // remoteMergeChip is the filled Merge button, coloured by the status the
 // host's refresh brought: green can merge, amber is still checking, red is
 // blocked.
-func (w *workspace) remoteMergeChip(c *ui.Context, tk tokens, p *pane, wt *remoteWorktree) {
-	label, ready, danger := w.mergeStatusOf(wt.status())
-	bg := tk.Waiting
-	if ready {
-		bg = tk.Working
-	} else if danger {
-		bg = tk.Danger
+func (w *workspace) remoteMergeChip(tk tokens, p *pane, wt *remoteWorktree) {
+	// The checks finish while the pull request stands open, and the host's
+	// poll is what says so: the fill reads the checkout it last brought, so
+	// the chip turns as they do.
+	fill := func() style.Color {
+		w.revision().Get()
+		_, ready, danger := w.mergeStatusOf(p.remoteWorktree().status())
+		switch {
+		case ready:
+			return tk.Working
+		case danger:
+			return tk.Danger
+		}
+		return tk.Waiting
 	}
+	// The status word is the hint's, not the button's: the button always
+	// says Merge.
+	label, _, _ := w.mergeStatusOf(wt.status())
 	fg := tk.Background
 	hint := label
 	if blocker := w.mergeBlockerOf(wt.status()); blocker != "" {
 		hint = locales.WorktreeMergeBlocked(blocker)
 	}
 	action := func() { p.remote.conn.paneWorktree(p, "merge") }
-	w.remoteWorktreeActionChip(c, tk, p, wt, bg, fg, hint, action, func() {
-		ui.Text(c, locales.WorktreeMerge()).FontSize(11).FontWeight(600).
-			TextColor(fg).OnClick(action)
+	w.remoteWorktreeActionChip(tk, p, wt, fill, fg, hint, action, func() {
+		ui.Text(locales.WorktreeMerge()).Style(style.FontSize(11), style.FontWeight(600), style.TextColor(fg)).OnClick(action)
 	})
 }
 
 // remoteWorktreeActionChip is the host's worktreeActionChip over a checkout
 // this Mac only sees: the label runs the action, and the chevron opens the
 // one menu item, leaving the checkout, which the host then carries out.
-func (w *workspace) remoteWorktreeActionChip(c *ui.Context, tk tokens, p *pane, wt *remoteWorktree,
-	bg, fg ui.Color, hint string, action func(), label func()) {
-	quiet := bg == ui.Transparent
-	group := ui.Row(c).Height(22).Radius(headerRadius).Center().
-		Border(1, ui.Transparent)
+func (w *workspace) remoteWorktreeActionChip(tk tokens, p *pane, wt *remoteWorktree,
+	bg func() style.Color, fg style.Color, hint string, action func(), label func()) {
+	quiet := bg == nil
+	group := ui.Row().Style(style.Height(22), style.Radius(headerRadius), style.Align(style.Center), style.Justify(style.Center), style.BorderWidth(1), style.BorderColor(style.Transparent))
 	if quiet {
-		group = badge(c, group, tk, group.Hovered())
+		group = badge(group, tk, false)
 	} else {
 		// As on the host's own header: the merge fill eases between the
 		// statuses instead of swapping colour under the pointer.
-		group = group.Background(group.AnimateColor("remoteWorktreeChipFill", bg,
-			ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}))
+		group = group.Style(
+			style.Dynamic(func() style.Attr { return style.Background(bg()) }),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}, Colors: true}),
+		)
 	}
 	group.Children(func() {
 		// A checkout gexi only found has no Leave menu: the chip is one
 		// press, so it takes the whole pill.
-		main := ui.Row(c).Height(22).Padding(0, 6, 0, 8).
-			Center().Cursor(ui.CursorPointer).Tooltip(hint).OnClick(action)
+		end := float32(6)
 		if wt.Detected {
-			main = main.Padding(0, 8, 0, 8)
+			end = 8
 		}
-		main.Radius(headerRadius).Children(label)
+		main := ui.Row().Style(style.Height(22), style.Padding(0, end, 0, 8), style.Radius(headerRadius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(hint).OnClick(action)
+		main.Children(label)
 		if wt.Detected {
 			return
 		}
@@ -1692,25 +1750,24 @@ func (w *workspace) remoteWorktreeActionChip(c *ui.Context, tk tokens, p *pane, 
 		if !quiet {
 			rule = fg.Alpha(0.28)
 		}
-		ui.Box(c).Width(1).Height(12).Background(rule)
+		ui.Box().Style(style.Width(1), style.Height(12), style.Background(rule))
 		chevron := fg
 		if quiet {
 			chevron = tk.MutedForeground
 		}
-		seg := ui.Row(c).Width(18).Height(22).Radius(headerRadius).
-			Center().Cursor(ui.CursorPointer).Tooltip(locales.WorktreeLeaveHint())
+		seg := ui.Row().Style(style.Width(18), style.Height(22), style.Radius(headerRadius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Tooltip(locales.WorktreeLeaveHint())
 		seg.PopoverMenuButton(func(m *ui.Menu) {
-			if m.Item(locales.WorktreeLeave()).Disabled(wt.Busy != "").Chosen() {
+			m.Item(locales.WorktreeLeave()).Disabled(wt.Busy != "").OnClick(func() {
 				if p.remote != nil {
 					p.remote.conn.paneWorktree(p, "leave")
 				}
-			}
+			})
 		}, ui.PopoverMenuButtonOptions{
-			Panel: func(panel ui.Element) { menuPanel(panel, c, tk) },
-			Item:  func(item ui.Element) { menuItemLook(c, item, tk) },
+			Panel: menuPanelStyle(tk),
+			Item:  menuItemStyle(),
 		}).Children(func() {
 			if src := iconSource("chevron-down", colorHex(chevron)); src != nil {
-				ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
+				imageOf(src).Style(style.Width(10), style.Height(10)).IgnoreInput(true)
 			}
 		})
 	})

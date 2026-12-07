@@ -369,7 +369,7 @@ type pane struct {
 	// agree on it. See headerWidth.
 	headerW     float32
 	headerWPrev float32
-	ws             *workspace
+	ws          *workspace
 	// bgProject is the project whose session held this pane when it went to
 	// the background, so reattaching lands it in the same place.
 	bgProject *project

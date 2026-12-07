@@ -33,7 +33,7 @@ func TestTooltipsReadOnTheChromeTheme(t *testing.T) {
 	if !ok {
 		t.Fatalf("the row is not there; texts = %q", tester.Texts())
 	}
-	tester.Move(sidebarWidth-25, row.Y+row.H/2)
+	tester.MoveTo(ui.Point{X: sidebarWidth - 25, Y: row.Y + row.H/2})
 	tester.Advance(700 * time.Millisecond)
 	tester.Frame()
 

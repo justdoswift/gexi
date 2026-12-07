@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -84,10 +85,11 @@ func TestIdleSectionStartsCollapsed(t *testing.T) {
 		ProjectLabel: "gexi",
 		Title:        "Idle work",
 	}}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(8).Children(func() {
-			w.idleSessionSection(c, tk)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(8)).Children(func() {
+			w.idleSessionSection(tk)
 		})
 	}
 	tester := ui.NewTester(view, 280, 220)
@@ -122,10 +124,11 @@ func TestIdleFoldScrollsWhenItOutgrowsTheSidebar(t *testing.T) {
 			Title:   "Idle work " + string(rune('A'+i)),
 		})
 	}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Row(c).Fill().Children(func() {
-			w.sidebar(c, tk, 240)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			w.sidebar(tk)
 		})
 	}
 	const height = 260
@@ -134,7 +137,7 @@ func TestIdleFoldScrollsWhenItOutgrowsTheSidebar(t *testing.T) {
 	// second frame lays the fold out as the window shows it.
 	tester.Frame()
 	tester.Frame()
-	tester.Scroll(120, height/2, 0, 600)
+	tester.Scroll(ui.Point{X: 120, Y: height / 2}, 0, 600)
 	tester.Frame()
 	row, ok := tester.Find("Idle work I")
 	if !ok {
@@ -158,10 +161,11 @@ func TestIdleSessionRowWaitsForRestore(t *testing.T) {
 		ProjectLabel: "gexi",
 		Title:        "Idle work",
 	}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(8).Children(func() {
-			w.idleSessionSection(c, tk)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(8)).Children(func() {
+			w.idleSessionSection(tk)
 		})
 	}
 	tester := ui.NewTester(view, 280, 220)
@@ -170,7 +174,7 @@ func TestIdleSessionRowWaitsForRestore(t *testing.T) {
 	if !ok {
 		t.Fatalf("the idle row is not drawn; it shows %q", tester.Texts())
 	}
-	tester.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
 	if len(w.idleSessions) != 1 {
 		t.Fatal("a click on the row restored the session")
@@ -181,7 +185,7 @@ func TestIdleSessionRowWaitsForRestore(t *testing.T) {
 		}
 	}
 
-	tester.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.RightClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
 	hasRestore, hasArchive := false, false
 	for _, item := range tester.Menu() {
@@ -317,10 +321,11 @@ func TestSessionRowMenuArchivesAfterThePointerLeaves(t *testing.T) {
 	s := &session{ID: "s", Label: "gyrocopter", Root: leaf(&pane{ID: "p", term: term})}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}, settings: defaultSettings()}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.sessionRow(tk, pr, s, 0)
 		})
 	}
 	tester := ui.NewTester(view, 320, 220)
@@ -329,7 +334,7 @@ func TestSessionRowMenuArchivesAfterThePointerLeaves(t *testing.T) {
 	if !ok {
 		t.Fatal("the session row is not drawn")
 	}
-	tester.Move(row.X+row.W/2, row.Y+row.H/2)
+	tester.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
 	if err := tester.Click(locales.More()); err != nil {
 		t.Fatalf("the row has no menu button: %v", err)
@@ -339,7 +344,7 @@ func TestSessionRowMenuArchivesAfterThePointerLeaves(t *testing.T) {
 		t.Fatal("the menu did not open")
 	}
 	// The pointer leaves the row to choose an item.
-	tester.Move(310, 5)
+	tester.MoveTo(ui.Point{X: 310, Y: 5})
 	tester.Frame()
 	if err := tester.ChooseMenuItem(locales.SessionArchive()); err != nil {
 		t.Fatalf("choose archive: %v", err)

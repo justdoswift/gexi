@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -234,153 +235,125 @@ func (w *workspace) deleteArchivedSession(id string) {
 // idleSessionSection is the fold at the bottom of the sidebar. It is there
 // only while something is idle, closed by default, and opens to the rows
 // that bring their sessions back.
-func (w *workspace) idleSessionSection(c *ui.Context, tk tokens) {
-	if len(w.idleSessions) == 0 {
-		return
-	}
-	open := w.idleOpen
-	row := ui.Row(c).Height(sidebarRowHeight).
-		Padding(0, sidebarRowEnd, 0, sidebarRowInset).Gap(sidebarRowGap).
-		Radius(sidebarRowRadius()).MarginX(2).MarginY(rowMarginY).
-		Border(1, ui.Transparent)
-	color := tk.MutedForeground
-	if row.Hovered() {
-		color = tk.Foreground
-		// The fold's header is a row of the sidebar like any other, so the
-		// pointer gives it the same material the session rows wear. A flat
-		// fill here was the one opaque block left in a list made of glass.
-		if liquid(c) {
-			row = rowSkin(row, c, tk)
-		} else {
-			row = row.Background(tk.Active)
+func (w *workspace) idleSessionSection(tk tokens) {
+	// The section is made as the app's state changes: the fold comes and
+	// goes with the sessions in it, and the count follows them.
+	w.live(func() {
+		if len(w.idleSessions) == 0 {
+			return
 		}
-	}
-	toggle := func() {
-		w.idleOpen = !w.idleOpen
-		w.invalidate()
-	}
-	row.OnClick(toggle).Children(func() {
-		chevron := "chevron-right"
-		if open {
-			chevron = "chevron-down"
+		open := w.idleOpen
+		toggle := func() {
+			w.idleOpen = !w.idleOpen
+			w.invalidate()
 		}
-		if src := iconSource(chevron, colorHex(color)); src != nil {
-			ui.Image(c, src).Width(12).Height(12).OnClick(toggle)
+		// The fold's header is a row of the sidebar like any other: the
+		// pointer washes it with the theme's ink and brightens its name, as
+		// the session rows above it do.
+		row := ui.Row().Style(style.Height(sidebarRowHeight), style.Padding(0, sidebarRowEnd, 0, sidebarRowInset), style.Gap(sidebarRowGap), style.Radius(sidebarRowRadius()), style.Margin(rowMarginY, 2, rowMarginY, 2), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Background(style.Transparent), style.TextColor(tk.MutedForeground),
+			style.Hover(style.TextColor(tk.Foreground), style.Background(hoverInk(tk))),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+		)
+		row.OnClick(toggle).Children(func() {
+			chevron := "chevron-right"
+			if open {
+				chevron = "chevron-down"
+			}
+			if src := iconSource(chevron, colorHex(tk.MutedForeground)); src != nil {
+				imageOf(src).Style(style.Width(12), style.Height(12)).OnClick(toggle)
+			}
+			if src := iconSource("folder", colorHex(tk.MutedForeground)); src != nil {
+				imageOf(src).Style(style.Width(13), style.Height(13)).IgnoreInput(true).OnClick(toggle)
+			}
+			ui.Text(locales.SessionIdle()).Style(style.FontSize(sidebarRowFont), style.FontWeight(600), style.SingleLine(true)).OnClick(toggle)
+			ui.Spacer().OnClick(toggle)
+			ui.Text(strconv.Itoa(len(w.idleSessions))).Style(style.FontSize(10.5), style.TextColor(tk.MutedForeground)).OnClick(toggle)
+		})
+		if !open {
+			return
 		}
-		if src := iconSource("folder", colorHex(tk.MutedForeground)); src != nil {
-			ui.Image(c, src).Width(13).Height(13).IgnoreInput(true).OnClick(toggle)
-		}
-		ui.Text(c, locales.SessionIdle()).FontSize(sidebarRowFont).FontWeight(600).SingleLine().
-			TextColor(color).OnClick(toggle)
-		ui.Spacer(c).OnClick(toggle)
-		ui.Text(c, strconv.Itoa(len(w.idleSessions))).FontSize(10.5).
-			TextColor(tk.MutedForeground).OnClick(toggle)
+		// A row is its height, the gap under it, and the room its margins
+		// take: the same margins the session rows keep, so the fold's rows
+		// line up with the list above them.
+		rowStride := rowHeightPx + 2*rowMarginY + 2
+		height := float32(len(w.idleSessions))*rowStride - 2
+		fold := ui.Column().Style(style.Height(height), style.Overflow(style.Clip), style.Gap(2))
+		fold.Children(func() {
+			for _, rec := range w.idleSessions {
+				rec := rec
+				w.idleSessionRow(tk, rec)
+			}
+		})
+		// The rows open under the list's bottom edge, so the list follows
+		// them: opening the fold shows what it opened instead of leaving it
+		// past the window.
+		fold.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.End})
 	})
-	// The rows open to their full height and close again, so the list
-	// makes room for them smoothly. The header owns the height's animation:
-	// it is the part drawn in both states.
-	// A row is its height, the gap under it, and the room its margins take:
-	// the same margins the session rows keep, so the fold's rows line up with
-	// the list above them.
-	rowStride := rowHeightPx + 2*rowMarginY + 2
-	rowsH := float32(len(w.idleSessions))*rowStride - 2
-	target := float32(0)
-	if open {
-		target = rowsH
-	}
-	rowsH = row.Animate("idleFoldHeight", target, sidebarMotion)
-	if rowsH < 1 {
-		return
-	}
-	fold := ui.Column(c).Height(rowsH).Clip().Gap(2)
-	fold.Children(func() {
-		for _, rec := range w.idleSessions {
-			rec := rec
-			w.idleSessionRow(c, tk, rec)
-		}
-	})
-	// While the rows grow in below the list's bottom edge, the list
-	// follows them, so opening the fold shows what it opened instead of
-	// growing past the window.
-	if open && rowsH < target-0.5 {
-		fold.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollEnd})
-	}
 }
 
 // idleSessionRow is one waiting session: its name, the project it belongs
 // to, and the menu that starts it again. A click alone does nothing, so a
 // stray click on the fold cannot start work by accident; Restore in the
 // menu is the only way back.
-func (w *workspace) idleSessionRow(c *ui.Context, tk tokens, rec storedSession) {
+func (w *workspace) idleSessionRow(tk tokens, rec storedSession) {
 	// The hairline is reserved here too, so a row of the fold is exactly as
 	// wide as a session row above it.
-	row := ui.Row(c).Height(sidebarRowHeight).
-		PaddingStart(sidebarRowInset + sidebarRowStep).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
-		Radius(sidebarRowRadius()).MarginX(2).MarginY(rowMarginY).
-		Border(1, ui.Transparent)
-	color := tk.MutedForeground
-	if row.Hovered() {
-		color = tk.Foreground
-		if liquid(c) {
-			row = rowSkin(row, c, tk)
-		} else {
-			row = row.Background(tk.Foreground.Alpha(0.045))
-		}
-	}
+	row := ui.Row().Style(style.Height(sidebarRowHeight), style.PaddingStart(sidebarRowInset+sidebarRowStep), style.PaddingEnd(sidebarRowEnd), style.Gap(sidebarRowGap), style.Radius(sidebarRowRadius()), style.Margin(rowMarginY, 2, rowMarginY, 2), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Background(style.Transparent), style.TextColor(tk.MutedForeground),
+		style.Hover(style.TextColor(tk.Foreground), style.Background(hoverInk(tk))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+	)
 	pick := func() { w.restoreIdleSession(rec.Session.ID) }
 	row.Tooltip(storedSessionDetail(rec)).ContextMenu(func(m *ui.Menu) {
-		if m.Item(locales.SessionRestore()).Chosen() {
-			pick()
-		}
+		m.Item(locales.SessionRestore()).OnClick(pick)
 		m.Separator()
-		if m.Item(locales.SessionArchive()).Chosen() {
+		m.Item(locales.SessionArchive()).OnClick(func() {
 			w.archiveIdleSession(rec.Session.ID)
-		}
+		})
 	}).Children(func() {
 		if src := iconSource("terminal", colorHex(tk.MutedForeground)); src != nil {
-			ui.Image(c, src).Width(sidebarRowMark).Height(sidebarRowMark)
+			imageOf(src).Style(style.Width(sidebarRowMark), style.Height(sidebarRowMark))
 		}
-		ui.Text(c, storedSessionTitle(rec)).FontSize(sidebarRowFont).FontWeight(500).SingleLine().
-			TextColor(color)
-		ui.Spacer(c)
+		ui.Text(storedSessionTitle(rec)).Style(style.FontSize(sidebarRowFont), style.FontWeight(500), style.SingleLine(true))
+		ui.Spacer()
 	})
 }
 
 // archiveSessionsPage is Settings › Archive: the sessions put away from the
 // sidebar, with the two things that can happen to them.
-func (w *workspace) archiveSessionsPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsArchiveSessions())
-	if len(w.archivedSessions) == 0 {
-		settingsCard(c, tk, func() {
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Text(c, locales.SettingsArchiveEmpty()).FontSize(12).
-					TextColor(tk.MutedForeground)
-			})
-		})
-		return
-	}
-	settingsCard(c, tk, func() {
-		for i, rec := range w.archivedSessions {
-			if i > 0 {
-				cardDivider(c, tk)
-			}
-			rec := rec
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Text(c, storedSessionTitle(rec)).FontSize(13).
-						TextColor(tk.Foreground)
-					ui.Text(c, storedSessionDetail(rec)).FontSize(11).
-						TextColor(tk.MutedForeground)
-				})
-				ui.Spacer(c)
-				outlineButton(c, tk, locales.SessionRestore(), func() {
-					w.restoreArchivedSession(rec.Session.ID)
-				})
-				outlineButton(c, tk, locales.ArchiveDelete(), func() {
-					w.confirmDeleteArchivedSession(rec.Session.ID)
+func (w *workspace) archiveSessionsPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsArchiveSessions())
+	// The page is made as the archived list changes: restoring, deleting or
+	// putting a session away takes its row out of the card here.
+	w.live(func() {
+		if len(w.archivedSessions) == 0 {
+			settingsCard(tk, func() {
+				ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
+					ui.Text(locales.SettingsArchiveEmpty()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
 				})
 			})
+			return
 		}
+		settingsCard(tk, func() {
+			for i, rec := range w.archivedSessions {
+				if i > 0 {
+					cardDivider(tk)
+				}
+				rec := rec
+				ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+					ui.Column().Style(style.Gap(2)).Children(func() {
+						ui.Text(storedSessionTitle(rec)).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+						ui.Text(storedSessionDetail(rec)).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+					})
+					ui.Spacer()
+					outlineButton(tk, locales.SessionRestore(), func() {
+						w.restoreArchivedSession(rec.Session.ID)
+					})
+					outlineButton(tk, locales.ArchiveDelete(), func() {
+						w.confirmDeleteArchivedSession(rec.Session.ID)
+					})
+				})
+			}
+		})
 	})
 }
 

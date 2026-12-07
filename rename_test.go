@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -56,11 +57,12 @@ func TestSessionRowMenuRenamesTheSession(t *testing.T) {
 	})}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
-			ui.Modal(c, &w.sidebarRenameOpen, func() { w.sidebarRenameDialog(c, tk) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, s, 0) })
+			w.sidebarRenameDialog(tk)
 		})
 	}
 	tester := ui.NewTester(view, 320, 220)
@@ -69,7 +71,7 @@ func TestSessionRowMenuRenamesTheSession(t *testing.T) {
 	if !ok {
 		t.Fatal("the session row is not drawn")
 	}
-	tester.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.RightClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
 	items := tester.Menu()
 	hasRename, hasArchive, hasIdle := false, false, false
@@ -112,19 +114,20 @@ func TestSessionRowMenuRenamesTheSession(t *testing.T) {
 func TestNewSessionMenuOffersTerminalAndAgents(t *testing.T) {
 	pr := &project{ID: "pr", Dir: t.TempDir()}
 	w := &workspace{Projects: []*project{pr}, collapsed: map[string]bool{}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			ui.Row(c).Width(140).Height(24).Center().Cursor(ui.CursorPointer).
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			ui.Row().Style(style.Width(140), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 				Menu(func(m *ui.Menu) { w.newSessionMenu(m, pr) }).
 				Children(func() {
-					ui.Text(c, "+").FontSize(13).TextColor(tk.Foreground)
+					ui.Text("+").Style(style.FontSize(13), style.TextColor(tk.Foreground))
 				})
 		})
 	}
 	tester := ui.NewTester(view, 240, 160)
 	tester.Frame()
-	tester.ClickAt(82, 24)
+	tester.ClickAt(ui.Point{X: 82, Y: 24})
 	tester.Frame()
 	items := tester.Menu()
 	has := func(label string) bool {
@@ -150,11 +153,12 @@ func TestNewSessionMenuOffersTerminalAndAgents(t *testing.T) {
 func TestProjectRowMenuRenamesTheProject(t *testing.T) {
 	pr := &project{ID: "pr", Dir: "/tmp/example-project"}
 	w := &workspace{Projects: []*project{pr}, collapsed: map[string]bool{}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.projectRow(c, tk, pr)
-			ui.Modal(c, &w.sidebarRenameOpen, func() { w.sidebarRenameDialog(c, tk) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.projectRow(tk, pr) })
+			w.sidebarRenameDialog(tk)
 		})
 	}
 	tester := ui.NewTester(view, 320, 220)
@@ -163,7 +167,7 @@ func TestProjectRowMenuRenamesTheProject(t *testing.T) {
 	if !ok {
 		t.Fatal("the project row is not drawn")
 	}
-	tester.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.RightClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
 	if err := tester.ChooseMenuItem(locales.Rename()); err != nil {
 		t.Fatalf("the project has no rename item: %v", err)
@@ -272,12 +276,13 @@ func TestPaneHeaderMenuRenamesThePane(t *testing.T) {
 	s := &session{ID: "s", Root: leaf(p)}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			title := ui.Text(c, "Claude Code")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			title := ui.Text("Claude Code")
 			title.ContextMenu(func(m *ui.Menu) { w.paneHeaderMenu(m, p) })
-			ui.Modal(c, &w.paneRenameOpen, func() { w.paneRenameDialog(c, tk) })
+			w.paneRenameDialog(tk)
 		})
 	}
 	tester := ui.NewTester(view, 420, 260)
@@ -286,7 +291,7 @@ func TestPaneHeaderMenuRenamesThePane(t *testing.T) {
 	if !ok {
 		t.Fatal("the pane title is not drawn")
 	}
-	tester.RightClickAt(title.X+title.W/2, title.Y+title.H/2)
+	tester.RightClickAt(ui.Point{X: title.X + title.W/2, Y: title.Y + title.H/2})
 	tester.Frame()
 	items := tester.Menu()
 	hasRename, hasGenerate := false, false
@@ -422,10 +427,11 @@ func TestSessionRowMenuButtonMatchesRightClick(t *testing.T) {
 	s := &session{ID: "s", Root: leaf(&pane{ID: "p", Label: "gyrocopter"})}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, s, 0) })
 		})
 	}, 320, 220)
 	tester.Frame()
@@ -434,19 +440,19 @@ func TestSessionRowMenuButtonMatchesRightClick(t *testing.T) {
 	if !ok {
 		t.Fatal("the session row is not drawn")
 	}
-	tester.Move(row.X+row.W/2, row.Y+row.H/2)
+	tester.MoveTo(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
-	more, ok := tester.Access(locales.More())
+	more, ok := tester.AccessNamed(locales.More())
 	if !ok {
 		t.Fatal("the row has no menu button on hover")
 	}
-	tester.ClickAt(more.Bounds.X+more.Bounds.W/2, more.Bounds.Y+more.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tester.Frame()
 	clicked := tester.Menu()
 
 	tester.CloseMenu()
 	tester.Frame()
-	tester.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.RightClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
 	right := tester.Menu()
 

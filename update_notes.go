@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,12 @@ import (
 // platform: the latest release of the repository in mygo.json's updates.
 const updateManifestURL = "https://github.com/justdoswift/gexi/releases/latest/download/update-darwin-arm64.json"
 
+// updateAtomURL is the repository's releases feed. The latest release of a
+// repository is always a stable one, so the beta channel reads the feed to
+// find the newest release among the pre-releases too. The feed is served
+// without the API's rate limit, which a check every minute would exceed.
+const updateAtomURL = "https://github.com/justdoswift/gexi/releases.atom"
+
 // updateNotesSource serves the feed as it is published, with the release
 // notes cut to the versions after the one running.
 //
@@ -26,10 +33,25 @@ const updateManifestURL = "https://github.com/justdoswift/gexi/releases/latest/d
 // version is known.
 type updateNotesSource struct {
 	manifestURL string
+	// atomURL is the releases feed read for the beta channel; "" reads the
+	// manifest's release as it is.
+	atomURL string
 }
 
-func (s updateNotesSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
-	body, err := s.get(ctx, s.manifestURL)
+func (s updateNotesSource) Manifest(ctx context.Context, pre bool) (io.ReadCloser, error) {
+	url := s.manifestURL
+	if pre && s.atomURL != "" {
+		// A pre-release is never the latest release, so a beta reads the
+		// newest tag of all and its manifest. A feed that cannot be read
+		// leaves the latest stable manifest, which a run on a beta finds
+		// older than itself and so never offers.
+		if tag, err := newestReleaseTag(ctx, s.atomURL); err == nil {
+			// /releases/latest/download/<asset> is
+			// /releases/download/<tag>/<asset> for a version named.
+			url = strings.Replace(url, "/releases/latest/download/", "/releases/download/"+tag+"/", 1)
+		}
+	}
+	body, err := s.get(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +84,48 @@ func (s updateNotesSource) Manifest(ctx context.Context, _ bool) (io.ReadCloser,
 		return nil, err
 	}
 	return io.NopCloser(bytes.NewReader(out)), nil
+}
+
+// newestReleaseTag returns the tag of the newest release in a repository's
+// releases feed, a pre-release or not, by the version its title names.
+// The feed lists the newest releases first, so a version published after
+// the ones it shows is not looked for.
+func newestReleaseTag(ctx context.Context, atomURL string) (string, error) {
+	body, err := http.NewRequestWithContext(ctx, http.MethodGet, atomURL, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := http.DefaultClient.Do(body)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%s: %s", atomURL, resp.Status)
+	}
+	var feed struct {
+		Entries []struct {
+			Title string `xml:"title"`
+		} `xml:"entry"`
+	}
+	if err := xml.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&feed); err != nil {
+		return "", fmt.Errorf("reading %s: %w", atomURL, err)
+	}
+	best, bestVersion := "", ""
+	for _, e := range feed.Entries {
+		tag := strings.TrimSpace(e.Title)
+		v := strings.TrimPrefix(tag, "v")
+		if v == "" || v[0] < '0' || v[0] > '9' || !strings.Contains(v, ".") {
+			continue
+		}
+		if best == "" || versionNewer(v, bestVersion) {
+			best, bestVersion = tag, v
+		}
+	}
+	if best == "" {
+		return "", fmt.Errorf("%s lists no release", atomURL)
+	}
+	return best, nil
 }
 
 func (s updateNotesSource) Open(ctx context.Context, url string) (io.ReadCloser, error) {

@@ -58,10 +58,17 @@ func main() {
 	mygo.Use(updater.New(updater.Options{Icon: updateIcon, Interval: time.Minute}))
 	// The published manifest carries every version's notes; read it through
 	// a source that keeps only the versions after this one, so updating
-	// across several releases shows what each of them changed.
-	mygo.Updater.SetSource(updateNotesSource{manifestURL: updateManifestURL})
+	// across several releases shows what each of them changed. The source
+	// also knows the beta channel: a pre-release is never the latest
+	// release, so its manifest is found by its tag.
+	mygo.Updater.SetSource(updateNotesSource{manifestURL: updateManifestURL, atomURL: updateAtomURL})
 
 	w := newWorkspace()
+
+	// A user who chose the beta channel sees its pre-releases, which a
+	// stable-only check never offers. The choice lives in the settings, so
+	// the channel is the one they left.
+	mygo.Updater.SetPrereleases(w.settings.BetaUpdates)
 
 	// The check for updates runs on its own; when it finds a version, the
 	// sidebar grows a button beside the remote Macs that opens its window.

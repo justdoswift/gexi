@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,32 +20,32 @@ type tokens struct {
 	// stood in: a theme may be dark with a warm background.
 	Dark bool
 
-	Background      ui.Color
-	Foreground      ui.Color
-	Muted           ui.Color
-	MutedForeground ui.Color
-	Border          ui.Color
-	Sidebar         ui.Color
-	Accent          ui.Color
-	Active          ui.Color
-	Control         ui.Color
+	Background      style.Color
+	Foreground      style.Color
+	Muted           style.Color
+	MutedForeground style.Color
+	Border          style.Color
+	Sidebar         style.Color
+	Accent          style.Color
+	Active          style.Color
+	Control         style.Color
 	// Raised is what a chosen segment lifts onto: a white card in light,
 	// a step above the track in dark.
-	Raised  ui.Color
-	Working ui.Color
-	Waiting ui.Color
+	Raised  style.Color
+	Working style.Color
+	Waiting style.Color
 	// Danger marks what is gone or in conflict, as a deleted file.
-	Danger ui.Color
+	Danger style.Color
 	// SystemAccent is the system's accent colour, kept for the one place a
 	// hint of colour helps: the chip that names a gexi worktree.
-	SystemAccent ui.Color
+	SystemAccent style.Color
 }
 
 // themeTokens returns the chrome's neutral palette, which is what the app
 // draws when no theme is picked.
 func themeTokens(t *ui.Theme) tokens { return defaultTokens(t.Dark, t.Accent) }
 
-func defaultTokens(dark bool, accent ui.Color) tokens {
+func defaultTokens(dark bool, accent style.Color) tokens {
 	if dark {
 		return tokens{
 			Dark: true,
@@ -55,19 +56,19 @@ func defaultTokens(dark bool, accent ui.Color) tokens {
 			// blue-leaning black and the ink a soft white, as leaf's
 			// pages are: neither is pure, so the screen reads as paper
 			// rather than as pixels.
-			Background:      ui.RGB(0x18, 0x18, 0x1b),
-			Foreground:      ui.RGB(0xed, 0xed, 0xf0),
-			Muted:           ui.RGB(0x11, 0x11, 0x13),
-			MutedForeground: ui.RGB(0x9d, 0x9d, 0xa6),
-			Border:          ui.RGB(0x26, 0x26, 0x2a),
-			Sidebar:         ui.RGB(0x11, 0x11, 0x13),
-			Accent:          ui.RGB(0x1c, 0x1c, 0x20),
-			Active:          ui.RGB(0x22, 0x22, 0x26),
-			Control:         ui.RGB(0x35, 0x35, 0x3b),
-			Raised:          ui.RGB(0x2d, 0x2d, 0x32),
-			Working:         ui.RGB(0x22, 0xc5, 0x5e),
-			Waiting:         ui.RGB(0xf5, 0x9e, 0x0b),
-			Danger:          ui.RGB(0xf8, 0x71, 0x71),
+			Background:      style.RGB(0x18, 0x18, 0x1b),
+			Foreground:      style.RGB(0xed, 0xed, 0xf0),
+			Muted:           style.RGB(0x11, 0x11, 0x13),
+			MutedForeground: style.RGB(0x9d, 0x9d, 0xa6),
+			Border:          style.RGB(0x26, 0x26, 0x2a),
+			Sidebar:         style.RGB(0x11, 0x11, 0x13),
+			Accent:          style.RGB(0x1c, 0x1c, 0x20),
+			Active:          style.RGB(0x22, 0x22, 0x26),
+			Control:         style.RGB(0x35, 0x35, 0x3b),
+			Raised:          style.RGB(0x2d, 0x2d, 0x32),
+			Working:         style.RGB(0x22, 0xc5, 0x5e),
+			Waiting:         style.RGB(0xf5, 0x9e, 0x0b),
+			Danger:          style.RGB(0xf8, 0x71, 0x71),
 			SystemAccent:    accent,
 		}
 	}
@@ -75,24 +76,24 @@ func defaultTokens(dark bool, accent ui.Color) tokens {
 		// Warm neutrals, as leaf's page: the canvas is paper, the ink holds
 		// a little blue, and the hairline between them is the ink at 6%
 		// rather than a grey of its own.
-		Background:      ui.RGB(0xff, 0xff, 0xff),
-		Foreground:      ui.RGB(0x17, 0x17, 0x1a),
-		Muted:           ui.RGB(0xf6, 0xf6, 0xf3),
-		MutedForeground: ui.RGB(0x5f, 0x5f, 0x66),
-		Border:          ui.RGB(0xe8, 0xe8, 0xe5),
-		Sidebar:         ui.RGB(0xf6, 0xf6, 0xf3),
-		Accent:          ui.RGB(0xf2, 0xf2, 0xef),
-		Active:          ui.RGB(0xec, 0xec, 0xe9),
-		Control:         ui.RGB(0xdc, 0xdc, 0xd8),
-		Raised:          ui.RGB(0xff, 0xff, 0xff),
-		Working:         ui.RGB(0x15, 0x80, 0x3d),
+		Background:      style.RGB(0xff, 0xff, 0xff),
+		Foreground:      style.RGB(0x17, 0x17, 0x1a),
+		Muted:           style.RGB(0xf6, 0xf6, 0xf3),
+		MutedForeground: style.RGB(0x5f, 0x5f, 0x66),
+		Border:          style.RGB(0xe8, 0xe8, 0xe5),
+		Sidebar:         style.RGB(0xf6, 0xf6, 0xf3),
+		Accent:          style.RGB(0xf2, 0xf2, 0xef),
+		Active:          style.RGB(0xec, 0xec, 0xe9),
+		Control:         style.RGB(0xdc, 0xdc, 0xd8),
+		Raised:          style.RGB(0xff, 0xff, 0xff),
+		Working:         style.RGB(0x15, 0x80, 0x3d),
 		// The light amber is a step darker than the status dot would need:
 		// the same token colours the settings' failure notes and the
 		// permission status at 11pt, and #d97706 on white is 3.19:1. This
 		// one clears 4.5:1 on both the paper and the sidebar.
-		Waiting:         ui.RGB(0xb4, 0x53, 0x09),
-		Danger:          ui.RGB(0xdc, 0x26, 0x26),
-		SystemAccent:    accent,
+		Waiting:      style.RGB(0xb4, 0x53, 0x09),
+		Danger:       style.RGB(0xdc, 0x26, 0x26),
+		SystemAccent: accent,
 	}
 }
 
@@ -159,7 +160,7 @@ const (
 // groupLabelColor is the quiet tone of a project's name: a section label, not
 // the content beneath it. It sits below the 4:1 the content's muted text keeps,
 // so the sessions stay the first thing the eye finds, as Rex's groups do.
-func groupLabelColor(tk tokens) ui.Color {
+func groupLabelColor(tk tokens) style.Color {
 	mix := float32(0.30)
 	if tk.Dark {
 		mix = 0.20
@@ -244,13 +245,13 @@ func noticeGlass(tk tokens) glass.Glass {
 // then the glass is the one surface in the window that does not belong to the
 // palette around it. Mixing toward the paper's own hue keeps every theme's
 // glass in its own family.
-func glassTint(tk tokens) ui.Color {
+func glassTint(tk tokens) style.Color {
 	if tk.Dark {
 		return tk.Background
 	}
 	// Toward a warm white, by the paper's own lean: a neutral theme lands on
 	// the banner's tone, a warm one keeps its warmth.
-	warm := ui.RGB(0xff, 0xf8, 0xe4)
+	warm := style.RGB(0xff, 0xf8, 0xe4)
 	return tk.Background.MixOklab(warm, 0.55)
 }
 
@@ -276,20 +277,27 @@ func noticeGlassLit(tk tokens) glass.Glass {
 //
 // The shadow stays, and is the panel's own: a menu floats well above the
 // work, and the system's rim alone does not say how far.
-func menuPanel(e ui.Element, c *ui.Context, tk tokens) ui.Element {
+func menuPanelStyle(tk tokens) style.Attr {
 	// The theme's own panel is a fill with a hairline round it; both have to
 	// go, or the material wears a drawn edge the system's rim already gives.
-	e = e.Radius(12).NoShadow().Border(1, ui.Transparent).
-		Shadow(0, 8, 24, -4, ui.RGB(0, 0, 0).Alpha(0.12))
+	shadows := []style.BoxShadow{{Y: 8, Blur: 24, Spread: -4, Color: style.RGBA(0, 0, 0, 0.12)}}
 	if tk.Dark {
-		e = e.Shadow(0, 16, 40, -8, ui.RGB(0, 0, 0).Alpha(0.38))
+		shadows = append(shadows, style.BoxShadow{Y: 16, Blur: 40, Spread: -8, Color: style.RGBA(0, 0, 0, 0.38)})
+	}
+	attrs := []style.Attr{
+		style.Radius(12),
+		style.Shadow(shadows[0], shadows[1:]...),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
 	}
 	if glassChrome() {
-		// noticeSkin carries the light along the top edge and the shade
-		// along the bottom, which is what gives a notification its body.
-		return noticeSkin(e, c, tk)
+		// The panel is the app's own floating paper, from which the theme
+		// paints over the material the menu puts under it.
+		attrs = append(attrs, style.Background(floatingFill(tk)), litAttr(tk))
+	} else {
+		attrs = append(attrs, style.Background(tk.Background), style.BorderColor(tk.Border))
 	}
-	return e.Background(tk.Background).Border(1, tk.Border)
+	return style.Of(attrs...)
 }
 
 // menuItemLook is one row of those menus. The row the pointer or the keys are
@@ -305,16 +313,8 @@ func menuPanel(e ui.Element, c *ui.Context, tk tokens) ui.Element {
 //
 // The row's own background is set before this runs, so it has to be set here
 // to take its place.
-func menuItemLook(c *ui.Context, e ui.Element, tk tokens) ui.Element {
-	e = e.Radius(7).Padding(5, 9)
-	if !e.Highlighted() {
-		return e
-	}
-	accent := c.Preferences().Accent
-	if accent.A == 0 {
-		accent = tk.SystemAccent
-	}
-	return e.Background(accent).TextColor(ui.RGB(255, 255, 255))
+func menuItemStyle() style.Attr {
+	return style.Of(style.Radius(7), style.Padding(5, 9))
 }
 
 // noticeSkin draws a small floating surface over the app's own work: a menu,
@@ -327,8 +327,8 @@ func menuItemLook(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 // shadows that make the edge land on that hole and vanish; the shader paints
 // in the page, so they land on it. That is the whole difference between a
 // panel whose top edge is a band of light and one whose top edge is a jump.
-func noticeSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
-	if !liquid(c) {
+func noticeSkin(e ui.Element, tk tokens) ui.Element {
+	if !liquid() {
 		return e
 	}
 	// The shader frosts at the density a control's material has, which over a
@@ -349,8 +349,8 @@ func noticeSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
 //
 // It takes no lit edge for the same reason it cannot: the shadows would land
 // on the hole the native glass paints. The material lights its own rim.
-func rowSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
-	if !liquid(c) {
+func rowSkin(e ui.Element, tk tokens) ui.Element {
+	if !liquid() {
 		return e
 	}
 	return e.Material(noticeGlass(tk))
@@ -363,8 +363,8 @@ func rowSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
 // edge read wrong against its top: the window's glass closes with a lit
 // gradient on both sides, and a shadow on one side broke the symmetry.
 // Off glass it is raised(), unchanged.
-func paneSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
-	if !liquid(c) {
+func paneSkin(e ui.Element, tk tokens) ui.Element {
+	if !liquid() {
 		return raised(e, tk)
 	}
 	return e.Material(paneGlass(tk))
@@ -391,10 +391,10 @@ func themeTokensFor(t *ui.Theme, name string) tokens {
 func tokensForTheme(th *terminal.Theme) tokens {
 	bg, fg := th.Background, th.Foreground
 	if bg.A == 0 {
-		bg = ui.RGB(0x18, 0x18, 0x1b)
+		bg = style.RGB(0x18, 0x18, 0x1b)
 	}
 	if fg.A == 0 {
-		fg = ui.RGB(0xfa, 0xfa, 0xfa)
+		fg = style.RGB(0xfa, 0xfa, 0xfa)
 	}
 	dark := themeIsDark(th)
 
@@ -406,14 +406,14 @@ func tokensForTheme(th *terminal.Theme) tokens {
 		accent = fg
 	}
 
-	step := func(t float32) ui.Color { return bg.MixOklab(fg, t) }
-	recede := func(t float32) ui.Color {
+	step := func(t float32) style.Color { return bg.MixOklab(fg, t) }
+	recede := func(t float32) style.Color {
 		if dark {
-			return bg.MixOklab(ui.RGB(0, 0, 0), t)
+			return bg.MixOklab(style.RGB(0, 0, 0), t)
 		}
 		return bg.MixOklab(fg, t)
 	}
-	mutedText := func() ui.Color {
+	mutedText := func() style.Color {
 		c := fg.MixOklab(bg, 0.42)
 		for i := 0; i < 8 && contrast(c, bg) < 4; i++ {
 			c = c.MixOklab(fg, 0.1)
@@ -434,10 +434,10 @@ func tokensForTheme(th *terminal.Theme) tokens {
 		// The status colours also colour text: the settings' failure notes
 		// and the permission rows read them at 11pt, so the floor is the
 		// text one rather than the 3:1 a dot alone would need.
-		Working:         legible(th.Palette[2], bg, fg, 4.5),
-		Waiting:         legible(th.Palette[3], bg, fg, 4.5),
-		Danger:          legible(th.Palette[1], bg, fg, 4.5),
-		SystemAccent:    accent,
+		Working:      legible(th.Palette[2], bg, fg, 4.5),
+		Waiting:      legible(th.Palette[3], bg, fg, 4.5),
+		Danger:       legible(th.Palette[1], bg, fg, 4.5),
+		SystemAccent: accent,
 	}
 	if dark {
 		tk.Muted = recede(0.45)
@@ -447,7 +447,7 @@ func tokensForTheme(th *terminal.Theme) tokens {
 		tk.Sidebar = step(0.03)
 		// A chosen row is a white card, as the neutral pair says: the
 		// theme's background alone is too close to the sidebar to lift.
-		tk.Raised = bg.MixOklab(ui.RGB(0xff, 0xff, 0xff), 0.55)
+		tk.Raised = bg.MixOklab(style.RGB(0xff, 0xff, 0xff), 0.55)
 	}
 	return tk
 }
@@ -457,7 +457,7 @@ func themeIsDark(th *terminal.Theme) bool { return luminance(th.Background) < 0.
 
 // luminance is WCAG's relative luminance: how bright a colour reads, 0 for
 // black and 1 for white.
-func luminance(c ui.Color) float32 {
+func luminance(c style.Color) float32 {
 	lin := func(v uint8) float32 {
 		s := float32(v) / 255
 		if s <= 0.04045 {
@@ -469,7 +469,7 @@ func luminance(c ui.Color) float32 {
 }
 
 // contrast is WCAG's contrast ratio: 1 for a colour with itself, 21 at most.
-func contrast(a, b ui.Color) float32 {
+func contrast(a, b style.Color) float32 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -480,7 +480,7 @@ func contrast(a, b ui.Color) float32 {
 // legible lifts c toward fg until it reads on bg at min contrast: a theme's
 // red or green may be too dark for its own background, and a status dot must
 // not be.
-func legible(c, bg, fg ui.Color, min float32) ui.Color {
+func legible(c, bg, fg style.Color, min float32) style.Color {
 	for i := 0; i < 12 && contrast(c, bg) < min; i++ {
 		c = c.MixOklab(fg, 0.12)
 	}
@@ -574,9 +574,9 @@ func glassChrome() bool { return sidebarMaterial }
 // on warm white that reads as a grey outline. The fill steps off the paper
 // instead, toward the ink in light and toward white in dark, which is the
 // direction each appearance has room to move.
-func floatingFill(tk tokens) ui.Color {
+func floatingFill(tk tokens) style.Color {
 	if tk.Dark {
-		return tk.Background.MixOklab(ui.RGB(0xff, 0xff, 0xff), 0.07)
+		return tk.Background.MixOklab(style.RGB(0xff, 0xff, 0xff), 0.07)
 	}
 	return tk.Background.MixOklab(tk.Foreground, 0.035)
 }
@@ -588,42 +588,54 @@ func floatingFill(tk tokens) ui.Color {
 // A card whose top edge is its own fill wears lit as well. With glass off it
 // is a plain bordered card, as it was before leaf's chrome.
 func raised(e ui.Element, tk tokens) ui.Element {
+	return e.Style(raisedAttr(tk))
+}
+
+func raisedAttr(tk tokens) style.Attr {
 	if !glassChrome() {
-		return e.Border(1, tk.Border)
+		return style.Of(style.BorderWidth(1), style.BorderColor(tk.Border))
 	}
 	if tk.Dark {
-		return e.
-			Shadow(0, 0, 0, 1, ui.RGB(0xff, 0xff, 0xff).Alpha(0.07)).
-			Shadow(0, 1, 1, 0, ui.RGB(0, 0, 0).Alpha(0.30)).
-			Shadow(0, 3, 6, -2, ui.RGB(0, 0, 0).Alpha(0.35)).
-			Shadow(0, 12, 24, -8, ui.RGB(0, 0, 0).Alpha(0.45))
+		return style.Shadow(
+			style.BoxShadow{Spread: 1, Color: style.RGBA(0xff, 0xff, 0xff, 0.07)},
+			style.BoxShadow{Y: 1, Blur: 1, Color: style.RGBA(0, 0, 0, 0.30)},
+			style.BoxShadow{Y: 3, Blur: 6, Spread: -2, Color: style.RGBA(0, 0, 0, 0.35)},
+			style.BoxShadow{Y: 12, Blur: 24, Spread: -8, Color: style.RGBA(0, 0, 0, 0.45)},
+		)
 	}
-	ink := ui.RGB(0x11, 0x11, 0x1a)
-	return e.
-		Shadow(0, 0, 0, 1, ink.Alpha(0.06)).
-		Shadow(0, 1, 1, 0, ink.Alpha(0.04)).
-		Shadow(0, 3, 6, -2, ink.Alpha(0.05)).
-		Shadow(0, 12, 24, -8, ink.Alpha(0.08))
+	ink := style.RGB(0x11, 0x11, 0x1a)
+	return style.Shadow(
+		style.BoxShadow{Spread: 1, Color: ink.Alpha(0.06)},
+		style.BoxShadow{Y: 1, Blur: 1, Color: ink.Alpha(0.04)},
+		style.BoxShadow{Y: 3, Blur: 6, Spread: -2, Color: ink.Alpha(0.05)},
+		style.BoxShadow{Y: 12, Blur: 24, Spread: -8, Color: ink.Alpha(0.08)},
+	)
 }
 
 // lifted is the smaller raise a row or a field takes, as leaf's chosen list
 // row does: the same hairline, with the shadows kept close enough for a 32pt
 // control to wear without turning into a card.
 func lifted(e ui.Element, tk tokens) ui.Element {
+	return e.Style(liftedAttr(tk))
+}
+
+func liftedAttr(tk tokens) style.Attr {
 	if !glassChrome() {
-		return e.Border(1, tk.Border)
+		return style.Of(style.BorderWidth(1), style.BorderColor(tk.Border))
 	}
 	if tk.Dark {
-		return e.
-			Shadow(0, 0, 0, 1, ui.RGB(0xff, 0xff, 0xff).Alpha(0.07)).
-			Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.30)).
-			Shadow(0, 6, 14, -6, ui.RGB(0, 0, 0).Alpha(0.40))
+		return style.Shadow(
+			style.BoxShadow{Spread: 1, Color: style.RGBA(0xff, 0xff, 0xff, 0.07)},
+			style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.30)},
+			style.BoxShadow{Y: 6, Blur: 14, Spread: -6, Color: style.RGBA(0, 0, 0, 0.40)},
+		)
 	}
-	ink := ui.RGB(0x11, 0x11, 0x1a)
-	return e.
-		Shadow(0, 0, 0, 1, ink.Alpha(0.07)).
-		Shadow(0, 1, 2, 0, ink.Alpha(0.06)).
-		Shadow(0, 6, 14, -6, ink.Alpha(0.11))
+	ink := style.RGB(0x11, 0x11, 0x1a)
+	return style.Shadow(
+		style.BoxShadow{Spread: 1, Color: ink.Alpha(0.07)},
+		style.BoxShadow{Y: 1, Blur: 2, Color: ink.Alpha(0.06)},
+		style.BoxShadow{Y: 6, Blur: 14, Spread: -6, Color: ink.Alpha(0.11)},
+	)
 }
 
 // lit is the light a raised surface catches along its top edge, so the card
@@ -642,14 +654,20 @@ func lit(e ui.Element, tk tokens) ui.Element {
 	if !glassChrome() {
 		return e
 	}
+	return e.Style(litAttr(tk))
+}
+
+func litAttr(tk tokens) style.Attr {
 	if tk.Dark {
-		return e.
-			InsetShadow(0, 1, 2, 0, ui.RGB(0, 0, 0, ).Alpha(0.18)).
-			InsetShadow(0, 2, 7, 0, ui.RGB(0xff, 0xff, 0xff).Alpha(0.07))
+		return style.Shadow(
+			style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.18), Inset: true},
+			style.BoxShadow{Y: 2, Blur: 7, Color: style.RGBA(0xff, 0xff, 0xff, 0.07), Inset: true},
+		)
 	}
-	return e.
-		InsetShadow(0, 1, 2, 0, ui.RGB(0x11, 0x11, 0x1a).Alpha(0.10)).
-		InsetShadow(0, 2, 7, 0, ui.RGB(0xff, 0xff, 0xff).Alpha(0.55))
+	return style.Shadow(
+		style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0x11, 0x11, 0x1a, 0.10), Inset: true},
+		style.BoxShadow{Y: 2, Blur: 7, Color: style.RGBA(0xff, 0xff, 0xff, 0.55), Inset: true},
+	)
 }
 
 // badge is a tag in a pane header. At rest it is only its words; the surface
@@ -658,72 +676,58 @@ func lit(e ui.Element, tk tokens) ui.Element {
 // something is. The shadow is a contact shadow, a pixel or two deep, rather
 // than a card's: a 22pt tag lies on the header, it does not float over it.
 // The step eases, so the surface follows the pointer instead of blinking on.
-func badge(c *ui.Context, e ui.Element, tk tokens, raised bool) ui.Element {
-	el := badgeLook(c, e, tk, raised)
-	return el.Transition(ui.ElementTransition{
-		Duration: hoverMotion,
-		Ease:     ui.EaseOut,
-		Colors:   true,
-		Shadows:  true,
-	})
+func badge(e ui.Element, tk tokens, raised bool) ui.Element {
+	hover := badgeSurface(tk)
+	if raised {
+		return e.Style(badgeRest(tk), hover, badgeTransition())
+	}
+	return e.Style(badgeRest(tk), style.Hover(hover), badgeTransition())
 }
 
-// badgeLook is the surface a header chip wears. A chip at rest is only its
-// words: a row of tags each wearing a fill, a hairline and a shadow reads as
-// a wall of boxes over the terminal, and the header is meant to be quiet
-// until the pointer asks what something is. The surface arrives on hover,
-// the same sheet the sidebar's chosen row is made of, so a tag under the
-// pointer and a chosen row read as the same material at two sizes.
-//
-// raised is not only hover: the branch pill passes its drawer's open state,
-// so a chip that stands for something the user turned on keeps its surface
-// without the pointer being there.
-func badgeLook(c *ui.Context, e ui.Element, tk tokens, raised bool) ui.Element {
+// badgeRest is the chip at rest: its words only, with the hairline's room
+// reserved so the surface arriving does not pull them left.
+func badgeRest(tk tokens) style.Attr {
+	return style.Of(style.Background(style.Transparent), style.BorderWidth(1), style.BorderColor(style.Transparent))
+}
+
+// badgeSurface is the chip under the pointer, or one standing for something
+// the user turned on: the card's paper, stepped off the header it lies on.
+func badgeSurface(tk tokens) style.Attr {
 	if !glassChrome() {
-		// The old header chip: one flat fill, a step darker under the
-		// pointer, with no gradient or contact shadow.
-		if !raised {
-			return e.Background(ui.Transparent)
-		}
-		return e.Background(tk.Control)
+		return style.Background(tk.Control)
 	}
-	// The hairline is reserved whether the surface is there or not: a border
-	// takes room inside the chip, so a raised state that dropped it would
-	// pull the words a pixel to the left as the pointer arrives, and a chip
-	// that moves under the hand is the one thing a hover must not do.
-	e = e.Border(1, ui.Transparent)
-	if !raised {
-		// At rest the chip is words on the header: no fill, no hairline, no
-		// shadow.
-		return e.Background(ui.Transparent)
+	attrs := []style.Attr{
+		style.Background(floatingFill(tk)),
+		style.BorderWidth(1),
+		style.BorderColor(tk.Border),
+		litAttr(tk),
 	}
-	// Under the pointer the tag is the system's own material, as the chosen
-	// session row is: it frosts the header behind it and lights its own rim.
-	// A flat fill with a hairline drawn round it was the thing that read as
-	// a grey box; the material is what a notification banner is made of, and
-	// a tag under the pointer is the same kind of small floating surface.
-	if liquid(c) {
-		return e.Material(noticeGlass(tk))
-	}
-	// The chosen row's paper, stepped off the header it lies on. The row
-	// itself can take tk.Raised because the sidebar sits on the muted paper;
-	// the pane header is tk.Background, so a raised fill there is white on
-	// white and the tag exists only by its hairline. floatingFill is the
-	// same step the dialog and the checkpoints card take.
-	fill := floatingFill(tk)
-	e = lit(e.Background(fill), tk)
 	if tk.Dark {
-		return e.Border(1, ui.RGB(0xff, 0xff, 0xff).Alpha(0.10)).
-			Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.22)).
-			Shadow(0, 3, 8, -4, ui.RGB(0, 0, 0).Alpha(0.30)).
-			Shadow(0, 4, 10, -4, ui.RGB(0, 0, 0).Alpha(0.38))
+		attrs = append(attrs,
+			style.BorderColor(style.RGBA(0xff, 0xff, 0xff, 0.10)),
+			style.Shadow(
+				style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.22)},
+				style.BoxShadow{Y: 3, Blur: 8, Spread: -4, Color: style.RGBA(0, 0, 0, 0.30)},
+				style.BoxShadow{Y: 4, Blur: 10, Spread: -4, Color: style.RGBA(0, 0, 0, 0.38)},
+			),
+		)
+		return style.Of(attrs...)
 	}
-	// A clean hairline and a short shadow: on paper a white tag has no other
-	// edge, and a card's long shadow would read as a smudge under it.
-	return e.Border(1, tk.Border).
-		Shadow(0, 1, 2, 0, ui.RGB(0x11, 0x11, 0x1a).Alpha(0.05)).
-		Shadow(0, 3, 8, -4, ui.RGB(0x11, 0x11, 0x1a).Alpha(0.07)).
-		Shadow(0, 4, 10, -4, ui.RGB(0x11, 0x11, 0x1a).Alpha(0.10))
+	ink := style.RGB(0x11, 0x11, 0x1a)
+	attrs = append(attrs, style.Shadow(
+		style.BoxShadow{Y: 1, Blur: 2, Color: ink.Alpha(0.05)},
+		style.BoxShadow{Y: 3, Blur: 8, Spread: -4, Color: ink.Alpha(0.07)},
+		style.BoxShadow{Y: 4, Blur: 10, Spread: -4, Color: ink.Alpha(0.10)},
+	))
+	return style.Of(attrs...)
+}
+
+func badgeTransition() style.Attr {
+	return ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut},
+		Colors:    true,
+		Shadow:    true,
+	})
 }
 
 // sheet is what a panel sliding over the canvas casts: a shadow on the edge
@@ -732,11 +736,11 @@ func sheet(e ui.Element, tk tokens) ui.Element {
 	if !glassChrome() {
 		return e
 	}
-	c := ui.RGB(0x11, 0x11, 0x1a).Alpha(0.12)
+	c := style.RGB(0x11, 0x11, 0x1a).Alpha(0.12)
 	if tk.Dark {
-		c = ui.RGB(0, 0, 0).Alpha(0.45)
+		c = style.RGB(0, 0, 0).Alpha(0.45)
 	}
-	return e.Shadow(-10, 0, 28, -12, c)
+	return e.Style(style.Shadow(style.BoxShadow{X: -10, Blur: 28, Spread: -12, Color: c}))
 }
 
 // sunken is a well in the surface, as leaf draws its screens and its segment
@@ -747,14 +751,16 @@ func sunken(e ui.Element, tk tokens) ui.Element {
 		return e
 	}
 	if tk.Dark {
-		return e.
-			InsetShadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.45)).
-			InsetShadow(0, 0, 0, 1, ui.RGB(0xff, 0xff, 0xff).Alpha(0.05))
+		return e.Style(style.Shadow(
+			style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, 0.45), Inset: true},
+			style.BoxShadow{Spread: 1, Color: style.RGBA(0xff, 0xff, 0xff, 0.05), Inset: true},
+		))
 	}
-	ink := ui.RGB(0x11, 0x11, 0x1a)
-	return e.
-		InsetShadow(0, 1, 2, 0, ink.Alpha(0.07)).
-		InsetShadow(0, 0, 0, 1, ink.Alpha(0.04))
+	ink := style.RGB(0x11, 0x11, 0x1a)
+	return e.Style(style.Shadow(
+		style.BoxShadow{Y: 1, Blur: 2, Color: ink.Alpha(0.07), Inset: true},
+		style.BoxShadow{Spread: 1, Color: ink.Alpha(0.04), Inset: true},
+	))
 }
 
 // Motion, as shadcn: short, ease-out, and only on what changes.

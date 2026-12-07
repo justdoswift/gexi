@@ -1,11 +1,12 @@
 package main
 
 import (
-	"strings"
-	"os"
 	"bytes"
+	"os"
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,12 +19,13 @@ func TestGlassSwitchChangesTheChrome(t *testing.T) {
 
 	render := func(glass bool) []byte {
 		sidebarMaterial = glass
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			tk := themeTokens(c.Theme())
-			ui.Column(c).Fill().Background(tk.Muted).Padding(24).Children(func() {
-				raised(ui.Column(c).FillWidth().Height(60).Background(tk.Background), tk)
-				ui.Row(c).Height(8)
-				badge(c, ui.Row(c).Width(60).Height(22).Background(tk.Background), tk, false)
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tk.Muted), style.Padding(24)).Children(func() {
+				raised(ui.Column().Style(style.Width(style.Fill), style.Height(60), style.Background(tk.Background)), tk)
+				ui.Row().Style(style.Height(8))
+				badge(ui.Row().Style(style.Width(60), style.Height(22), style.Background(tk.Background)), tk, false)
 			})
 		}, 200, 140)
 		tester.Frame()
@@ -156,13 +158,14 @@ func TestHeaderChipsAreQuietAtRest(t *testing.T) {
 	defer func() { sidebarMaterial = old }()
 
 	for _, dark := range []bool{false, true} {
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			tk := themeTokens(c.Theme())
-			ui.Column(c).Fill().Background(tk.Background).Padding(20).Children(func() {
-				el := ui.Row(c).Height(chipHeight).Radius(chipRadius).Padding(0, chipPadX)
-				el = badge(c, el, tk, false)
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tk.Background), style.Padding(20)).Children(func() {
+				el := ui.Row().Style(style.Height(chipHeight), style.Radius(chipRadius), style.Padding(0, chipPadX))
+				el = badge(el, tk, false)
 				el.Children(func() {
-					ui.Text(c, "novelmaker").FontSize(chipFont).TextColor(tk.MutedForeground)
+					ui.Text("novelmaker").Style(style.FontSize(chipFont), style.TextColor(tk.MutedForeground))
 				})
 			})
 		}, 300, 100)
@@ -191,18 +194,17 @@ func TestHeaderChipStaysPutUnderThePointer(t *testing.T) {
 	sidebarMaterial = true
 	defer func() { sidebarMaterial = old }()
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Background(tk.Background).Padding(20).Children(func() {
-			el := ui.Row(c).Height(chipHeight).Radius(chipRadius).Padding(0, chipPadX).
-				Gap(chipGap).AlignItems(ui.Center)
-			el = badge(c, el, tk, el.Hovered())
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tk.Background), style.Padding(20)).Children(func() {
+			el := ui.Row().Style(style.Height(chipHeight), style.Radius(chipRadius), style.Padding(0, chipPadX), style.Gap(chipGap), style.Align(style.Center))
+			el = badge(el, tk, false)
 			el.Children(func() {
 				if src := iconSource("branch", colorHex(tk.MutedForeground)); src != nil {
-					ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+					imageOf(src).Style(style.Width(12), style.Height(12)).IgnoreInput(true)
 				}
-				ui.Text(c, "aghanims-scepter").FontSize(chipFont).SingleLine().
-					TextColor(tk.MutedForeground)
+				ui.Text("aghanims-scepter").Style(style.FontSize(chipFont), style.SingleLine(true), style.TextColor(tk.MutedForeground))
 			})
 		})
 	}, 400, 100)
@@ -213,7 +215,7 @@ func TestHeaderChipStaysPutUnderThePointer(t *testing.T) {
 	if !ok {
 		t.Fatal("the chip's words are not in the frame")
 	}
-	tester.Move(rest.X+rest.W/2, rest.Y+rest.H/2)
+	tester.MoveTo(ui.Point{X: rest.X + rest.W/2, Y: rest.Y + rest.H/2})
 	tester.Frame()
 	tester.Advance(hoverMotion * 3)
 	if over, _ := tester.Find("aghanims-scepter"); over != rest {
@@ -234,25 +236,23 @@ func TestNarrowPaneKeepsOnlyItsTitle(t *testing.T) {
 	// Draws the header at one width, with the checkout and the branch shown
 	// only when the width is roomy, and reports the ink it painted.
 	ink := func(width float32) int {
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			tk := themeTokens(c.Theme())
-			ui.Column(c).Fill().Background(tk.Background).Padding(10).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tk.Background), style.Padding(10)).Children(func() {
 				roomy := width >= paneHeaderRoomy
-				row := ui.Row(c).Width(width).Height(36).Gap(4).AlignItems(ui.Center)
+				row := ui.Row().Style(style.Width(width), style.Height(36), style.Gap(4), style.Align(style.Center))
 				row.Children(func() {
-					s := ui.Row(c).Height(chipHeight).AlignItems(ui.Center).
-						Padding(0, 6).Radius(chipRadius).Shrink(1)
-					s = badge(c, s, tk, false)
+					s := ui.Row().Style(style.Height(chipHeight), style.Align(style.Center), style.Padding(0, 6), style.Radius(chipRadius), style.Shrink(1))
+					s = badge(s, tk, false)
 					s.Children(func() {
-						ui.Text(c, "Amp ~/gitlab").FontSize(12).SingleLine().
-							Shrink(1).TextColor(tk.Foreground)
+						ui.Text("Amp ~/gitlab").Style(style.FontSize(12), style.SingleLine(true), style.Shrink(1), style.TextColor(tk.Foreground))
 					})
 					if roomy {
-						p := ui.Row(c).Height(chipHeight).Radius(chipRadius).
-							Padding(0, chipPadX)
-						p = badge(c, p, tk, false)
+						p := ui.Row().Style(style.Height(chipHeight), style.Radius(chipRadius), style.Padding(0, chipPadX))
+						p = badge(p, tk, false)
 						p.Children(func() {
-							ui.Text(c, "gitlab").FontSize(chipFont).TextColor(tk.MutedForeground)
+							ui.Text("gitlab").Style(style.FontSize(chipFont), style.TextColor(tk.MutedForeground))
 						})
 					}
 				})
@@ -284,7 +284,7 @@ func TestCloseButtonAlwaysFits(t *testing.T) {
 	// narrowing curve.
 	prev := 0
 	for width := float32(4); width <= 400; width += 4 {
-		got := w.paneActionsFit(nil, width, true)
+		got := w.paneActionsFit(width, true)
 		if got < 1 {
 			t.Fatalf("width %v fits %d controls; the close button must always fit", width, got)
 		}
@@ -297,11 +297,11 @@ func TestCloseButtonAlwaysFits(t *testing.T) {
 		prev = got
 	}
 	// A wide pane holds all four.
-	if got := w.paneActionsFit(nil, 400, true); got != 4 {
+	if got := w.paneActionsFit(400, true); got != 4 {
 		t.Fatalf("a 400pt pane fits %d controls, want all four", got)
 	}
 	// A pane with nowhere to zoom counts three, and still keeps close.
-	if got := w.paneActionsFit(nil, 400, false); got != 3 {
+	if got := w.paneActionsFit(400, false); got != 3 {
 		t.Fatalf("a pane with no zoom target fits %d controls, want three", got)
 	}
 }
@@ -315,7 +315,7 @@ func TestCloseButtonAlwaysFits(t *testing.T) {
 func TestGlassTintFollowsTheTheme(t *testing.T) {
 	neutral := defaultTokens(false, ui.LightTheme().Accent)
 	warm := neutral
-	warm.Background = ui.RGB(0xfa, 0xf9, 0xf5) // Claude Light's paper
+	warm.Background = style.RGB(0xfa, 0xf9, 0xf5) // Claude Light's paper
 
 	a, b := glassTint(neutral), glassTint(warm)
 	if a == b {
@@ -323,7 +323,7 @@ func TestGlassTintFollowsTheTheme(t *testing.T) {
 	}
 	// Both have to be warmer than the paper they came from: that is the whole
 	// point of the tint, and it is what stops the glass reading as grey.
-	for name, pair := range map[string][2]ui.Color{"neutral": {neutral.Background, a}, "warm": {warm.Background, b}} {
+	for name, pair := range map[string][2]style.Color{"neutral": {neutral.Background, a}, "warm": {warm.Background, b}} {
 		paper, tint := pair[0], pair[1]
 		if int(tint.B) >= int(paper.B) {
 			t.Fatalf("%s: the glass tint %s is not warmer than its paper %s",
@@ -355,7 +355,7 @@ func TestPaneHeaderControlsAreInOrder(t *testing.T) {
 	if start < 0 {
 		t.Fatal("the header's action row is gone")
 	}
-	end := strings.Index(body[start:], "\n\t\t\t\t\t})")
+	end := strings.Index(body[start:], "if actionsW := actions.Bounds().W")
 	if end < 0 {
 		t.Fatal("the header's action row has no end")
 	}
@@ -380,7 +380,6 @@ func TestPaneHeaderControlsAreInOrder(t *testing.T) {
 			t.Fatalf("%s is drawn after close; close holds the far edge", other)
 		}
 	}
-
 
 	// The checkout's label is WD.
 	wt, err := os.ReadFile("worktree.go")

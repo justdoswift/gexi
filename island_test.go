@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -146,9 +147,9 @@ func TestStaticBandFollowsThePickedWindow(t *testing.T) {
 		{Label: "7d", Used: 20},
 		{Label: "Month", Used: 11},
 	}}
-	view := func(c *ui.Context) {
-		ui.Column(c).Width(200).Height(30).Children(func() {
-			staticSummary(c, p, func(string) string { return "Month" }, false)
+	view := func() {
+		ui.Column().Style(s.Width(200), s.Height(30)).Children(func() {
+			staticSummary(p, func(string) string { return "Month" }, false)
 		})
 	}
 	tester := ui.NewTester(view, 220, 40)
@@ -166,9 +167,9 @@ func TestStaticBandFollowsThePickedWindow(t *testing.T) {
 // reports percentages keeps its share.
 func TestStaticBandReadsDollarsWhenAsked(t *testing.T) {
 	render := func(p *usageProvider, money bool) []string {
-		view := func(c *ui.Context) {
-			ui.Column(c).Width(200).Height(30).Children(func() {
-				staticSummary(c, p, nil, money)
+		view := func() {
+			ui.Column().Style(s.Width(200), s.Height(30)).Children(func() {
+				staticSummary(p, nil, money)
 			})
 		}
 		tester := ui.NewTester(view, 220, 40)
@@ -196,8 +197,9 @@ func TestStaticBandReadsDollarsWhenAsked(t *testing.T) {
 // reads percentages.
 func TestUnitSwitchFlipsTheReading(t *testing.T) {
 	var got []bool
-	tester := ui.NewTester(func(c *ui.Context) {
-		usageHeader(c, islandData{money: false, setMoney: func(v bool) { got = append(got, v) }})
+	is := &island{rev: ui.NewSignal(uint64(0))}
+	tester := ui.NewTester(func() {
+		usageHeader(is, islandData{money: false, setMoney: func(v bool) { got = append(got, v) }})
 	}, 400, 40)
 	tester.Frame()
 	if err := tester.Click("Percent"); err != nil {
@@ -220,9 +222,9 @@ func TestStaticPaceShowsHeadroomAndOverage(t *testing.T) {
 		}}}
 	}
 	render := func(p *usageProvider) []string {
-		view := func(c *ui.Context) {
-			ui.Row(c).Width(120).Height(20).Justify(ui.End).Children(func() {
-				staticPace(c, p, false)
+		view := func() {
+			ui.Row().Style(s.Width(120), s.Height(20), s.Justify(s.End)).Children(func() {
+				staticPace(p, false)
 			})
 		}
 		tester := ui.NewTester(view, 140, 30)
@@ -261,9 +263,9 @@ func TestStaticPaceColoursGapsItPrints(t *testing.T) {
 	// ink is how far the printed percentage leans red or green: the text is
 	// drawn on black, so its antialiasing scales the glyph's own hue.
 	ink := func(p *usageProvider) (text string, red, green int) {
-		view := func(c *ui.Context) {
-			ui.Row(c).Fill().Background(ui.RGB(0, 0, 0)).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				staticPace(c, p, false)
+		view := func() {
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0, 0, 0)), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				staticPace(p, false)
 			})
 		}
 		tester := ui.NewTester(view, 140, 30)
@@ -390,13 +392,17 @@ func TestUsageTintReadsTheQuotaAndTheClock(t *testing.T) {
 // that value - not all of them at once, which is what a segmented track would
 // take the room for.
 func TestIslandSwapCyclesOneValue(t *testing.T) {
-	chosen := 0
-	view := func(c *ui.Context) {
-		c.Root().Background(black())
-		ui.Row(c).Height(20).AlignItems(ui.Center).Children(func() {
-			islandSwap(c, "t", []islandChoice{
-				{key: "h", word: "5h"}, {key: "w", word: "7d"}, {key: "m", word: "Month"},
-			}, chosen, 24, func(i int) { chosen = i })
+	chosen := ui.NewSignal(0)
+	is := &island{rev: ui.NewSignal(uint64(0))}
+	view := func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(black()))
+		ui.Row().Style(s.Height(20), s.Align(s.Center)).Children(func() {
+			ui.Dynamic(func() {
+				islandSwap(is, "t", []islandChoice{
+					{key: "h", word: "5h"}, {key: "w", word: "7d"}, {key: "m", word: "Month"},
+				}, chosen.Get(), 24, func(i int) { chosen.Set(i) })
+			})
 		})
 	}
 	tester := ui.NewTester(view, 120, 20)
@@ -426,14 +432,14 @@ func TestIslandSwapCyclesOneValue(t *testing.T) {
 		tester.Advance(16 * time.Millisecond)
 		tester.Frame()
 	}
-	if chosen != 1 {
-		t.Fatalf("the press chose %d, want the next one", chosen)
+	if chosen.Peek() != 1 {
+		t.Fatalf("the press chose %d, want the next one", chosen.Peek())
 	}
 	if got := shows(); len(got) != 1 || got[0] != "w" {
 		t.Fatalf("after the press the button shows %q, want just w", got)
 	}
 	// The last value wraps back to the first, so a plan never runs out of them.
-	chosen = 2
+	chosen.Set(2)
 	for i := 0; i < 30; i++ {
 		tester.Advance(16 * time.Millisecond)
 		tester.Frame()
@@ -445,8 +451,8 @@ func TestIslandSwapCyclesOneValue(t *testing.T) {
 		tester.Advance(16 * time.Millisecond)
 		tester.Frame()
 	}
-	if chosen != 0 {
-		t.Fatalf("the last value wrapped to %d, want 0", chosen)
+	if chosen.Peek() != 0 {
+		t.Fatalf("the last value wrapped to %d, want 0", chosen.Peek())
 	}
 }
 
@@ -457,10 +463,15 @@ func TestIslandSwapCyclesOneValue(t *testing.T) {
 func TestStaticPinCannotPinAgain(t *testing.T) {
 	var picked []string
 	d := islandData{staticID: "a", pickStatic: func(id string) { picked = append(picked, id) }}
-	view := func(c *ui.Context) {
-		c.Root().Background(black())
-		ui.Row(c).Padding(6).Children(func() {
-			staticStar(c, usageProvider{ID: "a", Name: "OpenCode"}, d, true)
+	rev := ui.NewSignal(0)
+	view := func() {
+		c := ui.Current()
+		c.Root().Style(s.Background(black()))
+		ui.Row().Style(s.Padding(6)).Children(func() {
+			ui.Dynamic(func() {
+				rev.Get()
+				staticStar(usageProvider{ID: "a", Name: "OpenCode"}, d, true)
+			})
 		})
 	}
 	tester := ui.NewTester(view, 60, 40)
@@ -475,6 +486,7 @@ func TestStaticPinCannotPinAgain(t *testing.T) {
 	}
 	// An unpinned plan still pins on a press.
 	d.staticID = ""
+	rev.Set(1)
 	tester.Frame()
 	if err := tester.Click("Pin to the resting island"); err == nil {
 		tester.Frame()

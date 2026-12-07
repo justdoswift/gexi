@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/yuin/goldmark/ast"
@@ -86,7 +87,12 @@ type drawerFile struct {
 	ImageW, ImageH float32
 
 	// scroll is where a Markdown preview or an image is scrolled.
-	scroll ui.ScrollState
+	scroll *ui.ScrollState
+
+	// gen counts the reads of what the body shows: a file read again, a
+	// preview parsed again. The view is made once, so the body is made anew
+	// when this changes, and left alone while the editor is typed in.
+	gen int
 
 	// modTime and size are the file as it was read or saved, so the poll
 	// can tell an agent's edit from the frame's own state.
@@ -102,6 +108,67 @@ type drawerFile struct {
 func (f *drawerFile) dirty() bool {
 	return f != nil && f.Editing && f.View != nil && f.View.Buffer != nil &&
 		f.View.Buffer.Modified()
+}
+
+// scrollState is where the file's preview or picture is scrolled, made the
+// first time it shows: 1.0's scroll is the app's own state, so it outlives the
+// element a rebuild makes.
+func (f *drawerFile) scrollState() *ui.ScrollState {
+	if f.scroll == nil {
+		f.scroll = ui.NewScrollState()
+	}
+	return f.scroll
+}
+
+// drawerBodyKind is which of a file's views the drawer shows over the list.
+type drawerBodyKind int
+
+const (
+	drawerBodyLoading drawerBodyKind = iota
+	drawerBodyNote
+	drawerBodyDiff
+	drawerBodyImage
+	drawerBodyMarkdown
+	drawerBodySource
+)
+
+// bodyKind is what the file shows now.
+func (f *drawerFile) bodyKind() drawerBodyKind {
+	switch {
+	case f.Note != "":
+		return drawerBodyNote
+	case f.Diff != nil:
+		return drawerBodyDiff
+	case f.Image != nil:
+		return drawerBodyImage
+	case f.View != nil:
+		if f.Markdown && !f.Raw && !f.Editing {
+			return drawerBodyMarkdown
+		}
+		return drawerBodySource
+	default:
+		return drawerBodyLoading
+	}
+}
+
+// bodyKey is what decides how the body is made: the file, which of its views
+// shows, and the read it shows. The editor is left alone by a read of some
+// other part of the app, and by the hand entering and leaving it, so typing
+// keeps the keyboard and the caret.
+type drawerBodyKey struct {
+	file *drawerFile
+	kind drawerBodyKind
+	gen  int
+}
+
+func (f *drawerFile) bodyKey() drawerBodyKey {
+	k := drawerBodyKey{file: f, kind: f.bodyKind()}
+	if k.kind != drawerBodySource {
+		// The editor follows the buffer it holds; a preview or a picture
+		// is made of the read, so a new read makes it anew.
+		k.gen = f.gen
+	}
+	return k
 }
 
 // markdownDoc parses the file's current text once for the preview.
@@ -154,10 +221,38 @@ type drawerState struct {
 	// shows them, and file is the one on screen; nil shows the list.
 	tabs      []*drawerFile
 	file      *drawerFile
-	tabScroll ui.ScrollState
+	tabScroll *ui.ScrollState
+
+	// Where the list under the tabs is scrolled, by tab: the view is made
+	// once, so the scroll is kept here rather than in the element a rebuild
+	// makes anew.
+	changesScroll *ui.ScrollState
+	filesScroll   *ui.ScrollState
 
 	// Go to File's dialog: its query and the project's files.
 	find fileFinderState
+}
+
+// tabStripScroll is where the open files' strip is scrolled.
+func (d *drawerState) tabStripScroll() *ui.ScrollState {
+	if d.tabScroll == nil {
+		d.tabScroll = ui.NewScrollState()
+	}
+	return d.tabScroll
+}
+
+// listScroll is where the changes list or the files tree is scrolled.
+func (d *drawerState) listScroll() *ui.ScrollState {
+	if d.tab == drawerTabFiles {
+		if d.filesScroll == nil {
+			d.filesScroll = ui.NewScrollState()
+		}
+		return d.filesScroll
+	}
+	if d.changesScroll == nil {
+		d.changesScroll = ui.NewScrollState()
+	}
+	return d.changesScroll
 }
 
 // findTab returns the open tab for a path and mode, or nil. A file and a
@@ -380,10 +475,11 @@ func (w *workspace) branchPillInfo(p *pane) (branchPillInfo, bool) {
 
 // branchPillWidth measures the pill before it is drawn, so the header fits it
 // beside the title instead of deciding by a fixed pane width.
-func branchPillWidth(c *ui.Context, info branchPillInfo) float32 {
+func branchPillWidth(info branchPillInfo) float32 {
+	// 1.0 lays text out as a shape, and the layout carries the width the
+	// words take at that size, wrapped at no width.
 	textW := func(text string, size float32) float32 {
-		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: size})
-		return tw
+		return ui.ShapeText(text, style.FontSize(size), 0).Width
 	}
 	// The pill's padding a side, the branch mark, and the gap after each.
 	width := float32(16 + 12 + 5 + textW(shortBranch(info.branch), 11))
@@ -400,7 +496,7 @@ func branchPillWidth(c *ui.Context, info branchPillInfo) float32 {
 // what the working tree changes, and, on a click, their diff. It follows the
 // title as Rex's does, and is the drawer's everyday way in. A hint replaces
 // the pill's own tooltip when it already stands for the checkout as well.
-func (w *workspace) branchPill(c *ui.Context, tk tokens, p *pane, hint string) {
+func (w *workspace) branchPill(tk tokens, p *pane, hint string) {
 	info, ok := w.branchPillInfo(p)
 	if !ok {
 		return
@@ -412,21 +508,17 @@ func (w *workspace) branchPill(c *ui.Context, tk tokens, p *pane, hint string) {
 	unmeasured := info.changed && info.added+info.deleted == 0
 	color := tk.MutedForeground
 	active := showing
-	el := ui.Row(c).Height(chipHeight).Radius(chipRadius).Padding(0, chipPadX).Gap(chipGap).
-		AlignItems(ui.Center).Shrink(1).Cursor(ui.CursorPointer)
-	if el.Hovered() {
-		active = true
-	}
+	el := ui.Row().Group().Style(style.Height(chipHeight), style.Radius(chipRadius), style.Padding(0, chipPadX), style.Gap(chipGap), style.Align(style.Center), style.Shrink(1), style.Cursor(style.CursorPointer))
 	if active {
 		color = tk.Foreground
 	}
-	el = badge(c, el, tk, active)
+	el = badge(el, tk, active)
 	// A remote pane's branch is the host's: its changes open on the host,
 	// not here, so the pill only names it.
 	pick := func() { w.toggleChangesDrawer(info.dir) }
 	if p.remote != nil {
 		pick = func() {}
-		el = el.Cursor(ui.CursorDefault)
+		el = el.Style(style.Cursor(style.CursorDefault))
 		if hint == "" {
 			hint = info.branch
 		}
@@ -436,23 +528,27 @@ func (w *workspace) branchPill(c *ui.Context, tk tokens, p *pane, hint string) {
 	}
 	el.Tooltip(hint).OnClick(pick).Children(func() {
 		if src := iconSource("branch", colorHex(tk.MutedForeground)); src != nil {
-			ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+			imageOf(src).Style(style.Width(12), style.Height(12)).IgnoreInput(true)
 		}
 		textColor := color
 		if unmeasured {
 			textColor = tk.Waiting
 		}
-		ui.Text(c, shortBranch(info.branch)).FontSize(chipFont).SingleLine().
-			Shrink(1).TextColor(textColor).OnClick(pick)
+		ui.Text(shortBranch(info.branch)).Style(style.FontSize(chipFont), style.SingleLine(true), style.Shrink(1), style.TextColor(textColor), brightOnHover(tk)).OnClick(pick)
 		if info.added > 0 {
-			ui.Text(c, "+"+strconv.Itoa(info.added)).FontSize(chipFontNum).Shrink(0).
-				TextColor(tk.Working).OnClick(pick)
+			ui.Text("+"+strconv.Itoa(info.added)).Style(style.FontSize(chipFontNum), style.NoShrink(true), style.TextColor(tk.Working)).OnClick(pick)
 		}
 		if info.deleted > 0 {
-			ui.Text(c, "−"+strconv.Itoa(info.deleted)).FontSize(chipFontNum).Shrink(0).
-				TextColor(tk.Danger).OnClick(pick)
+			ui.Text("−"+strconv.Itoa(info.deleted)).Style(style.FontSize(chipFontNum), style.NoShrink(true), style.TextColor(tk.Danger)).OnClick(pick)
 		}
 	})
+}
+
+// brightOnHover is what a quiet word takes under the pointer: the ink of the
+// surface around it, as a hovered chip's words read before 1.0's states. It
+// follows the group the control marks with Group().
+func brightOnHover(tk tokens) style.Attr {
+	return style.GroupHover(style.TextColor(tk.Foreground))
 }
 
 // shortBranch keeps a long branch name from crowding the header.
@@ -530,7 +626,7 @@ func (w *workspace) closeDrawerNow() {
 		// No animation without a window; the tabs are gone at once.
 		d.tabs = nil
 		d.file = nil
-		d.tabScroll = ui.ScrollState{}
+		d.tabScroll = nil
 	}
 	w.syncStageMirrors()
 	w.invalidate()
@@ -546,7 +642,7 @@ func (w *workspace) closeDrawerNow() {
 			// from the list.
 			w.drawer.tabs = nil
 			w.drawer.file = nil
-			w.drawer.tabScroll = ui.ScrollState{}
+			w.drawer.tabScroll = nil
 			w.syncStageMirrors()
 			w.invalidate()
 		})
@@ -564,7 +660,7 @@ func (w *workspace) resetDrawer() {
 	d.dirs = map[string][]drawerEntry{}
 	d.tabs = nil
 	d.file = nil
-	d.tabScroll = ui.ScrollState{}
+	d.tabScroll = nil
 }
 
 func (w *workspace) setDrawerTab(tab int) {
@@ -859,7 +955,9 @@ func (w *workspace) openFileAt(dir, path string, line int) {
 			if !w.drawer.hasTab(file) {
 				return
 			}
+			gen := file.gen + 1
 			*file = *loaded
+			file.gen = gen
 			if line > 0 && file.View != nil {
 				file.View.ScrollTo(line - 1)
 			}
@@ -989,8 +1087,10 @@ func (w *workspace) toggleDrawerEdit() {
 	}
 	f.Editing = true
 	f.View.ReadOnly = false
+	f.View.Refresh()
 	f.focusEditor = true
 	f.doc, f.source = nil, nil
+	f.gen++
 	w.invalidate()
 }
 
@@ -1026,7 +1126,9 @@ func (w *workspace) stopDrawerEdit(f *drawerFile, revert bool) {
 	stampDrawerFile(f)
 	f.Editing = false
 	f.View.ReadOnly = true
+	f.View.Refresh()
 	f.doc, f.source = nil, nil
+	f.gen++
 	w.invalidate()
 }
 
@@ -1054,6 +1156,7 @@ func (w *workspace) saveDrawerFile() {
 	stampDrawerFile(f)
 	// The preview reads the text again, and the tree's marks follow the file.
 	f.doc, f.source = nil, nil
+	f.gen++
 	w.invalidate()
 	w.refreshGitDir(f.Dir)
 }
@@ -1088,6 +1191,7 @@ func (w *workspace) reloadDrawerFile() {
 		f.modTime, f.size = st.ModTime(), st.Size()
 		f.View.Buffer.Reset(string(data))
 		f.doc, f.source = nil, nil
+		f.gen++
 		changed = true
 	}
 	if changed {
@@ -1103,7 +1207,9 @@ func (w *workspace) reloadDrawerImage(f *drawerFile) {
 			if !w.drawer.hasTab(f) {
 				return
 			}
+			gen := f.gen + 1
 			*f = *loaded
+			f.gen = gen
 			w.invalidate()
 		})
 	}()
@@ -1135,7 +1241,7 @@ func (w *workspace) askDiscardDrawerMessage(message string, then func()) {
 		return
 	}
 	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		res, err := askNative(mygo.MessageOptions{
 			Parent:             w.win,
 			Type:               mygo.MessageWarning,
 			Title:              locales.DrawerUnsavedTitle(),
@@ -1154,98 +1260,138 @@ func (w *workspace) askDiscardDrawerMessage(message string, then func()) {
 
 // drawer is the column itself. It is built only while it opens, shows, or
 // slides out, so a closed drawer costs nothing.
-func (w *workspace) drawerView(c *ui.Context, tk tokens) {
+func (w *workspace) drawerView(tk tokens) {
 	d := &w.drawer
-	if !d.open && !d.closing {
-		return
-	}
-	w.syncDrawerDir()
-	c.Key("drawer")
-	el := ui.Column(c).Absolute().Top(0).Bottom(0).Right(0)
+	// The window's view runs once: what the drawer shows, and whether it
+	// shows at all, is followed here by what the app holds now.
+	ui.Show(func() bool {
+		w.revision().Get()
+		w.syncDrawerDir()
+		return d.open || d.closing
+	}, func() {
+		w.drawerBox(tk)
+	})
+}
+
+// drawerBox is the column: its edge, its sections, and what it shows under
+// them. It is made once as the drawer opens, so its editor keeps the keyboard
+// while the app changes; the parts that follow the app are made again within
+// it.
+func (w *workspace) drawerBox(tk tokens) {
+	d := &w.drawer
 	// Opening and closing slide the drawer itself, so its list is laid out
 	// once at the width it keeps and its file names do not re-truncate on
 	// every frame of the move. A width it takes while it is already open —
 	// the diff tab is wider than the list — still eases in place.
-	width := d.width()
-	if d.open && d.shown {
-		width = el.Animate("drawerWidth", d.width(), sidebarMotion)
-	}
 	// A drawer is its own surface: the theme's background and a hairline, not
 	// glass. Glass over a terminal in light mode reads as a grey sheet, which
 	// is not what the theme's white is meant to say.
-	el = el.Width(width)
-	el = sheet(el.Background(tk.Background).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
-	el = el.Clip()
-	// A drawer is an overlay, so Escape closes it wherever the keyboard is.
-	if el.OverlayShortcut(0, ui.KeyEscape) {
-		w.closeDrawer()
-	}
-	pose := ui.Pose{}
-	if d.closing {
-		pose = ui.Pose{X: d.width()}
-	} else if !d.shown {
-		// The first frame starts it off the edge; the next, a millisecond
-		// later, lets it slide in.
+	// A drawer that was open at the last launch comes back where it was
+	// rather than sliding in again.
+	startX := float32(0)
+	if !d.shown {
 		d.shown = true
-		pose = ui.Pose{X: d.width()}
-		c.After(time.Millisecond)
+		startX = d.width()
 	}
-	el = el.AnimatePose(pose, ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut})
+	el := ui.Column().Key("drawer").Style(
+		style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(0),
+		style.Width(func() style.Length {
+			w.revision().Get()
+			return style.Px(d.width())
+		}),
+		style.Overflow(style.Clip),
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut},
+			Width:     true,
+			Pose:      true,
+		}),
+		// It arrives from its edge and leaves toward it, so the list is
+		// never re-laid out on the way.
+		style.Enter(style.X(startX)),
+		style.Dynamic(func() style.Attr {
+			w.revision().Get()
+			if d.closing {
+				return style.X(d.width())
+			}
+			return style.X(0)
+		}),
+	)
+	el = sheet(el.Style(style.Background(tk.Background), style.BorderWidth(0, 0, 0, 1), style.BorderColor(tk.Border)), tk)
+	// A drawer is an overlay, so Escape closes it wherever the keyboard is.
+	el.OverlayShortcut(0, ui.KeyEscape, func() {
+		w.closeDrawer()
+	})
 	el.Children(func() {
-		w.drawerResizer(c, tk)
-		w.drawerHeader(c, tk)
-		if len(d.tabs) > 0 {
-			w.drawerTabStrip(c, tk)
-		}
-		w.drawerTabShortcuts(c)
-		if d.file != nil {
-			w.drawerFileView(c, tk, d.file)
-			return
-		}
-		switch {
-		case w.drawerProject() == nil:
-			w.drawerNote(c, tk, locales.DrawerNoProject(), "")
-		case d.tab == drawerTabChanges:
-			w.drawerScopeRow(c, tk)
-			w.drawerChanges(c, tk)
-		default:
-			w.drawerFiles(c, tk)
-		}
+		w.live(func() {
+			w.drawerHeader(tk)
+			if len(d.tabs) > 0 {
+				w.drawerTabStrip(tk)
+			}
+			w.drawerTabShortcuts()
+		})
+		ui.Show(func() bool {
+			w.revision().Get()
+			return d.file != nil
+		}, func() {
+			// Each file's view is made once as it comes on screen, so the
+			// editor under it is not remade by a read of something else.
+			ui.DynamicOn(func() *drawerFile {
+				w.revision().Get()
+				return d.file
+			}, func(f *drawerFile) {
+				w.drawerFileView(tk, f)
+			})
+		}, func() {
+			w.live(func() {
+				// The list follows the selection, so a project move is
+				// read here, before what it shows is built.
+				w.syncDrawerDir()
+				switch {
+				case w.drawerProject() == nil:
+					w.drawerNote(tk, locales.DrawerNoProject(), "")
+				case d.tab == drawerTabChanges:
+					w.drawerScopeRow(tk)
+					w.drawerChanges(tk)
+				default:
+					w.drawerFiles(tk)
+				}
+			})
+		})
+		// The resizer comes last: it is a strip of the drawer's own left
+		// edge, and a press there is a drag rather than a row's click.
+		w.drawerResizer(tk)
 	})
 }
 
 // drawerTabStrip is the open files above the tree or the file: the active
 // tab lifted, a dirty one dotted, and each with its own close.
-func (w *workspace) drawerTabStrip(c *ui.Context, tk tokens) {
+func (w *workspace) drawerTabStrip(tk tokens) {
 	d := &w.drawer
-	ui.ScrollHorizontal(c).FillWidth().Height(30).Shrink(0).Gap(2).
-		Padding(0, 6, 0, 6).AlignItems(ui.Center).TrackScroll(&d.tabScroll).
-		BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
-		for _, f := range d.tabs {
-			w.drawerTabItem(c, tk, f)
-		}
-	})
+	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(30), style.NoShrink(true), style.Gap(2), style.Padding(0, 6, 0, 6), style.Align(style.Center), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0)).TrackScroll(d.tabStripScroll()).
+		Children(func() {
+			for _, f := range d.tabs {
+				w.drawerTabItem(tk, f)
+			}
+		})
 }
 
-func (w *workspace) drawerTabItem(c *ui.Context, tk tokens, f *drawerFile) {
+func (w *workspace) drawerTabItem(tk tokens, f *drawerFile) {
 	d := &w.drawer
 	active := d.file == f
 	color := tk.MutedForeground
 	if active {
 		color = tk.Foreground
 	}
-	row := ui.ButtonBase(c).Height(24).MaxWidth(200).Padding(0, 7, 0, 7).
-		Gap(5).Radius(6).Justify(ui.Start).AlignItems(ui.Center).
-		Label(filepath.Base(f.Path)).Role(ui.RoleTab).AccessSelected(active).
-		Cursor(ui.CursorPointer)
+	row := ui.ButtonBase().Group().Style(style.Height(24), style.MaxWidth(200), style.Padding(0, 7, 0, 7), style.Gap(5), style.Radius(6), style.Justify(style.Start), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(filepath.Base(f.Path)).Role(ui.RoleTab).AccessSelected(active)
+
 	if active {
-		if liquid(c) {
-			row = rowSkin(row, c, tk)
+		if liquid() {
+			row = rowSkin(row, tk)
 		} else {
-			row = row.Background(tk.Active)
+			row = row.Style(style.Background(tk.Active))
 		}
-	} else if row.Hovered() {
-		row = row.Background(hoverInk(c, tk))
+	} else {
+		row = row.Style(style.Hover(style.Background(hoverInk(tk))), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}))
 	}
 	pick := func() {
 		d.file = f
@@ -1256,23 +1402,20 @@ func (w *workspace) drawerTabItem(c *ui.Context, tk tokens, f *drawerFile) {
 		if f.Diff != nil {
 			// A diff tab wears its change's mark, so it reads apart from a
 			// file tab of the same name.
-			w.drawerStatusChip(c, tk, f.Status, pick)
+			w.drawerStatusChip(tk, f.Status, pick)
 		} else if src := iconSource(fileIconName(filepath.Base(f.Path)), colorHex(color)); src != nil {
-			ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
+			imageOf(src).Style(style.Width(13), style.Height(13)).IgnoreInput(true)
 		}
-		ui.Text(c, filepath.Base(f.Path)).FontSize(11.5).FontWeight(500).
-			SingleLine().Shrink(1).TextColor(color).OnClick(pick)
+		ui.Text(filepath.Base(f.Path)).Style(style.FontSize(11.5), style.FontWeight(500), style.SingleLine(true), style.Shrink(1), style.TextColor(color)).OnClick(pick)
 		if f.dirty() {
-			ui.Box(c).Width(5).Height(5).Radius(2.5).Shrink(0).
-				Background(tk.Waiting).Tooltip(locales.DrawerUnsavedTitle())
+			ui.Box().Style(style.Width(5), style.Height(5), style.Radius(2.5), style.NoShrink(true), style.Background(tk.Waiting)).Tooltip(locales.DrawerUnsavedTitle())
 		}
-		close := ui.Row(c).Width(16).Height(16).Radius(4).Center().Shrink(0).
-			Cursor(ui.CursorPointer).Label(locales.DrawerTabClose(filepath.Base(f.Path))).
+		close := ui.Row().Style(style.Width(16), style.Height(16), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer)).Label(locales.DrawerTabClose(filepath.Base(f.Path))).
 			Tooltip(locales.DrawerTabClose(filepath.Base(f.Path)))
-		close = hoverWash(c, close, tk)
+		close = hoverWash(close, tk)
 		close.OnClick(func() { w.closeDrawerTab(f) }).Children(func() {
 			if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
-				ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+				imageOf(src).Style(style.Width(9), style.Height(9)).IgnoreInput(true)
 			}
 		})
 	})
@@ -1280,7 +1423,7 @@ func (w *workspace) drawerTabItem(c *ui.Context, tk tokens, f *drawerFile) {
 
 // drawerTabShortcuts gives Cmd+1 through Cmd+9 to the open tabs, as a
 // browser gives them to its own.
-func (w *workspace) drawerTabShortcuts(c *ui.Context) {
+func (w *workspace) drawerTabShortcuts() {
 	d := &w.drawer
 	if len(d.tabs) == 0 || w.drawer.find.open || w.searchOpen {
 		return
@@ -1292,7 +1435,9 @@ func (w *workspace) drawerTabShortcuts(c *ui.Context) {
 			break
 		}
 		i := i
-		c.OnWindowShortcut(ui.Cmd, key, func() {
+		// The shortcut lasts as long as the drawer's header does, which is
+		// as long as the drawer is on screen.
+		ui.Shortcut(ui.Cmd, key, func() {
 			if i < len(w.drawer.tabs) {
 				w.drawer.file = w.drawer.tabs[i]
 				w.settleDrawerTab()
@@ -1337,73 +1482,79 @@ func (w *workspace) settleDrawerTab() {
 
 // drawerResizer is the drawer's left edge, which the pointer drags to widen
 // or narrow it. The width it lands on is the one the next launch restores.
-func (w *workspace) drawerResizer(c *ui.Context, tk tokens) {
-	edge := ui.Box(c).Absolute().Left(-3).Top(0).Width(6).FillHeight().
-		Cursor(ui.CursorResizeEW)
-	if dx, _, ok := edge.Dragged(); ok && dx != 0 {
-		d := &w.drawer
-		next := d.width() - dx
-		if next < 240 {
-			next = 240
+func (w *workspace) drawerResizer(tk tokens) {
+	d := &w.drawer
+	// The press is measured in the window, not in the edge's own box: the
+	// edge moves as the drawer widens, so a box's coordinates would follow
+	// the drawer instead of the hand.
+	var startX, startW float32
+	edge := ui.Box().Style(style.Position(style.Absolute), style.Left(-3), style.Top(0), style.Width(6), style.Height(style.Fill), style.Cursor(style.CursorResizeEW))
+	edge.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			startX, startW = ev.Window.X, d.width()
+		case ui.PointerMove:
+			next := startW - (ev.Window.X - startX)
+			if next < 240 {
+				next = 240
+			}
+			if next > 900 {
+				next = 900
+			}
+			if d.file != nil {
+				d.fileWidth = next
+			} else {
+				d.listWidth = next
+			}
+			w.invalidate()
+			w.scheduleSave()
 		}
-		if next > 900 {
-			next = 900
-		}
-		if d.file != nil {
-			d.fileWidth = next
-		} else {
-			d.listWidth = next
-		}
-		w.invalidate()
-		w.scheduleSave()
-	}
+	})
 }
 
 // drawerHeader holds the drawer's two sections and the close button. The
 // sections are labels standing on the header's own edge, with an ink rule
 // under the one in front: the scope row below them is the quiet control, so
 // the header reads as a bar rather than as a second toolbar.
-func (w *workspace) drawerHeader(c *ui.Context, tk tokens) {
+func (w *workspace) drawerHeader(tk tokens) {
 	d := &w.drawer
-	ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().Padding(0, 6, 0, 6).
-		Gap(2).AlignItems(ui.Center).FocusGroup(ui.Horizontal).
-		BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
-		count := ""
-		if n := len(d.listedChanges()); n > 0 {
-			count = strconv.Itoa(n)
-		}
-		w.drawerTab(c, tk, locales.DrawerChanges(), count, d.tab == drawerTabChanges, func() {
-			w.setDrawerTab(drawerTabChanges)
+	ui.Row().Style(style.Height(headerHeight), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 6, 0, 6), style.Gap(2), style.Align(style.Center), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0)).FocusGroup(ui.Horizontal).
+		Children(func() {
+			count := ""
+			if n := len(d.listedChanges()); n > 0 {
+				count = strconv.Itoa(n)
+			}
+			w.drawerTab(tk, locales.DrawerChanges(), count, d.tab == drawerTabChanges, func() {
+				w.setDrawerTab(drawerTabChanges)
+			})
+			w.drawerTab(tk, locales.DrawerFiles(), "", d.tab == drawerTabFiles, func() {
+				w.setDrawerTab(drawerTabFiles)
+			})
+			ui.Spacer()
+			iconButtonInFrame(tk, "x", func() { w.closeDrawer() }, locales.DrawerClose())
 		})
-		w.drawerTab(c, tk, locales.DrawerFiles(), "", d.tab == drawerTabFiles, func() {
-			w.setDrawerTab(drawerTabFiles)
-		})
-		ui.Spacer(c)
-		iconButtonInFrame(c, tk, "x", func() { w.closeDrawer() }, locales.DrawerClose())
-	})
 }
 
 // drawerTab is one section's name on the header, with the count of what it
 // holds beside it and an ink rule under the section in front.
-func (w *workspace) drawerTab(c *ui.Context, tk tokens, label, count string, active bool, pick func()) {
+func (w *workspace) drawerTab(tk tokens, label, count string, active bool, pick func()) {
 	color := tk.MutedForeground
 	if active {
 		color = tk.Foreground
 	}
-	el := ui.ButtonBase(c).Height(headerHeight).Padding(0, 7, 0, 7).Gap(5).
-		Justify(ui.Start).AlignItems(ui.Center).
+	el := ui.ButtonBase().Group().Style(style.Height(headerHeight), style.Padding(0, 7, 0, 7), style.Gap(5), style.Justify(style.Start), style.Align(style.Center)).
 		Label(label).Role(ui.RoleTab).AccessSelected(active)
-	if !active && el.Hovered() {
-		color = tk.Foreground
-	}
 	el.OnClick(pick).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(color)
+		words := []style.Attr{style.FontSize(12), style.FontWeight(500), style.TextColor(color)}
+		if !active {
+			words = append(words, brightOnHover(tk))
+		}
+		ui.Text(label).Style(words...)
 		if count != "" {
-			ui.Text(c, count).FontSize(10.5).TextColor(tk.MutedForeground)
+			ui.Text(count).Style(style.FontSize(10.5), style.TextColor(tk.MutedForeground))
 		}
 		if active {
-			ui.Box(c).Absolute().Left(7).Right(7).Bottom(0).Height(2).
-				Radius(1).Background(tk.Foreground).IgnoreInput(true)
+			ui.Box().Style(style.Position(style.Absolute), style.Left(7), style.Right(7), style.Bottom(0), style.Height(2), style.Radius(1), style.Background(tk.Foreground)).IgnoreInput(true)
 		}
 	})
 }
@@ -1421,10 +1572,9 @@ func (d *drawerState) listedChanges() []changedFile {
 // branch, and names the base the branch is measured against. It is a pair of
 // quiet pills: the header's tabs are the drawer's sections, this only filters
 // the one they show.
-func (w *workspace) drawerScopeRow(c *ui.Context, tk tokens) {
+func (w *workspace) drawerScopeRow(tk tokens) {
 	d := &w.drawer
-	ui.Row(c).Height(32).Shrink(0).FillWidth().Padding(5, 8, 5, 5).
-		Gap(2).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Height(32), style.NoShrink(true), style.Width(style.Fill), style.Padding(5, 8, 5, 5), style.Gap(2), style.Align(style.Center)).Children(func() {
 		for _, opt := range []struct {
 			scope int
 			label string
@@ -1435,9 +1585,8 @@ func (w *workspace) drawerScopeRow(c *ui.Context, tk tokens) {
 			opt := opt
 			selected := d.scope == opt.scope
 			color := tk.MutedForeground
-			el := ui.Row(c).Height(22).Padding(0, 8, 0, 8).Radius(6).
-				Cursor(ui.CursorPointer)
-			fill := ui.Transparent
+			el := ui.Row().Group().Style(style.Height(22), style.Padding(0, 8, 0, 8), style.Radius(6), style.Cursor(style.CursorPointer))
+			fill := style.Transparent
 			if selected {
 				color = tk.Foreground
 				// A step up from the drawer's paper: a grey on the
@@ -1447,21 +1596,29 @@ func (w *workspace) drawerScopeRow(c *ui.Context, tk tokens) {
 				if tk.Dark {
 					fill = tk.Foreground.Alpha(0.10)
 				}
-			} else if el.Hovered() {
-				fill = hoverInk(c, tk)
 			}
-			el = el.Background(el.AnimateColor("scopeFill", fill,
-				ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}))
+			// The fill eases between the two pills' looks, and the quiet
+			// one takes the ink under the pointer.
+			attrs := []style.Attr{
+				style.Background(fill),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+			}
+			if !selected {
+				attrs = append(attrs, style.Hover(style.Background(hoverInk(tk))))
+			}
+			el = el.Style(attrs...)
 			pick := func() { w.setDrawerScope(opt.scope) }
 			el.OnClick(pick).Children(func() {
-				ui.Text(c, opt.label).FontSize(11).FontWeight(500).
-					TextColor(color).OnClick(pick)
+				words := []style.Attr{style.FontSize(11), style.FontWeight(500), style.TextColor(color)}
+				if !selected {
+					words = append(words, brightOnHover(tk))
+				}
+				ui.Text(opt.label).Style(words...).OnClick(pick)
 			})
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if d.scope == drawerScopeBranch && d.branchName != "" {
-			ui.Text(c, locales.DrawerAgainst(d.branchName)).FontSize(11).
-				SingleLine().TextColor(tk.MutedForeground)
+			ui.Text(locales.DrawerAgainst(d.branchName)).Style(style.FontSize(11), style.SingleLine(true), style.TextColor(tk.MutedForeground))
 		}
 	})
 }
@@ -1484,7 +1641,7 @@ func (w *workspace) setDrawerScope(scope int) {
 // drawerChanges lists the working tree's changes, or the branch's against its
 // base, gathered by folder with the line counts Git measured, and closes with
 // a foot of totals. A click opens the diff over the list.
-func (w *workspace) drawerChanges(c *ui.Context, tk tokens) {
+func (w *workspace) drawerChanges(tk tokens) {
 	d := &w.drawer
 	files, err, busy := d.changes, d.err, w.gitBusy[d.dir]
 	if d.scope == drawerScopeBranch {
@@ -1497,27 +1654,27 @@ func (w *workspace) drawerChanges(c *ui.Context, tk tokens) {
 	}
 	switch {
 	case err != "":
-		w.drawerNote(c, tk, err, "")
+		w.drawerNote(tk, err, "")
 		return
 	case len(files) == 0 && busy:
-		w.drawerNote(c, tk, locales.DrawerLoading(), "")
+		w.drawerNote(tk, locales.DrawerLoading(), "")
 		return
 	case len(files) == 0:
 		if d.scope == drawerScopeBranch {
 			if d.branchName == "" {
-				w.drawerNote(c, tk, locales.DrawerNoBase(), "")
+				w.drawerNote(tk, locales.DrawerNoBase(), "")
 			} else {
-				w.drawerNote(c, tk, locales.DrawerNoBranchChanges(d.branchName), "")
+				w.drawerNote(tk, locales.DrawerNoBranchChanges(d.branchName), "")
 			}
 			return
 		}
-		w.drawerNote(c, tk, locales.DrawerNoChanges(), locales.DrawerCleanHint())
+		w.drawerNote(tk, locales.DrawerNoChanges(), locales.DrawerCleanHint())
 		return
 	}
 	root := filepath.Base(d.dir)
-	ui.Column(c).Fill().FocusGroup(ui.Vertical).Children(func() {
-		ui.Scroll(c).Fill().Padding(4, 6, 10, 6).
-			ScrollbarStyle(sidebarScrollbar).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).FocusGroup(ui.Vertical).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(4, 6, 10, 6)).
+			ScrollbarStyle(sidebarScrollbar).TrackScroll(d.listScroll()).Children(func() {
 			for _, g := range groupChanges(files) {
 				label := g.dir
 				if label == "" {
@@ -1525,13 +1682,13 @@ func (w *workspace) drawerChanges(c *ui.Context, tk tokens) {
 					// folder they sit in is named once, as the others are.
 					label = root
 				}
-				w.drawerGroupLabel(c, tk, label)
+				w.drawerGroupLabel(tk, label)
 				for _, f := range g.files {
-					w.drawerChangeRow(c, tk, f)
+					w.drawerChangeRow(tk, f)
 				}
 			}
 		})
-		w.drawerSummary(c, tk, files)
+		w.drawerSummary(tk, files)
 	})
 }
 
@@ -1571,39 +1728,30 @@ func groupChanges(files []changedFile) []changeGroup {
 // the files it holds. Its mark fills the same 16pt slot a change's mark does,
 // and its name starts where a file's name does, so the column reads straight
 // down.
-func (w *workspace) drawerGroupLabel(c *ui.Context, tk tokens, label string) {
-	ui.Row(c).Height(26).FillWidth().PaddingStart(8).PaddingEnd(8).Gap(8).
-		AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Width(16).Height(16).Center().Children(func() {
+func (w *workspace) drawerGroupLabel(tk tokens, label string) {
+	ui.Row().Style(style.Height(26), style.Width(style.Fill), style.PaddingStart(8), style.PaddingEnd(8), style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Box().Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if src := iconSource("folder", colorHex(tk.MutedForeground)); src != nil {
-				ui.Image(c, src).Width(13).Height(13).IgnoreInput(true).Opacity(0.75)
+				imageOf(src).Style(style.Width(13), style.Height(13), style.Opacity(0.75)).IgnoreInput(true)
 			}
 		})
-		ui.Text(c, label).FontSize(11).FontWeight(500).SingleLine().
-			TextColor(tk.MutedForeground)
+		ui.Text(label).Style(style.FontSize(11), style.FontWeight(500), style.SingleLine(true), style.TextColor(tk.MutedForeground))
 	})
 }
 
 // drawerChangeRow is one change: its mark, its name, and what it costs in
 // lines, aligned at the right so the column can be read down.
-func (w *workspace) drawerChangeRow(c *ui.Context, tk tokens, f changedFile) {
+func (w *workspace) drawerChangeRow(tk tokens, f changedFile) {
 	pick := func() { w.openChange(f) }
-	row := ui.ButtonBase(c).FillWidth().Height(30).Padding(0, 8, 0, 8).Gap(8).
-		Radius(chromeRadius).Justify(ui.Start).AlignItems(ui.Center).
+	row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(30), style.Padding(0, 8, 0, 8), style.Gap(8), style.Radius(chromeRadius), style.Justify(style.Start), style.Align(style.Center)).
 		Label(f.name()).Role(ui.RoleGroup)
-	if row.Hovered() {
-		if liquid(c) {
-			row = rowSkin(row, c, tk)
-		} else {
-			row = row.Background(tk.Active)
-		}
-	}
+	// A row takes the ink under the pointer, as the sidebar's rows do.
+	row = hoverWash(row, tk)
 	row.OnClick(pick).Children(func() {
-		w.drawerStatusChip(c, tk, f.Status, pick)
-		ui.Text(c, f.name()).FontSize(12).SingleLine().Shrink(1).
-			TextColor(tk.Foreground).OnClick(pick)
-		ui.Spacer(c).OnClick(pick)
-		drawerLineCounts(c, tk, f.Added, f.Deleted, pick)
+		w.drawerStatusChip(tk, f.Status, pick)
+		ui.Text(f.name()).Style(style.FontSize(12), style.SingleLine(true), style.Shrink(1), style.TextColor(tk.Foreground)).OnClick(pick)
+		ui.Spacer().OnClick(pick)
+		drawerLineCounts(tk, f.Added, f.Deleted, pick)
 	})
 }
 
@@ -1612,7 +1760,7 @@ func (w *workspace) drawerChangeRow(c *ui.Context, tk tokens, f changedFile) {
 // only repeats. The tint is mixed into the drawer's own paper rather than
 // laid over it, so the letter can be checked against what it really sits on
 // and darkened until it reads.
-func (w *workspace) drawerStatusChip(c *ui.Context, tk tokens, status byte, pick func()) {
+func (w *workspace) drawerStatusChip(tk tokens, status byte, pick func()) {
 	if status == 0 {
 		return
 	}
@@ -1623,29 +1771,26 @@ func (w *workspace) drawerStatusChip(c *ui.Context, tk tokens, status byte, pick
 	}
 	tint := tk.Background.MixOklab(color, share)
 	ink := legible(color, tint, tk.Foreground, 4.5)
-	ui.Row(c).Width(16).Height(16).Radius(4).Center().Shrink(0).
-		Background(tint).OnClick(pick).Children(func() {
-		ui.Text(c, string(status)).FontSize(9.5).FontWeight(600).
-			TextColor(ink).OnClick(pick)
+	ui.Row().Style(style.Width(16), style.Height(16), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Background(tint)).OnClick(pick).Children(func() {
+		ui.Text(string(status)).Style(style.FontSize(9.5), style.FontWeight(600), style.TextColor(ink)).OnClick(pick)
 	})
 }
 
 // drawerLineCounts is a change's added and deleted lines, in the colours the
 // branch pill uses for the same numbers. Each side keeps a column of its own,
 // so the numbers line up down the list even where one side is empty.
-func drawerLineCounts(c *ui.Context, tk tokens, added, deleted int, pick func()) {
+func drawerLineCounts(tk tokens, added, deleted int, pick func()) {
 	if added == 0 && deleted == 0 {
 		return
 	}
-	column := func(value int, sign string, color ui.Color, width float32) {
+	column := func(value int, sign string, color style.Color, width float32) {
 		if value == 0 {
-			ui.Box(c).Width(width).OnClick(pick)
+			ui.Box().Style(style.Width(width)).OnClick(pick)
 			return
 		}
-		ui.Text(c, sign+strconv.Itoa(value)).FontSize(10).Width(width).
-			TextAlign(ui.End).TextColor(color).OnClick(pick)
+		ui.Text(sign+strconv.Itoa(value)).Style(style.FontSize(10), style.Width(width), style.TextAlign(style.End), style.TextColor(color)).OnClick(pick)
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		column(added, "+", tk.Working, 30)
 		column(deleted, "−", tk.Danger, 24)
 	})
@@ -1653,27 +1798,24 @@ func drawerLineCounts(c *ui.Context, tk tokens, added, deleted int, pick func())
 
 // drawerSummary is the list's foot: how many files, and how the lines divide
 // between what the change adds and what it takes away.
-func (w *workspace) drawerSummary(c *ui.Context, tk tokens, files []changedFile) {
+func (w *workspace) drawerSummary(tk tokens, files []changedFile) {
 	added, deleted := 0, 0
 	for _, f := range files {
 		added += f.Added
 		deleted += f.Deleted
 	}
-	ui.Row(c).Height(32).Shrink(0).FillWidth().Padding(0, 14, 0, 14).
-		Gap(6).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(tk.Border).Children(func() {
-		ui.Text(c, locales.DrawerFileCount(len(files))).FontSize(11).
-			TextColor(tk.MutedForeground)
-		ui.Spacer(c)
+	ui.Row().Style(style.Height(32), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 14, 0, 14), style.Gap(6), style.Align(style.Center), style.BorderColor(tk.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Text(locales.DrawerFileCount(len(files))).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+		ui.Spacer()
 		if added+deleted == 0 {
 			return
 		}
-		drawerChangeBar(c, tk, added, deleted)
+		drawerChangeBar(tk, added, deleted)
 		if added > 0 {
-			ui.Text(c, "+"+strconv.Itoa(added)).FontSize(10).TextColor(tk.Working)
+			ui.Text("+"+strconv.Itoa(added)).Style(style.FontSize(10), style.TextColor(tk.Working))
 		}
 		if deleted > 0 {
-			ui.Text(c, "−"+strconv.Itoa(deleted)).FontSize(10).TextColor(tk.Danger)
+			ui.Text("−"+strconv.Itoa(deleted)).Style(style.FontSize(10), style.TextColor(tk.Danger))
 		}
 	})
 }
@@ -1681,7 +1823,7 @@ func (w *workspace) drawerSummary(c *ui.Context, tk tokens, files []changedFile)
 // drawerChangeBar is the summary's little measure: one bar split between the
 // added and the deleted lines, so the shape of the change reads before the
 // numbers do.
-func drawerChangeBar(c *ui.Context, tk tokens, added, deleted int) {
+func drawerChangeBar(tk tokens, added, deleted int) {
 	const width float32 = 46
 	addW := width * float32(added) / float32(added+deleted)
 	if added > 0 && addW < 2 {
@@ -1690,26 +1832,25 @@ func drawerChangeBar(c *ui.Context, tk tokens, added, deleted int) {
 	if deleted > 0 && width-addW < 2 {
 		addW = width - 2
 	}
-	ui.Row(c).Width(width).Height(4).Radius(2).Background(tk.Active).
-		Clip().Shrink(0).Children(func() {
+	ui.Row().Style(style.Width(width), style.Height(4), style.Radius(2), style.Background(tk.Active), style.Overflow(style.Clip), style.NoShrink(true)).Children(func() {
 		if added > 0 {
-			ui.Box(c).Width(addW).FillHeight().Background(tk.Working)
+			ui.Box().Style(style.Width(addW), style.Height(style.Fill), style.Background(tk.Working))
 		}
 		if deleted > 0 {
-			ui.Box(c).Width(width - addW).FillHeight().Background(tk.Danger)
+			ui.Box().Style(style.Width(width-addW), style.Height(style.Fill), style.Background(tk.Danger))
 		}
 	})
 }
 
 // drawerFiles walks the project's folders, opening one at a time.
-func (w *workspace) drawerFiles(c *ui.Context, tk tokens) {
+func (w *workspace) drawerFiles(tk tokens) {
 	dir := w.drawerDir()
 	if dir == "" {
 		return
 	}
-	ui.Scroll(c).Fill().FocusGroup(ui.Vertical).Padding(6, 6, 6, 6).
-		ScrollbarStyle(sidebarScrollbar).Children(func() {
-		w.drawerTree(c, tk, dir, "", 0)
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(6, 6, 6, 6)).FocusGroup(ui.Vertical).
+		ScrollbarStyle(sidebarScrollbar).TrackScroll(w.drawer.listScroll()).Children(func() {
+		w.drawerTree(tk, dir, "", 0)
 	})
 }
 
@@ -1743,19 +1884,12 @@ func fileIconName(name string) string {
 }
 
 // drawerTree adds rel's entries under the rows already drawn for its parent.
-func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth int) {
+func (w *workspace) drawerTree(tk tokens, dir, rel string, depth int) {
 	for _, e := range w.drawerEntries(dir, rel) {
 		e := e
-		row := ui.ButtonBase(c).FillWidth().Height(30).PaddingStart(8 + float32(depth)*12).
-			PaddingEnd(8).Gap(6).Radius(chromeRadius).Justify(ui.Start).AlignItems(ui.Center).
+		row := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(30), style.PaddingStart(8+float32(depth)*12), style.PaddingEnd(8), style.Gap(6), style.Radius(chromeRadius), style.Justify(style.Start), style.Align(style.Center)).
 			Label(e.name).Role(ui.RoleGroup)
-		if row.Hovered() {
-			if liquid(c) {
-				row = rowSkin(row, c, tk)
-			} else {
-				row = row.Background(tk.Active)
-			}
-		}
+		row = hoverWash(row, tk)
 		if e.dir {
 			open := w.drawer.expanded[e.path]
 			toggle := func() {
@@ -1765,8 +1899,10 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 			row = row.Expanded(open)
 			// Right opens the folder and Left closes it, as a tree's arrows
 			// do; Up and Down move between rows through the focus group.
-			if row.Shortcut(0, ui.KeyRight) && !open || row.Shortcut(0, ui.KeyLeft) && open {
-				toggle()
+			if !open {
+				row = row.OnShortcut(0, ui.KeyRight, toggle)
+			} else {
+				row = row.OnShortcut(0, ui.KeyLeft, toggle)
 			}
 			nameColor := tk.Foreground
 			if w.drawer.dirtyDirs[e.path] {
@@ -1780,18 +1916,17 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 					name = "chevron-down"
 				}
 				if src := iconSource(name, colorHex(tk.MutedForeground)); src != nil {
-					ui.Image(c, src).Width(13).Height(13)
+					imageOf(src).Style(style.Width(13), style.Height(13))
 				}
 				if src := iconSource("folder", colorHex(tk.MutedForeground)); src != nil {
-					ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+					imageOf(src).Style(style.Width(14), style.Height(14)).IgnoreInput(true)
 				}
-				ui.Text(c, e.name).FontSize(12).SingleLine().
-					TextColor(nameColor)
-				ui.Spacer(c)
+				ui.Text(e.name).Style(style.FontSize(12), style.SingleLine(true), style.TextColor(nameColor))
+				ui.Spacer()
 			})
 			if open {
 				// The rows open under the folder, in the same scroll view.
-				w.drawerTree(c, tk, dir, e.path, depth+1)
+				w.drawerTree(tk, dir, e.path, depth+1)
 			}
 			continue
 		}
@@ -1805,15 +1940,14 @@ func (w *workspace) drawerTree(c *ui.Context, tk tokens, dir, rel string, depth 
 			// A file leaves the arrow's room empty and wears its own mark,
 			// so every name starts at one edge. A Box, not a Spacer: a
 			// Spacer would grow and push the name to the middle.
-			ui.Box(c).Width(13)
+			ui.Box().Style(style.Width(13))
 			if src := iconSource(fileIconName(e.name), colorHex(tk.MutedForeground)); src != nil {
-				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+				imageOf(src).Style(style.Width(14), style.Height(14)).IgnoreInput(true)
 			}
-			ui.Text(c, e.name).FontSize(12).SingleLine().
-				TextColor(nameColor)
-			ui.Spacer(c)
+			ui.Text(e.name).Style(style.FontSize(12), style.SingleLine(true), style.TextColor(nameColor))
+			ui.Spacer()
 			if isChanged {
-				drawerLineCounts(c, tk, changed.Added, changed.Deleted, pick)
+				drawerLineCounts(tk, changed.Added, changed.Deleted, pick)
 			}
 		})
 	}
@@ -1866,131 +2000,173 @@ func readDrawerDir(dir string) ([]drawerEntry, error) {
 
 // drawerFileView is one file over the list: its diff, its text (typeset for
 // Markdown, editable in place), its picture, or why it has none.
-func (w *workspace) drawerFileView(c *ui.Context, tk tokens, file *drawerFile) {
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(headerHeight).Shrink(0).FillWidth().Padding(0, 6, 0, 6).
-			Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(tk.Border).Children(func() {
-			back := func() { w.closeDrawerFile() }
-			el := ui.Row(c).Width(iconSize).Height(iconSize).Radius(chromeRadius).
-				Border(1, ui.Transparent).
-				Center().Cursor(ui.CursorPointer)
-			el = hoverWash(c, el, tk)
-			el.OnClick(back).Tooltip(locales.DrawerBack()).Children(func() {
-				if src := iconSource("chevron-right", colorHex(tk.MutedForeground)); src != nil {
-					ui.Image(c, src).Width(15).Height(15).Rotate(180).OnClick(back)
-				}
-			})
-			dir := filepath.Dir(file.Path)
-			if dir == "." {
-				dir = ""
-			}
-			w.drawerStatusChip(c, tk, file.Status, func() {})
-			ui.Column(c).Gap(1).Shrink(1).Children(func() {
-				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, filepath.Base(file.Path)).FontSize(12).FontWeight(500).
-						SingleLine().TextColor(tk.Foreground)
-					if file.dirty() {
-						ui.Box(c).Width(6).Height(6).Radius(3).Shrink(0).
-							Background(tk.Waiting).Tooltip(locales.DrawerUnsavedTitle())
-					}
-				})
-				if dir != "" {
-					ui.Text(c, dir).FontSize(11).SingleLine().
-						TextColor(tk.MutedForeground)
-				}
-			})
-			ui.Spacer(c)
-			if file.Markdown && !file.Editing {
-				label := locales.DrawerSource()
-				if file.Raw {
-					label = locales.DrawerPreview()
-				}
-				w.drawerFileAction(c, tk, label, false, func() {
-					file.Raw = !file.Raw
-					w.invalidate()
-				})
-			}
-			if file.Editable {
-				if file.Editing {
-					w.drawerFileAction(c, tk, locales.Save(), file.dirty(), func() {
-						w.saveDrawerFile()
-					})
-					w.drawerFileAction(c, tk, locales.DrawerDone(), false, func() {
-						w.finishDrawerEdit()
-					})
-				} else {
-					w.drawerFileAction(c, tk, locales.DrawerEdit(), false, func() {
-						w.toggleDrawerEdit()
-					})
-				}
-			}
-			drawerLineCounts(c, tk, file.Added, file.Deleted, func() {})
+//
+// The header follows the app; the body below it is made once for what it
+// shows, and made anew only when that changes. An editor made again on every
+// poll of the working tree would lose the keyboard in the middle of a
+// sentence, so what it shows is left alone while the app reads elsewhere.
+func (w *workspace) drawerFileView(tk tokens, file *drawerFile) {
+	// The editor made for this file, so Edit can put the keyboard in it
+	// without the element being made anew under the hand.
+	var editorEl ui.Element
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		w.live(func() {
+			w.drawerFileHeader(tk, file, &editorEl)
 		})
-		body := ui.Column(c).Fill()
-		switch {
-		case !file.Ready:
-			body.Padding(16).Children(func() {
-				ui.Text(c, locales.DrawerLoading()).FontSize(12).
-					TextColor(tk.MutedForeground)
+		ui.DynamicOn(func() drawerBodyKey {
+			w.revision().Get()
+			return file.bodyKey()
+		}, func(k drawerBodyKey) {
+			if k.kind == drawerBodySource {
+				w.drawerEditorBody(tk, k.file, &editorEl)
+				return
+			}
+			w.live(func() {
+				w.drawerReadBody(tk, k.file, k.kind)
 			})
-		case file.Note != "":
-			body.Padding(16).Children(func() {
-				ui.Text(c, file.Note).FontSize(12).TextColor(tk.MutedForeground)
+		})
+	})
+}
+
+// drawerFileHeader is the strip above a file: the way back to the list, the
+// file's name and folder, and what can be done with it.
+func (w *workspace) drawerFileHeader(tk tokens, file *drawerFile, editorEl *ui.Element) {
+	ui.Row().Style(style.Height(headerHeight), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 6, 0, 6), style.Gap(6), style.BorderColor(tk.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		back := func() { w.closeDrawerFile() }
+		el := ui.Row().Group().Style(style.Width(iconSize), style.Height(iconSize), style.Radius(chromeRadius), style.BorderWidth(1), style.BorderColor(style.Transparent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
+		el = hoverWash(el, tk)
+		el.OnClick(back).Tooltip(locales.DrawerBack()).Children(func() {
+			if src := iconSource("chevron-right", colorHex(tk.MutedForeground)); src != nil {
+				imageOf(src).Style(style.Width(15), style.Height(15), style.Rotate(180)).OnClick(back)
+			}
+		})
+		dir := filepath.Dir(file.Path)
+		if dir == "." {
+			dir = ""
+		}
+		w.drawerStatusChip(tk, file.Status, func() {})
+		ui.Column().Style(style.Gap(1), style.Shrink(1)).Children(func() {
+			ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+				ui.Text(filepath.Base(file.Path)).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.TextColor(tk.Foreground))
+				if file.dirty() {
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.NoShrink(true), style.Background(tk.Waiting)).Tooltip(locales.DrawerUnsavedTitle())
+				}
 			})
-		case file.Diff != nil:
-			body.Children(func() { editor.DiffView(c, file.Diff).Fill() })
-		case file.Image != nil:
-			body.Children(func() { w.drawerImageView(c, tk, file) })
-		case file.View != nil:
-			if file.Markdown && !file.Raw && !file.Editing {
-				body.Children(func() { w.drawerMarkdownView(c, tk, file) })
+			if dir != "" {
+				ui.Text(dir).Style(style.FontSize(11), style.SingleLine(true), style.TextColor(tk.MutedForeground))
+			}
+		})
+		ui.Spacer()
+		if file.Markdown && !file.Editing {
+			label := locales.DrawerSource()
+			if file.Raw {
+				label = locales.DrawerPreview()
+			}
+			w.drawerFileAction(tk, label, false, func() {
+				file.Raw = !file.Raw
+				w.invalidate()
+			})
+		}
+		if file.Editable {
+			if file.Editing {
+				w.drawerFileAction(tk, locales.Save(), file.dirty(), func() {
+					w.saveDrawerFile()
+				})
+				w.drawerFileAction(tk, locales.DrawerDone(), false, func() {
+					w.finishDrawerEdit()
+				})
 			} else {
-				body.Children(func() {
-					view := editor.View(c, file.View).Fill()
-					if file.focusEditor {
-						// Clicking Edit puts the keyboard in the text
-						// without a second click in it.
-						view.Focus()
+				w.drawerFileAction(tk, locales.DrawerEdit(), false, func() {
+					w.toggleDrawerEdit()
+					// The text is on screen already: the keyboard
+					// goes into it without a second click in it.
+					if editorEl.Valid() {
 						file.focusEditor = false
+						editorEl.Focus()
 					}
 				})
 			}
 		}
+		drawerLineCounts(tk, file.Added, file.Deleted, func() {})
 	})
+}
+
+// drawerEditorBody is the file's text in the editor. The editor is retained:
+// it holds the text, the carets and the scroll itself, so it is made once and
+// then left alone.
+func (w *workspace) drawerEditorBody(tk tokens, file *drawerFile, editorEl *ui.Element) {
+	if file.View == nil {
+		return
+	}
+	// Editing puts the file on disk at risk; the editor's own option says
+	// whether the hand may type in it.
+	file.View.ReadOnly = !file.Editing
+	view := editor.View(file.View).Style(style.Width(style.Fill), style.Height(style.Fill))
+	*editorEl = view
+	focus := file.focusEditor
+	file.focusEditor = false
+	if focus {
+		// A Markdown file that was typeset has no editor on screen: the
+		// one just made takes the keyboard as Edit asked.
+		view.AutoFocus()
+	}
+}
+
+// drawerReadBody is what a file shows when it is not its editable text: a
+// diff, a typeset Markdown preview, a picture, or why it has none of them.
+func (w *workspace) drawerReadBody(tk tokens, file *drawerFile, kind drawerBodyKind) {
+	body := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
+	switch kind {
+	case drawerBodyLoading:
+		body.Style(style.Padding(16)).Children(func() {
+			ui.Text(locales.DrawerLoading()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
+		})
+	case drawerBodyNote:
+		body.Style(style.Padding(16)).Children(func() {
+			ui.Text(file.Note).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
+		})
+	case drawerBodyDiff:
+		body.Children(func() {
+			editor.DiffView(file.Diff).Style(style.Width(style.Fill), style.Height(style.Fill))
+		})
+	case drawerBodyImage:
+		body.Children(func() { w.drawerImageView(tk, file) })
+	case drawerBodyMarkdown:
+		body.Children(func() { w.drawerMarkdownView(tk, file) })
+	}
 }
 
 // drawerFileAction is one word on a file's header, quiet until it carries
 // unsaved edits or the pointer is over it.
-func (w *workspace) drawerFileAction(c *ui.Context, tk tokens, label string, emphasized bool, pick func()) {
+func (w *workspace) drawerFileAction(tk tokens, label string, emphasized bool, pick func()) {
 	color := tk.MutedForeground
 	if emphasized {
 		color = tk.Foreground
 	}
-	el := ui.ButtonBase(c).Height(22).Padding(0, 7, 0, 7).Radius(6).
-		Label(label).Role(ui.RoleButton).Cursor(ui.CursorPointer)
-	el = hoverWash(c, el, tk)
-	if el.Hovered() {
-		color = tk.Foreground
-	}
+	el := ui.ButtonBase().Group().Style(style.Height(22), style.Padding(0, 7, 0, 7), style.Radius(6), style.Cursor(style.CursorPointer)).Label(label).Role(ui.RoleButton)
+	el = hoverWash(el, tk)
 	el.OnClick(pick).Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(500).
-			TextColor(color).OnClick(pick)
+		words := []style.Attr{style.FontSize(11), style.FontWeight(500), style.TextColor(color)}
+		if !emphasized {
+			words = append(words, brightOnHover(tk))
+		}
+		ui.Text(label).Style(words...).OnClick(pick)
 	})
 }
 
 // drawerMarkdownView typesets a Markdown file the way the reply reader
 // typesets an agent's answer: one scrolling column, at a readable measure.
-func (w *workspace) drawerMarkdownView(c *ui.Context, tk tokens, file *drawerFile) {
+func (w *workspace) drawerMarkdownView(tk tokens, file *drawerFile) {
 	doc, source := file.markdownDoc()
-	scroll := ui.Scroll(c.Key("markdown:" + file.Path)).Fill().TrackScroll(&file.scroll)
+	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(file.scrollState())
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(760).Padding(18, 22, 36, 22).
+		ui.Column().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(760), style.Padding(18, 22, 36, 22)).
 				Selectable().Children(func() {
 				if doc == nil {
 					return
 				}
-				replyBlocks(c, tk, source, doc, replyStyle{
+				replyBlocks(tk, source, doc, replyStyle{
 					size: 12.5, color: tk.Foreground,
 				}, true)
 			})
@@ -2000,35 +2176,33 @@ func (w *workspace) drawerMarkdownView(c *ui.Context, tk tokens, file *drawerFil
 
 // drawerImageView shows a picture at its own size, or the drawer's width
 // when it is wider.
-func (w *workspace) drawerImageView(c *ui.Context, tk tokens, file *drawerFile) {
+func (w *workspace) drawerImageView(tk tokens, file *drawerFile) {
 	if file.Image == nil || file.ImageW <= 0 || file.ImageH <= 0 {
 		return
 	}
-	scroll := ui.Scroll(c.Key("image:" + file.Path)).Fill().TrackScroll(&file.scroll)
+	scroll := ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).TrackScroll(file.scrollState())
 	scroll.Children(func() {
-		ui.Column(c).FillWidth().Padding(16).AlignItems(ui.Center).Children(func() {
-			ui.Image(c, file.Image).WidthPercent(100).MaxWidth(file.ImageW).
-				AspectRatio(file.ImageW / file.ImageH).Fit(ui.Contain)
+		ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Align(style.Center)).Children(func() {
+			imageOf(file.Image).
+				Fit(ui.Contain).Style(style.Width(style.Percent(100)), style.MaxWidth(file.ImageW), style.AspectRatio(file.ImageW/file.ImageH))
 		})
 	})
 }
 
 // drawerNote is a centered pair of lines in place of a list: what is missing,
 // and what that means, quieter than the list it stands in for.
-func (w *workspace) drawerNote(c *ui.Context, tk tokens, title, hint string) {
-	ui.Column(c).Fill().Padding(24).Center().Gap(5).Children(func() {
-		ui.Text(c, title).FontSize(12.5).FontWeight(500).TextColor(tk.Foreground).
-			TextAlign(ui.Center)
+func (w *workspace) drawerNote(tk tokens, title, hint string) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Align(style.Center), style.Justify(style.Center), style.Gap(5)).Children(func() {
+		ui.Text(title).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(tk.Foreground), style.TextAlign(style.Center))
 		if hint != "" {
-			ui.Text(c, hint).FontSize(11).TextColor(tk.MutedForeground).
-				TextAlign(ui.Center)
+			ui.Text(hint).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.TextAlign(style.Center))
 		}
 	})
 }
 
 // changeColor tints a change's letter: amber for a modification, green for
 // something new, red for something gone or in conflict.
-func changeColor(tk tokens, status byte) ui.Color {
+func changeColor(tk tokens, status byte) style.Color {
 	switch status {
 	case 'U', 'A':
 		return tk.Working
