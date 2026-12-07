@@ -1047,7 +1047,7 @@ func (w *workspace) advancedPage(tk tokens) {
 	sectionLabel(tk, locales.SettingsUpdates())
 	settingsCard(tk, func() {
 		w.betaUpdatesRow(tk)
-		if betaBuild() {
+		if betaBuild() && stableInstallOffered() {
 			cardDivider(tk)
 			w.backToStableRow(tk)
 		}

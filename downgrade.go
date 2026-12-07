@@ -30,11 +30,36 @@ import (
 // neither a draft nor a pre-release.
 const stableInstallerURL = "https://github.com/justdoswift/gexi/releases/latest/download/install.sh"
 
+// stableBundleID is the identifier the published app has, the one the
+// installer looks for. A development build has its own, so it is not the app
+// the installer may replace.
+const stableBundleID = "dev.gexi.app"
+
 // betaBuild reports whether this build is a pre-release, as 0.1.0-beta.1
 // is. Only a beta offers to go back to a release: a release has nothing
 // below it to go back to.
 func betaBuild() bool {
 	return strings.Contains(strings.SplitN(Version, "+", 2)[0], "-")
+}
+
+// appBundleID is the identifier the bundle holding exe reports: the running
+// app's own, which tells the release app from a development build.
+func appBundleID(exe string) string {
+	bundle := filepath.Dir(filepath.Dir(filepath.Dir(exe)))
+	plist, err := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist"))
+	if err != nil {
+		return ""
+	}
+	return plistValue(plist, "CFBundleIdentifier")
+}
+
+// stableInstallOffered reports whether this app may replace itself with the
+// latest release. Only the published app may: the installer replaces the app
+// it finds by the published identifier, so a development build would hand it
+// the user's installed one.
+var stableInstallOffered = func() bool {
+	exe, err := os.Executable()
+	return err == nil && appBundleID(exe) == stableBundleID
 }
 
 // installStableRelease runs the installer of the latest release. It quits
