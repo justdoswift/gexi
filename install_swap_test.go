@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // TestHelperSwapsAndOpens drives the helper script the way the app does: a
@@ -131,4 +133,26 @@ func startSleep(t *testing.T) *exec.Cmd {
 	}
 	go proc.Wait()
 	return proc
+}
+
+// TestInvalidateRebuildsTheSidebar: a change posted by invalidate reaches
+// the view on the next frame, which is what the sidebar follows. Before the
+// change was posted it was bumped in place, and a bump from a terminal's
+// output rebuilt the views inside that frame: the app panicked on launch.
+func TestInvalidateRebuildsTheSidebar(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	w.Projects = []*project{{ID: "p1", Dir: t.TempDir(), Label: "before"}}
+	tester := ui.NewTester(w.view, 900, 600)
+	tester.Frame()
+	if !tester.HasText("before") {
+		t.Fatalf("the sidebar does not show the project: %v", tester.Texts())
+	}
+	w.Projects[0].Label = "after"
+	w.invalidate()
+	tester.Frame()
+	tester.Frame()
+	if !tester.HasText("after") {
+		t.Fatalf("the sidebar did not follow the change: %v", tester.Texts())
+	}
 }

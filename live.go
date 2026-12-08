@@ -23,6 +23,11 @@ func (w *workspace) revision() *ui.Signal[uint64] {
 // live makes fn's elements, and makes them anew whenever the app's state
 // changed. Use it around a part written as plain Go over w's fields; a part
 // made of values read through bindings needs no wrapper.
+//
+// A live inside a live is just fn: the outer one already follows the
+// revision. Nesting them made a Dynamic inside a Dynamic, and when the
+// outer one ran again from a handler — a terminal's output bumping the
+// revision — the inner one made its elements outside a view, which panics.
 func (w *workspace) live(fn func()) {
 	ui.Dynamic(func() {
 		w.revision().Get()

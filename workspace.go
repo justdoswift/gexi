@@ -118,6 +118,9 @@ type workspace struct {
 	// UI thread writes.
 	installingRelease atomic.Bool
 	releaseProgress   string
+	// ctx is the window's context, kept from the view so a change can be
+	// posted to it from anywhere.
+	ctx *ui.Context
 
 	Projects        []*project
 	SelectedSession string
@@ -1529,12 +1532,20 @@ func (w *workspace) invalidate() {
 		w.hiddenStale = true
 		return
 	}
-	// The views follow the revision by binding to it; the window's own
-	// repaint is for what is drawn straight onto the page.
-	w.revision().Update(func(n uint64) uint64 { return n + 1 })
 	if w.win != nil {
 		w.win.Invalidate()
 	}
+	// The views follow the revision by binding to it. Bumping it here, in
+	// the middle of whatever asked for the change — a terminal's output, a
+	// view's own body — made the views that follow it run there and then,
+	// inside that frame, and the engine's stack of views came out of step.
+	// Posted, the bump runs as a handler of its own, between frames.
+	bump := func() { w.revision().Update(func(n uint64) uint64 { return n + 1 }) }
+	if w.ctx != nil {
+		w.ctx.Post(bump)
+		return
+	}
+	bump()
 }
 
 // noteUpdate reads the version the last check found and repaints when it

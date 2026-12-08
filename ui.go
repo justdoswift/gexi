@@ -85,6 +85,7 @@ func (w *workspace) appearanceScrim() {
 
 func (w *workspace) view() {
 	c := ui.Current()
+	w.ctx = c
 	// A change that came while no part of the window showed builds now, in
 	// one go: the theme's own rebuild of this view keeps the watch it made.
 	if w.hidden == nil {
