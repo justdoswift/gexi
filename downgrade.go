@@ -20,6 +20,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/egoist/mygo"
+
 	"github.com/justdoswift/gexi/locales"
 )
 
@@ -42,7 +44,7 @@ import (
 // beta goes back to. It is named rather than read from /releases/latest/:
 // once 0.1.0 is the latest release, that path names 0.1.0 itself, and the
 // app would install the version it is already running.
-const stableReleaseTag = "v0.0.196"
+const stableReleaseTag = "v0.0.197"
 
 // releaseManifestURL is the manifest of the archive of one release for this
 // Mac.
@@ -140,13 +142,19 @@ func (w *workspace) installRelease(manifestURL, what string) {
 		w.installingRelease.Store(false)
 		if err != nil {
 			log.Printf("gexi: installing %s: %v", what, err)
-		}
-		w.onMainQuiet(func() {
-			if err != nil {
+			w.onMainQuiet(func() {
 				w.flash(locales.SettingsBackToStableFailed(err.Error()))
-			}
-			w.invalidate()
-		})
+				w.invalidate()
+			})
+			return
+		}
+		// The staged bundle takes this app's place once it exits, so this
+		// app has to exit: the helper waits for that, swaps, and opens the
+		// new one. Without this the download finished and nothing happened.
+		// Quit, not Relaunch: Relaunch would open the bundle that is still
+		// on disk, the old one, before the helper swaps it.
+		log.Printf("gexi: %s is staged; quitting to install it", what)
+		mygo.App.Quit()
 	}()
 }
 
