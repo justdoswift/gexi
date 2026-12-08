@@ -295,6 +295,8 @@
   "settingsBackToStableAction": "Install",
   "settingsBackToStableMessage": "This beta will be replaced with the latest release. gexi quits, installs it, and opens again.",
   "settingsBackToStableFailed": "Could not start the installer: {error}",
+  "settingsReleaseDownloading": "Downloading…",
+  "settingsReleaseInstalling": "Installing…",
   "settingsTryBeta": "Try the beta",
   "settingsTryBetaDetail": "Replace this version with the newest pre-release. gexi quits, installs it, and opens again; you can go back to the release here afterwards.",
   "settingsTryBetaAction": "Install",

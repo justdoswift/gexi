@@ -111,7 +111,14 @@ func (p *project) name() string {
 // workspace mirrors gexi's model: projects, the session each holds, focus,
 // and the control server that drives it all from outside the process.
 type workspace struct {
-	InstanceID      string
+	InstanceID string
+	// installingRelease is set while the way back to a release downloads and
+	// stages it. The download runs off the UI thread and clears it itself,
+	// so it is atomic; releaseProgress is the step it is on, which only the
+	// UI thread writes.
+	installingRelease atomic.Bool
+	releaseProgress   string
+
 	Projects        []*project
 	SelectedSession string
 	FocusedPane     string

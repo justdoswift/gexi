@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -115,5 +118,53 @@ func TestStableReleaseIsTheLastOfItsLine(t *testing.T) {
 	}
 	if strings.Contains(url, "/latest/") {
 		t.Fatalf("the way back reads latest, which moves: %q", url)
+	}
+}
+
+// TestInstallReleaseDoesNotBlockTheMainThread: installing a release used to
+// download tens of megabytes on the UI thread, which froze the app. The
+// press now returns at once and the row says what it is doing.
+func TestInstallReleaseDoesNotBlockTheMainThread(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	w := &workspace{settings: defaultSettings(), settingsTab: settingsAdvanced}
+	done := make(chan struct{})
+	go func() {
+		w.installRelease(srv.URL+"/manifest.json", "the release")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the press did not return: it is working on the UI thread")
+	}
+	if !w.installingRelease.Load() {
+		t.Fatal("the row does not know an install is running")
+	}
+}
+
+// TestInstallReleaseClearsTheProgressOnFailure: a manifest that cannot be
+// read leaves the row usable again, rather than spinning forever.
+func TestInstallReleaseClearsTheProgressOnFailure(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	w := &workspace{settings: defaultSettings(), settingsTab: settingsAdvanced}
+	w.installRelease(srv.URL+"/manifest.json", "the release")
+	deadline := time.Now().Add(5 * time.Second)
+	for w.installingRelease.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("the row is still installing after the download failed")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

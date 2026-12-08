@@ -295,6 +295,8 @@
   "settingsBackToStableAction": "安装",
   "settingsBackToStableMessage": "当前测试版会被替换成最新正式版，gexi 会退出、安装并重新打开。",
   "settingsBackToStableFailed": "无法安装：{error}",
+  "settingsReleaseDownloading": "下载中…",
+  "settingsReleaseInstalling": "安装中…",
   "settingsTryBeta": "试用测试版",
   "settingsTryBetaDetail": "用最新的预发布版本替换当前版本。gexi 会退出、安装并重新打开；之后可以在这里回到稳定版。",
   "settingsTryBetaAction": "安装",

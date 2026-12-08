@@ -3574,6 +3574,30 @@ func (msgs Messages) SettingsBackToStableFailed(error string) string {
 	return Catalog.Format(msgs.locale, "settingsBackToStableFailed", map[string]any{"error": error})
 }
 
+// SettingsReleaseDownloading says "Downloading…"
+// in the language the app shows.
+func SettingsReleaseDownloading() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsReleaseDownloading() })
+}
+
+// SettingsReleaseDownloading says "Downloading…"
+// in the language of msgs.
+func (msgs Messages) SettingsReleaseDownloading() string {
+	return Catalog.Format(msgs.locale, "settingsReleaseDownloading", nil)
+}
+
+// SettingsReleaseInstalling says "Installing…"
+// in the language the app shows.
+func SettingsReleaseInstalling() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsReleaseInstalling() })
+}
+
+// SettingsReleaseInstalling says "Installing…"
+// in the language of msgs.
+func (msgs Messages) SettingsReleaseInstalling() string {
+	return Catalog.Format(msgs.locale, "settingsReleaseInstalling", nil)
+}
+
 // SettingsTryBeta says "Try the beta"
 // in the language the app shows.
 func SettingsTryBeta() string {

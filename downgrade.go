@@ -42,7 +42,7 @@ import (
 // beta goes back to. It is named rather than read from /releases/latest/:
 // once 0.1.0 is the latest release, that path names 0.1.0 itself, and the
 // app would install the version it is already running.
-const stableReleaseTag = "v0.0.195"
+const stableReleaseTag = "v0.0.196"
 
 // releaseManifestURL is the manifest of the archive of one release for this
 // Mac.
@@ -118,17 +118,44 @@ type releaseManifest struct {
 }
 
 // installRelease downloads the release the manifest names, checks it, and
-// leaves it in place of this app once this app has exited. Main thread.
+// leaves it in place of this app once this app has exited. Main thread, and
+// it only starts the work: the archive is tens of megabytes, so it is
+// downloaded, checked and unpacked off this thread, whose blocking is the
+// whole app seizing up.
 func (w *workspace) installRelease(manifestURL, what string) {
-	if _, err := stageRelease(manifestURL); err != nil {
-		log.Printf("gexi: installing %s: %v", what, err)
-		w.flash(locales.SettingsBackToStableFailed(err.Error()))
+	if !w.installingRelease.CompareAndSwap(false, true) {
+		return
 	}
+	w.releaseProgress = locales.SettingsReleaseDownloading()
+	w.invalidate()
+	go func() {
+		_, err := stageRelease(manifestURL, func(step string) {
+			w.onMainQuiet(func() {
+				w.releaseProgress = step
+				w.invalidate()
+			})
+		})
+		// Cleared here, not in a callback: a failed download has to leave
+		// the row usable whether or not the UI loop runs.
+		w.installingRelease.Store(false)
+		if err != nil {
+			log.Printf("gexi: installing %s: %v", what, err)
+		}
+		w.onMainQuiet(func() {
+			if err != nil {
+				w.flash(locales.SettingsBackToStableFailed(err.Error()))
+			}
+			w.invalidate()
+		})
+	}()
 }
 
 // stageRelease downloads and checks the release the manifest names, and
 // starts the helper that puts it in place once this process exits.
-func stageRelease(manifestURL string) (string, error) {
+func stageRelease(manifestURL string, progress func(string)) (string, error) {
+	if progress == nil {
+		progress = func(string) {}
+	}
 	target, err := appBundlePath()
 	if err != nil {
 		return "", err
@@ -141,11 +168,13 @@ func stageRelease(manifestURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	progress(locales.SettingsReleaseDownloading())
 	archive := filepath.Join(work, "release.tar.gz")
 	if err := downloadVerified(m, archive); err != nil {
 		os.RemoveAll(work)
 		return "", err
 	}
+	progress(locales.SettingsReleaseInstalling())
 	newBundle := filepath.Join(work, "Gexi.app")
 	if err := extractBundle(archive, newBundle); err != nil {
 		os.RemoveAll(work)

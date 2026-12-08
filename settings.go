@@ -1076,11 +1076,16 @@ func (w *workspace) advancedPage(tk tokens) {
 		// Both replace the app, so both are offered only by the app a user
 		// installed.
 		if stableInstallOffered() {
-			if betaBuild() {
-				cardDivider(tk)
+			cardDivider(tk)
+			if w.installingRelease.Load() {
+				w.settingProgressView(tk,
+					locales.SettingsBackToStable(),
+					locales.SettingsBackToStableDetail(),
+					w.releaseProgress,
+				)
+			} else if betaBuild() {
 				w.backToStableRow(tk)
 			} else {
-				cardDivider(tk)
 				w.tryBetaRow(tk)
 			}
 		}
