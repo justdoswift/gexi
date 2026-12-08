@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +70,11 @@ type appSettings struct {
 	// user who wants the next version before it is stable. Off, only
 	// releases are offered.
 	BetaUpdates bool `json:"betaUpdates"`
+	// BetaChannelAsked records that the app has asked this user about the
+	// beta channel once. A release has no switch for it, so a build that
+	// arrives on the beta channel turns it on by itself; the flag keeps
+	// that one decision from being made again and again.
+	BetaChannelAsked bool `json:"betaChannelAsked,omitempty"`
 	// ThemeLight and ThemeDark are the Ghostty themes picked for each
 	// appearance. Empty keeps the neutral chrome and the toolkit's own
 	// terminal colours.
@@ -180,8 +187,25 @@ func loadSettings() appSettings {
 		s.RemoteCodeAt = time.Now().Format(time.RFC3339)
 	}
 	s.healIslandProvider()
+	adoptBetaChannel(&s, Version)
 	sidebarMaterial = s.SidebarMaterial
 	return s
+}
+
+// adoptBetaChannel keeps a build on the beta channel it arrived by.
+//
+// A release has no switch for the channel, so the beta a user installs from
+// the release has no way to be offered the next one: it would read the
+// release feed, find nothing newer than itself, and sit there. The first
+// run of a beta therefore turns the channel on, and records that it did, so
+// a user who turns it off afterwards keeps it off.
+func adoptBetaChannel(s *appSettings, version string) {
+	if s.BetaChannelAsked || !isBetaVersion(version) {
+		return
+	}
+	s.BetaUpdates = true
+	s.BetaChannelAsked = true
+	s.save()
 }
 
 // healIslandProvider points a pin saved before accounts carried IDs of
@@ -1047,9 +1071,18 @@ func (w *workspace) advancedPage(tk tokens) {
 	sectionLabel(tk, locales.SettingsUpdates())
 	settingsCard(tk, func() {
 		w.betaUpdatesRow(tk)
-		if betaBuild() && stableInstallOffered() {
-			cardDivider(tk)
-			w.backToStableRow(tk)
+		// A beta goes back to the release it came before; a release, which
+		// has no switch of its own for the channel, offers the beta instead.
+		// Both replace the app, so both are offered only by the app a user
+		// installed.
+		if stableInstallOffered() {
+			if betaBuild() {
+				cardDivider(tk)
+				w.backToStableRow(tk)
+			} else {
+				cardDivider(tk)
+				w.tryBetaRow(tk)
+			}
 		}
 	})
 }
@@ -1084,6 +1117,62 @@ func (w *workspace) backToStableRow(tk tokens) {
 	)
 }
 
+// tryBetaRow offers the newest pre-release to a release build. A release has
+// no beta switch in an earlier version to turn on, so the first beta is
+// installed from here; the beta then keeps its own channel.
+func (w *workspace) tryBetaRow(tk tokens) {
+	w.settingActionView(tk,
+		locales.SettingsTryBeta(),
+		locales.SettingsTryBetaDetail(),
+		locales.SettingsTryBetaAction(),
+		w.confirmTryBeta,
+	)
+}
+
+func (w *workspace) confirmTryBeta() {
+	parent := w.win
+	go func() {
+		res, err := askNative(mygo.MessageOptions{
+			Parent:        parent,
+			Type:          mygo.MessageWarning,
+			Title:         locales.SettingsTryBeta(),
+			Message:       locales.SettingsTryBetaMessage(),
+			Buttons:       []string{locales.SettingsTryBetaAction(), locales.Cancel()},
+			DefaultButton: 1,
+			CancelButton:  1,
+		})
+		if err != nil || res.Button != 0 {
+			return
+		}
+		w.onMain(func() {
+			// The channel first, so the version just installed is offered the
+			// beta after it.
+			w.settings.BetaUpdates = true
+			w.settings.BetaChannelAsked = true
+			w.settings.save()
+			mygo.Updater.SetPrereleases(true)
+			tag := newestBetaTag()
+			if tag == "" {
+				w.flash(locales.SettingsBackToStableFailed(locales.SettingsNoReleases()))
+				return
+			}
+			w.installRelease(releaseManifestURL(tag), "the beta")
+		})
+	}()
+}
+
+// newestBetaTag is the tag of the newest release in the feed, pre-releases
+// included; "" when the feed cannot be read, which leaves the update check
+// to offer only releases.
+func newestBetaTag() string {
+	tag, err := newestReleaseTag(context.Background(), updateAtomURL)
+	if err != nil {
+		log.Printf("gexi: reading the releases: %v", err)
+		return ""
+	}
+	return tag
+}
+
 func (w *workspace) confirmBackToStable() {
 	parent := w.win
 	go func() {
@@ -1103,9 +1192,10 @@ func (w *workspace) confirmBackToStable() {
 			// The stable channel first: a beta the user leaves is not one
 			// they want offered again the moment the app comes back.
 			w.settings.BetaUpdates = false
+			w.settings.BetaChannelAsked = true
 			w.settings.save()
 			mygo.Updater.SetPrereleases(false)
-			w.installStableRelease()
+			w.installRelease(releaseManifestURL(stableReleaseTag), "the stable version")
 		})
 	}()
 }

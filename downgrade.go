@@ -1,7 +1,14 @@
 package main
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -9,26 +16,46 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
 	"github.com/justdoswift/gexi/locales"
 )
 
-// A beta can go back to the release it came before.
+// Going back to an earlier release.
 //
-// mygo's updater only ever installs a newer version (Check compares with
-// update.Compare), so a downgrade cannot go through it. It goes through the
-// installer the release publishes instead: `mygo build` writes install.sh
-// with the update public key compiled in, the script checks the archive's
-// Ed25519 signature against that key, and puts the bundle in place of the
-// running one once the app quits. A beta therefore does what a user would do
-// from a shell, with the script the project published.
+// mygo's updater installs only versions newer than the one running (its
+// Check compares with update.Compare and returns on anything not newer), so
+// a beta that wants the release it came before cannot use it. It also
+// cannot use the install script the release publishes: that script installs
+// the latest release, which is the version the user is trying to leave. So
+// the app installs the archive itself, from the manifest published with the
+// release, checking it the way the updater does: size, then the Ed25519
+// signature of the SHA-256 of the archive.
+//
+// The archive takes the bundle's place after this process exits, by the same
+// kind of helper the updater stages: a bundle swapped under a running app
+// leaves the Dock with the old tile and a new one beside it.
 
-// stableInstallerURL is the install script of the latest release, which is
-// always a stable one: GitHub makes a release the latest only when it is
-// neither a draft nor a pre-release.
-const stableInstallerURL = "https://github.com/justdoswift/gexi/releases/latest/download/install.sh"
+// stableReleaseTag is the last release of the 0.0.x line, which is where a
+// beta goes back to. It is named rather than read from /releases/latest/:
+// once 0.1.0 is the latest release, that path names 0.1.0 itself, and the
+// app would install the version it is already running.
+const stableReleaseTag = "v0.0.195"
+
+// releaseManifestURL is the manifest of the archive of one release for this
+// Mac.
+func releaseManifestURL(tag string) string {
+	return "https://github.com/justdoswift/gexi/releases/download/" + tag + "/update-darwin-" + goArch() + ".json"
+}
+
+func goArch() string {
+	if runtime.GOARCH == "amd64" {
+		return "amd64"
+	}
+	return runtime.GOARCH
+}
 
 // stableBundleID is the identifier the published app has, the one the
 // installer looks for. A development build has its own, so it is not the app
@@ -39,7 +66,13 @@ const stableBundleID = "dev.gexi.app"
 // is. Only a beta offers to go back to a release: a release has nothing
 // below it to go back to.
 func betaBuild() bool {
-	return strings.Contains(strings.SplitN(Version, "+", 2)[0], "-")
+	return isBetaVersion(Version)
+}
+
+// isBetaVersion reports whether a version names a pre-release: a "-" before
+// any build metadata, as 0.1.0-beta.1 does and 0.0.194 does not.
+func isBetaVersion(version string) bool {
+	return strings.Contains(strings.SplitN(version, "+", 2)[0], "-")
 }
 
 // appBundleID is the identifier the bundle holding exe reports: the running
@@ -53,91 +86,251 @@ func appBundleID(exe string) string {
 	return plistValue(plist, "CFBundleIdentifier")
 }
 
-// stableInstallOffered reports whether this app may replace itself with the
-// latest release. Only the published app may: the installer replaces the app
-// it finds by the published identifier, so a development build would hand it
-// the user's installed one.
+// stableInstallOffered reports whether this app may replace itself with
+// another release. Only the published app may: a development build is not
+// installed where the app it runs as lives.
 var stableInstallOffered = func() bool {
 	exe, err := os.Executable()
 	return err == nil && appBundleID(exe) == stableBundleID
 }
 
-// installStableRelease runs the installer of the latest release. It quits
-// this app, replaces the bundle with the release and opens it, so this
-// process is expected to end: the app the user runs next is the release the
-// beta came before. Main thread.
-func (w *workspace) installStableRelease() {
-	path, err := downloadStableInstaller()
+// appBundlePath is the bundle of the running app: the .app that holds its
+// executable.
+func appBundlePath() (string, error) {
+	exe, err := os.Executable()
 	if err != nil {
-		log.Printf("gexi: going back to a release: %v", err)
-		w.flash(locales.SettingsBackToStableFailed(err.Error()))
-		return
+		return "", err
 	}
-	// In a session of its own: the installer quits this app, and a child
-	// that stays in the app's process group would be killed with it. Its
-	// output goes to a log, since the app it reports to is quitting.
-	logPath := filepath.Join(supportDir(), "install-stable.log")
-	cmd := exec.Command("/bin/sh", path)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	logFile, err := os.Create(logPath)
-	if err == nil {
-		cmd.Stdout, cmd.Stderr = logFile, logFile
-	}
-	if err := cmd.Start(); err != nil {
-		if logFile != nil {
-			logFile.Close()
-		}
-		log.Printf("gexi: going back to a release: %v", err)
-		os.Remove(path)
-		w.flash(locales.SettingsBackToStableFailed(err.Error()))
-		return
-	}
-	// The installer holds its own descriptor; this one is only how it
-	// started.
-	if logFile != nil {
-		logFile.Close()
-	}
-	go func() {
-		cmd.Wait()
-		os.Remove(path)
-	}()
+	return filepath.Dir(filepath.Dir(filepath.Dir(exe))), nil
 }
 
-// downloadStableInstaller writes the installer of the latest release to a
-// temporary file and returns its path.
-func downloadStableInstaller() (string, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, stableInstallerURL, nil)
+// publishedUpdateKey is the Ed25519 public key the releases are signed with,
+// as mygo.json publishes it. It is the key the updater checks with, so an
+// archive that passes here is one the updater would install.
+const publishedUpdateKey = "n2m6KYnuZ5wMY6X1ADIx2KdSY0vVjE5+BvL78/5vZsw="
+
+// releaseManifest is the part of a published update manifest this app reads.
+type releaseManifest struct {
+	Version   string `json:"version"`
+	URL       string `json:"url"`
+	Size      int64  `json:"size"`
+	Signature string `json:"signature"`
+}
+
+// installRelease downloads the release the manifest names, checks it, and
+// leaves it in place of this app once this app has exited. Main thread.
+func (w *workspace) installRelease(manifestURL, what string) {
+	if _, err := stageRelease(manifestURL); err != nil {
+		log.Printf("gexi: installing %s: %v", what, err)
+		w.flash(locales.SettingsBackToStableFailed(err.Error()))
+	}
+}
+
+// stageRelease downloads and checks the release the manifest names, and
+// starts the helper that puts it in place once this process exits.
+func stageRelease(manifestURL string) (string, error) {
+	target, err := appBundlePath()
 	if err != nil {
 		return "", err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	m, err := fetchManifest(manifestURL)
 	if err != nil {
 		return "", err
+	}
+	work, err := os.MkdirTemp("", "gexi-release-")
+	if err != nil {
+		return "", err
+	}
+	archive := filepath.Join(work, "release.tar.gz")
+	if err := downloadVerified(m, archive); err != nil {
+		os.RemoveAll(work)
+		return "", err
+	}
+	newBundle := filepath.Join(work, "Gexi.app")
+	if err := extractBundle(archive, newBundle); err != nil {
+		os.RemoveAll(work)
+		return "", err
+	}
+	// The bundle it replaces must be the app this one runs as, not another
+	// app that happens to sit where this one does.
+	if id := bundleIDAt(target); id != "" && id != stableBundleID {
+		os.RemoveAll(work)
+		return "", fmt.Errorf("%s is not gexi", target)
+	}
+	cmd := exec.Command("/bin/sh", "-c", installAfterExit, "gexi-release", fmt.Sprint(os.Getpid()), target, newBundle, work)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if out, err := os.Create(filepath.Join(supportDir(), "install-release.log")); err == nil {
+		cmd.Stdout, cmd.Stderr = out, out
+	}
+	if err := cmd.Start(); err != nil {
+		os.RemoveAll(work)
+		return "", err
+	}
+	return work, nil
+}
+
+// installAfterExit is the script that swaps the staged bundle in once the
+// app exits, putting the old one back if the new one cannot take its place,
+// and opens the app again. The app is opened after the swap, so the Dock
+// gives the new version the app's own tile.
+const installAfterExit = `pid=$1 target=$2 new=$3 work=$4
+trap '' HUP
+while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done
+if mv "$target" "$work/old"; then
+	mv "$new" "$target" || mv "$work/old" "$target"
+fi
+rm -rf "$work"
+exec /usr/bin/open "$target"
+`
+
+// fetchManifest reads a release's manifest.
+func fetchManifest(url string) (releaseManifest, error) {
+	var m releaseManifest
+	resp, err := httpGet(url)
+	if err != nil {
+		return m, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s: %s", stableInstallerURL, resp.Status)
+		return m, fmt.Errorf("%s: %s", url, resp.Status)
 	}
-	f, err := os.CreateTemp("", "gexi-install-*.sh")
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m); err != nil {
+		return m, fmt.Errorf("reading %s: %w", url, err)
+	}
+	if m.URL == "" || m.Signature == "" || m.Size <= 0 {
+		return m, fmt.Errorf("the manifest at %s names no signed archive", url)
+	}
+	return m, nil
+}
+
+// downloadVerified fetches the archive the manifest names into path, and
+// fails unless it has the manifest's size and signature: a partial or
+// altered archive is never installed.
+func downloadVerified(m releaseManifest, path string) error {
+	resp, err := httpGet(m.URL)
 	if err != nil {
-		return "", err
+		return err
 	}
-	path := f.Name()
-	// The script checks the signature of what it installs, so a truncated
-	// download fails there; the bound keeps a wrong URL from filling the
-	// disk.
-	if _, err := io.Copy(f, io.LimitReader(resp.Body, 1<<20)); err != nil {
-		f.Close()
-		os.Remove(path)
-		return "", err
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", m.URL, resp.Status)
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(path)
-		return "", err
+	f, err := os.Create(path)
+	if err != nil {
+		return err
 	}
-	if err := os.Chmod(path, 0o755); err != nil {
-		os.Remove(path)
-		return "", err
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, m.Size+1))
+	if err != nil {
+		return err
 	}
-	return path, nil
+	if n != m.Size {
+		return fmt.Errorf("%s has %d bytes, the manifest names %d", m.URL, n, m.Size)
+	}
+	key, err := base64.StdEncoding.DecodeString(publishedUpdateKey)
+	if err != nil {
+		return err
+	}
+	sig, err := base64.StdEncoding.DecodeString(m.Signature)
+	if err != nil {
+		return err
+	}
+	if !ed25519.Verify(ed25519.PublicKey(key), h.Sum(nil), sig) {
+		return fmt.Errorf("%s is not signed with the key of gexi", m.URL)
+	}
+	return nil
+}
+
+// extractBundle unpacks the archive into dir. Every entry has to sit inside
+// the one app bundle, as the updater requires of an archive it installs.
+func extractBundle(archive, dir string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	var root string
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		name := filepath.ToSlash(h.Name)
+		if root == "" {
+			if i := strings.IndexByte(name, '/'); i > 0 {
+				root = name[:i]
+			} else {
+				return fmt.Errorf("the archive starts with %q, not an app bundle", name)
+			}
+			if !strings.HasSuffix(root, ".app") {
+				return fmt.Errorf("the archive holds %q, not an app bundle", root)
+			}
+		}
+		if name != root && !strings.HasPrefix(name, root+"/") {
+			return fmt.Errorf("the archive holds %q, outside %s", name, root)
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(name, root), "/")
+		dest := filepath.Join(dir, rel)
+		if !strings.HasPrefix(dest, dir) {
+			return fmt.Errorf("the archive holds %q, outside the bundle", name)
+		}
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(dest, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return err
+			}
+			out, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(h.Mode)&0o777)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, tr); err != nil {
+				out.Close()
+				return err
+			}
+			out.Close()
+		case tar.TypeSymlink:
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return err
+			}
+			if err := os.Symlink(h.Linkname, dest); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Contents", "MacOS")); err != nil {
+		return fmt.Errorf("the archive holds no app bundle")
+	}
+	return nil
+}
+
+// bundleIDAt is the identifier a bundle reports, or "" when it has no
+// Info.plist.
+func bundleIDAt(bundle string) string {
+	plist, err := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist"))
+	if err != nil {
+		return ""
+	}
+	return plistValue(plist, "CFBundleIdentifier")
+}
+
+func httpGet(url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(req)
 }

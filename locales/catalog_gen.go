@@ -3514,13 +3514,13 @@ func (msgs Messages) SettingsBetaUpdatesDetail() string {
 	return Catalog.Format(msgs.locale, "settingsBetaUpdatesDetail", nil)
 }
 
-// SettingsBackToStable says "Go back to the release"
+// SettingsBackToStable says "Go back to the stable version"
 // in the language the app shows.
 func SettingsBackToStable() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsBackToStable() })
 }
 
-// SettingsBackToStable says "Go back to the release"
+// SettingsBackToStable says "Go back to the stable version"
 // in the language of msgs.
 func (msgs Messages) SettingsBackToStable() string {
 	return Catalog.Format(msgs.locale, "settingsBackToStable", nil)
@@ -3562,16 +3562,76 @@ func (msgs Messages) SettingsBackToStableMessage() string {
 	return Catalog.Format(msgs.locale, "settingsBackToStableMessage", nil)
 }
 
-// SettingsBackToStableFailed says "Could not start the release installer: {error}"
+// SettingsBackToStableFailed says "Could not start the installer: {error}"
 // in the language the app shows.
 func SettingsBackToStableFailed(error string) string {
 	return i18n.Say(func(l string) string { return In(l).SettingsBackToStableFailed(error) })
 }
 
-// SettingsBackToStableFailed says "Could not start the release installer: {error}"
+// SettingsBackToStableFailed says "Could not start the installer: {error}"
 // in the language of msgs.
 func (msgs Messages) SettingsBackToStableFailed(error string) string {
 	return Catalog.Format(msgs.locale, "settingsBackToStableFailed", map[string]any{"error": error})
+}
+
+// SettingsTryBeta says "Try the beta"
+// in the language the app shows.
+func SettingsTryBeta() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTryBeta() })
+}
+
+// SettingsTryBeta says "Try the beta"
+// in the language of msgs.
+func (msgs Messages) SettingsTryBeta() string {
+	return Catalog.Format(msgs.locale, "settingsTryBeta", nil)
+}
+
+// SettingsTryBetaDetail says "Replace this version with the newest pre-release. gexi quits, installs it, and opens again; you can go back to the re…"
+// in the language the app shows.
+func SettingsTryBetaDetail() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTryBetaDetail() })
+}
+
+// SettingsTryBetaDetail says "Replace this version with the newest pre-release. gexi quits, installs it, and opens again; you can go back to the re…"
+// in the language of msgs.
+func (msgs Messages) SettingsTryBetaDetail() string {
+	return Catalog.Format(msgs.locale, "settingsTryBetaDetail", nil)
+}
+
+// SettingsTryBetaAction says "Install"
+// in the language the app shows.
+func SettingsTryBetaAction() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTryBetaAction() })
+}
+
+// SettingsTryBetaAction says "Install"
+// in the language of msgs.
+func (msgs Messages) SettingsTryBetaAction() string {
+	return Catalog.Format(msgs.locale, "settingsTryBetaAction", nil)
+}
+
+// SettingsNoReleases says "Could not read the releases feed."
+// in the language the app shows.
+func SettingsNoReleases() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNoReleases() })
+}
+
+// SettingsNoReleases says "Could not read the releases feed."
+// in the language of msgs.
+func (msgs Messages) SettingsNoReleases() string {
+	return Catalog.Format(msgs.locale, "settingsNoReleases", nil)
+}
+
+// SettingsTryBetaMessage says "This version will be replaced with the newest beta. gexi quits, installs it, and opens again."
+// in the language the app shows.
+func SettingsTryBetaMessage() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTryBetaMessage() })
+}
+
+// SettingsTryBetaMessage says "This version will be replaced with the newest beta. gexi quits, installs it, and opens again."
+// in the language of msgs.
+func (msgs Messages) SettingsTryBetaMessage() string {
+	return Catalog.Format(msgs.locale, "settingsTryBetaMessage", nil)
 }
 
 // TestNotificationTitle says "Test notification"
