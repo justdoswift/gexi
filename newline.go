@@ -21,6 +21,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/egoist/mygo"
+
 	"github.com/justdoswift/gexi/locales"
 )
 
@@ -139,13 +141,19 @@ func (w *workspace) installNewLine() {
 		w.installingNewLine.Store(false)
 		if err != nil {
 			log.Printf("gexi: installing the new line: %v", err)
-		}
-		w.onMainQuiet(func() {
-			if err != nil {
+			w.onMainQuiet(func() {
 				w.flash(locales.SettingsNewLineFailed(err.Error()))
-			}
-			w.invalidate()
-		})
+				w.invalidate()
+			})
+			return
+		}
+		// The staged bundle takes this app's place once it exits, so this
+		// app has to exit: the helper waits for that, swaps, and opens the
+		// new one. Without this the download finished and nothing happened.
+		// Quit, not Relaunch: Relaunch would open the bundle that is still
+		// on disk, the old one, before the helper swaps it.
+		log.Printf("gexi: the new line is staged; quitting to install it")
+		mygo.App.Quit()
 	}()
 }
 
