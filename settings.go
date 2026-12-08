@@ -956,6 +956,14 @@ func (w *workspace) advancedPage(c *ui.Context, tk tokens) {
 	// back.
 	sectionLabel(c, tk, locales.SettingsNewLine())
 	settingsCard(c, tk, func() {
+		if w.installingNewLine.Load() {
+			w.settingProgressView(c, tk,
+				locales.SettingsNewLine(),
+				locales.SettingsNewLineDetail(),
+				w.newLineProgress,
+			)
+			return
+		}
 		w.settingActionView(c, tk,
 			locales.SettingsNewLine(),
 			locales.SettingsNewLineDetail(),

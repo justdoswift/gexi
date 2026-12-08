@@ -46,7 +46,7 @@ func goArch() string {
 
 // releaseManifestURL is the manifest of the archive of one release for this
 // Mac. "" names the latest release, which is always a stable one.
-func releaseManifestURL(tag string) string {
+var releaseManifestURL = func(tag string) string {
 	if tag == "" {
 		return "https://github.com/justdoswift/gexi/releases/latest/download/update-darwin-" + goArch() + ".json"
 	}
@@ -111,18 +111,42 @@ type releaseManifest struct {
 
 // installNewLine installs the newest release of the next line, after the
 // user agreed to it. The tag is read when the button is pressed, so the
-// entry leads to whatever the newest beta is at the time. Main thread.
+// entry leads to whatever the newest beta is at the time. Main thread, and
+// it only starts the work: the archive is tens of megabytes, so it is
+// downloaded, checked and unpacked off this thread, whose blocking is the
+// whole app seizing up.
 func (w *workspace) installNewLine() {
-	tag, err := newestReleaseTag()
-	if err != nil {
-		log.Printf("gexi: reading the releases: %v", err)
-		w.flash(locales.SettingsNewLineFailed(err.Error()))
+	if !w.installingNewLine.CompareAndSwap(false, true) {
 		return
 	}
-	if err := stageRelease(releaseManifestURL(tag)); err != nil {
-		log.Printf("gexi: installing %s: %v", tag, err)
-		w.flash(locales.SettingsNewLineFailed(err.Error()))
-	}
+	w.newLineProgress = locales.SettingsNewLineDownloading()
+	w.invalidate()
+	go func() {
+		err := func() error {
+			tag, err := newestReleaseTag()
+			if err != nil {
+				return err
+			}
+			return stageRelease(releaseManifestURL(tag), func(step string) {
+				w.onMainQuiet(func() {
+					w.newLineProgress = step
+					w.invalidate()
+				})
+			})
+		}()
+		// Cleared here, not in a callback: a failed download has to leave
+		// the row usable whether or not the UI loop runs.
+		w.installingNewLine.Store(false)
+		if err != nil {
+			log.Printf("gexi: installing the new line: %v", err)
+		}
+		w.onMainQuiet(func() {
+			if err != nil {
+				w.flash(locales.SettingsNewLineFailed(err.Error()))
+			}
+			w.invalidate()
+		})
+	}()
 }
 
 // appBundlePath is the bundle of the running app: the .app that holds its
@@ -136,8 +160,13 @@ func appBundlePath() (string, error) {
 }
 
 // stageRelease downloads and checks the release the manifest names, and
-// starts the helper that puts it in place once this process exits.
-func stageRelease(manifestURL string) error {
+// starts the helper that puts it in place once this process exits. progress,
+// when set, is told each step it takes. Off the UI thread: it downloads tens
+// of megabytes.
+func stageRelease(manifestURL string, progress func(string)) error {
+	if progress == nil {
+		progress = func(string) {}
+	}
 	target, err := appBundlePath()
 	if err != nil {
 		return err
@@ -146,6 +175,7 @@ func stageRelease(manifestURL string) error {
 	if err != nil {
 		return err
 	}
+	progress(locales.SettingsNewLineDownloading())
 	work, err := os.MkdirTemp("", "gexi-release-")
 	if err != nil {
 		return err
@@ -155,6 +185,7 @@ func stageRelease(manifestURL string) error {
 		os.RemoveAll(work)
 		return err
 	}
+	progress(locales.SettingsNewLineInstalling())
 	newBundle := filepath.Join(work, "Gexi.app")
 	if err := extractBundle(archive, newBundle); err != nil {
 		os.RemoveAll(work)

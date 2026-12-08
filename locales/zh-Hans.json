@@ -291,6 +291,8 @@
   "settingsNewLineDetail": "0.1.0 是 gexi 的下一代。在这里安装；装好后可以在 0.1.0 里回到这个正式版。",
   "settingsNewLineAction": "安装",
   "settingsNewLineFailed": "无法安装：{error}",
+  "settingsNewLineDownloading": "下载中…",
+  "settingsNewLineInstalling": "安装中…",
   "testNotificationTitle": "测试通知",
   "testNotificationBody": "如果你看到这条横幅，说明代理事件可以送达。",
   "socket": "Socket  {path}",

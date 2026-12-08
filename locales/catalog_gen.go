@@ -2996,6 +2996,26 @@ func (msgs Messages) SettingsNewLineFailed(error string) string {
 	return Catalog.Format(msgs.locale, "settingsNewLineFailed", map[string]any{"error": error})
 }
 
+// SettingsNewLineDownloading says "Downloading…"
+// in the language the app shows.
+func SettingsNewLineDownloading() string { return In(i18n.Locale()).SettingsNewLineDownloading() }
+
+// SettingsNewLineDownloading says "Downloading…"
+// in the language of msgs.
+func (msgs Messages) SettingsNewLineDownloading() string {
+	return Catalog.Format(msgs.locale, "settingsNewLineDownloading", nil)
+}
+
+// SettingsNewLineInstalling says "Installing…"
+// in the language the app shows.
+func SettingsNewLineInstalling() string { return In(i18n.Locale()).SettingsNewLineInstalling() }
+
+// SettingsNewLineInstalling says "Installing…"
+// in the language of msgs.
+func (msgs Messages) SettingsNewLineInstalling() string {
+	return Catalog.Format(msgs.locale, "settingsNewLineInstalling", nil)
+}
+
 // TestNotificationTitle says "Test notification"
 // in the language the app shows.
 func TestNotificationTitle() string { return In(i18n.Locale()).TestNotificationTitle() }

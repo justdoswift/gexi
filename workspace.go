@@ -111,11 +111,17 @@ func (p *project) name() string {
 // workspace mirrors gexi's model: projects, the session each holds, focus,
 // and the control server that drives it all from outside the process.
 type workspace struct {
-	InstanceID      string
-	Projects        []*project
-	SelectedSession string
-	FocusedPane     string
-	focusReq        string
+	InstanceID string
+	// installingNewLine is set while the entry to the new line downloads and
+	// stages its release. The download runs off the UI thread and clears it
+	// itself, so it is atomic; newLineProgress is the step it is on, which
+	// only the UI thread writes.
+	installingNewLine atomic.Bool
+	newLineProgress   string
+	Projects          []*project
+	SelectedSession   string
+	FocusedPane       string
+	focusReq          string
 	// zoomSettling asks the next frame to grow the layout in after a zoom
 	// changes, and zoomGen keys that motion so each zoom starts afresh. The
 	// zoom itself lives on the session, so each one keeps the pane it was
