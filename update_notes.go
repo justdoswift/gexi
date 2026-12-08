@@ -106,6 +106,9 @@ func newestReleaseTag(ctx context.Context, atomURL string) (string, error) {
 	var feed struct {
 		Entries []struct {
 			Title string `xml:"title"`
+			Links []struct {
+				Href string `xml:"href,attr"`
+			} `xml:"link"`
 		} `xml:"entry"`
 	}
 	if err := xml.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&feed); err != nil {
@@ -113,7 +116,15 @@ func newestReleaseTag(ctx context.Context, atomURL string) (string, error) {
 	}
 	best, bestVersion := "", ""
 	for _, e := range feed.Entries {
+		// The tag, from the entry's link: a release's title is its name,
+		// which mygo sets from the commit, as "v0.1.0-beta.4: Move to …".
 		tag := strings.TrimSpace(e.Title)
+		for _, l := range e.Links {
+			if i := strings.LastIndex(l.Href, "/releases/tag/"); i >= 0 {
+				tag = strings.TrimSpace(l.Href[i+len("/releases/tag/"):])
+				break
+			}
+		}
 		v := strings.TrimPrefix(tag, "v")
 		if v == "" || v[0] < '0' || v[0] > '9' || !strings.Contains(v, ".") {
 			continue
