@@ -1605,7 +1605,7 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 		// after the terminal so the glow sits over the last rows, as the
 		// library's does, instead of under the terminal's opaque background.
 		if p.working() {
-			still := c.Preferences().ReduceMotion
+			still := ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
 			start := p.beamStart
 			// A title's mark is work only while it moves. Ask for a build
 			// once its window is up, so a spinner that has stopped takes
@@ -1935,7 +1935,7 @@ func (w *workspace) chromeView() {
 			t.Dark, w.settings.ThemeLight, w.settings.ThemeDark,
 			sidebarMaterial, w.settings.PaneStyle, c.Locale())
 	}, func(string) {
-		t := *c.Theme()
+		t := *ui.Untrack(c.Theme)
 		t.ScrollbarStyle = sidebarScrollbar
 		// The wrapper paints nothing: the window's material shows where
 		// nothing is drawn, and a background here would stand between the
@@ -1947,7 +1947,7 @@ func (w *workspace) chromeView() {
 		t.Background = style.Transparent
 		// Menus and dialogs highlight in the accent the desktop reports,
 		// not the terminal palette's cursor colour.
-		if accent := c.Preferences().Accent; accent.A != 0 {
+		if accent := ui.Untrack(func() style.Color { return c.Preferences().Accent }); accent.A != 0 {
 			t.Accent = accent
 		}
 		ui.Themed(&t).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {

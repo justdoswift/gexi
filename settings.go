@@ -1419,7 +1419,7 @@ func settingSelect(tk tokens, selected *ui.Signal[string], options []string) {
 // toolkit's flat panel, with a check beside the chosen option.
 func selectMenu(tk tokens, sel *ui.SelectParts[string], options func() []string, selected *ui.Signal[string]) {
 	c := ui.Current()
-	accent := c.Preferences().Accent
+	accent := ui.Untrack(func() style.Color { return c.Preferences().Accent })
 	if accent.A == 0 {
 		accent = tk.SystemAccent
 	}
@@ -2133,7 +2133,7 @@ func (w *workspace) switchFollow(tk tokens, on func() bool, toggle func()) {
 func (w *workspace) switchTrack(tk tokens, state *ui.Signal[bool], toggle func()) {
 	c := ui.Current()
 	anim := ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
-	accent := c.Preferences().Accent
+	accent := ui.Untrack(func() style.Color { return c.Preferences().Accent })
 	if accent.A == 0 {
 		accent = tk.SystemAccent
 	}

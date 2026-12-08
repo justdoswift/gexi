@@ -239,7 +239,7 @@ func (p *pane) haloEffect(tk tokens) ui.ElementEffect {
 		return nil
 	}
 	dur := haloDuration
-	still := c.Preferences().ReduceMotion
+	still := ui.Untrack(func() bool { return c.Preferences().ReduceMotion })
 	if still {
 		dur = haloStillDuration
 	}

@@ -230,7 +230,7 @@ func (w *workspace) themesPage(tk tokens) {
 		}
 	})
 
-	active := c.Theme().Dark
+	active := ui.Untrack(func() bool { return c.Theme().Dark })
 	// The carousels show the theme picked and the Mac's appearance; the
 	// search field above them stays as it is, so typing keeps the caret
 	// while the app reads its state elsewhere.

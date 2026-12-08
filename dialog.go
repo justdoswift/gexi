@@ -275,7 +275,9 @@ func dialogButton(tk tokens, a dialogAction, demoteDanger bool) {
 	// The accent is the one macOS reports, not the terminal theme's cursor
 	// colour: a dialog's default button is the system's blue on a Mac set to
 	// blue, as a menu's chosen row is.
-	accent := c.Preferences().Accent
+	// Read once as the dialog is made: a system accent change while it is
+	// open is rare, and it closes on its answer.
+	accent := ui.Untrack(func() s.Color { return c.Preferences().Accent })
 	if accent.A == 0 {
 		accent = tk.SystemAccent
 	}
