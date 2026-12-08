@@ -303,7 +303,7 @@ var sidebarMaterial bool
 // Off, the sidebar and the canvas paint the theme's own colours.
 func liquid() bool {
 	c := ui.Current()
-	return sidebarMaterial && c.Vibrancy().Get()
+	return sidebarMaterial && ui.Untrack(func() bool { return c.Vibrancy().Get() })
 }
 
 // image shows a source picked as the view is made: 1.0's Image takes a

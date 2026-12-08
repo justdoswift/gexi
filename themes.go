@@ -86,7 +86,9 @@ func (w *workspace) appearanceTokens(dark bool) tokens {
 // draws and the theme picked for it.
 func (w *workspace) tokens() tokens {
 	c := ui.Current()
-	t := c.Theme()
+	// Read once as the frame is made: the theme it changes to rebuilds the
+	// window, which reads it again.
+	t := ui.Untrack(c.Theme)
 	return themeTokensFor(t, w.appearanceThemeName(t.Dark))
 }
 
