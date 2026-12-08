@@ -2954,6 +2954,48 @@ func (msgs Messages) SettingsVersion() string {
 	return Catalog.Format(msgs.locale, "settingsVersion", nil)
 }
 
+// SettingsNewLine says "Try 0.1.0"
+// in the language the app shows.
+func SettingsNewLine() string { return In(i18n.Locale()).SettingsNewLine() }
+
+// SettingsNewLine says "Try 0.1.0"
+// in the language of msgs.
+func (msgs Messages) SettingsNewLine() string {
+	return Catalog.Format(msgs.locale, "settingsNewLine", nil)
+}
+
+// SettingsNewLineDetail says "0.1.0 is the next line of gexi. Install it here; from 0.1.0 you can come back to this release."
+// in the language the app shows.
+func SettingsNewLineDetail() string { return In(i18n.Locale()).SettingsNewLineDetail() }
+
+// SettingsNewLineDetail says "0.1.0 is the next line of gexi. Install it here; from 0.1.0 you can come back to this release."
+// in the language of msgs.
+func (msgs Messages) SettingsNewLineDetail() string {
+	return Catalog.Format(msgs.locale, "settingsNewLineDetail", nil)
+}
+
+// SettingsNewLineAction says "Install"
+// in the language the app shows.
+func SettingsNewLineAction() string { return In(i18n.Locale()).SettingsNewLineAction() }
+
+// SettingsNewLineAction says "Install"
+// in the language of msgs.
+func (msgs Messages) SettingsNewLineAction() string {
+	return Catalog.Format(msgs.locale, "settingsNewLineAction", nil)
+}
+
+// SettingsNewLineFailed says "Could not install it: {error}"
+// in the language the app shows.
+func SettingsNewLineFailed(error string) string {
+	return In(i18n.Locale()).SettingsNewLineFailed(error)
+}
+
+// SettingsNewLineFailed says "Could not install it: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsNewLineFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsNewLineFailed", map[string]any{"error": error})
+}
+
 // TestNotificationTitle says "Test notification"
 // in the language the app shows.
 func TestNotificationTitle() string { return In(i18n.Locale()).TestNotificationTitle() }

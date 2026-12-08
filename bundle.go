@@ -81,6 +81,14 @@ func plistValue(plist []byte, key string) string {
 // fields in order: 0.0.10 is newer than 0.0.9, and a release is newer than
 // its own pre-releases.
 func versionNewer(a, b string) bool {
+	return compareVersions(a, b) > 0
+}
+
+// compareVersions compares two versions as semantic versioning does, and
+// returns a negative number when a comes before b. Pre-release suffixes are
+// compared by their dot-separated identifiers, a number below a word and
+// numbers numerically, so beta.10 comes after beta.9.
+func compareVersions(a, b string) int {
 	as, apre := splitVersion(a)
 	bs, bpre := splitVersion(b)
 	for i := 0; i < len(as) || i < len(bs); i++ {
@@ -92,18 +100,60 @@ func versionNewer(a, b string) bool {
 			y = bs[i]
 		}
 		if x != y {
-			return x > y
+			if x < y {
+				return -1
+			}
+			return 1
 		}
 	}
 	switch {
 	case apre == bpre:
-		return false
+		return 0
 	case apre == "":
-		return true
+		return 1
 	case bpre == "":
-		return false
+		return -1
 	}
-	return apre > bpre
+	return comparePrerelease(apre, bpre)
+}
+
+// comparePrerelease compares two pre-release suffixes by their dot-separated
+// identifiers.
+func comparePrerelease(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		x, y := as[i], bs[i]
+		xn, xerr := strconv.Atoi(x)
+		yn, yerr := strconv.Atoi(y)
+		if xerr == nil && yerr == nil {
+			if xn != yn {
+				if xn < yn {
+					return -1
+				}
+				return 1
+			}
+			continue
+		}
+		if xerr == nil {
+			return -1
+		}
+		if yerr == nil {
+			return 1
+		}
+		if x != y {
+			if x < y {
+				return -1
+			}
+			return 1
+		}
+	}
+	switch {
+	case len(as) < len(bs):
+		return -1
+	case len(as) > len(bs):
+		return 1
+	}
+	return 0
 }
 
 // splitVersion splits a version into its numeric fields and its pre-release

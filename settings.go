@@ -950,6 +950,19 @@ func (w *workspace) advancedPage(c *ui.Context, tk tokens) {
 			ui.Text(c, Version).FontSize(12).TextColor(tk.MutedForeground).Selectable()
 		})
 	})
+
+	// 0.1.0 is a new line, published as a pre-release, so the update check
+	// never offers it. This is the way across, and 0.1.0 offers the way
+	// back.
+	sectionLabel(c, tk, locales.SettingsNewLine())
+	settingsCard(c, tk, func() {
+		w.settingActionView(c, tk,
+			locales.SettingsNewLine(),
+			locales.SettingsNewLineDetail(),
+			locales.SettingsNewLineAction(),
+			w.installNewLine,
+		)
+	})
 }
 
 // pathRow shows a path the user can copy, with no control beside it.
