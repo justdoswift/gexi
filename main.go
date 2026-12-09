@@ -264,8 +264,10 @@ func mainMenu(w *workspace) *mygo.Menu {
 					w.requestCloseByUser(p)
 				}
 			}},
-			mygo.Separator(),
-			{Role: mygo.RoleClose},
+			// No Close Window item: it answers to ⌘W too, and a menu with
+			// two ⌘W items leaves one of them dead and the other to the
+			// order AppKit happens to search in. ⌘W closes the pane here,
+			// as it does in the terminal apps gexi sits beside.
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Label: locales.MenuView(), Submenu: []*mygo.MenuItem{
