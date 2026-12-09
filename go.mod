@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/creack/pty v1.1.24
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.6
+	github.com/egoist/mygo v1.0.0-beta.8
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/sys v0.50.0
 	tailscale.com v1.106.4
