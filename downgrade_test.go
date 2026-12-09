@@ -168,3 +168,25 @@ func TestInstallReleaseClearsTheProgressOnFailure(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// TestInstallReleaseShowsItsProgressInTheRow: the row that started the
+// install says what it is doing. It used to keep offering the action while
+// the download ran, which read as the press doing nothing.
+func TestInstallReleaseShowsItsProgressInTheRow(t *testing.T) {
+	prev := stableInstallOffered
+	stableInstallOffered = func() bool { return true }
+	defer func() { stableInstallOffered = prev }()
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings(), settingsTab: settingsAdvanced}
+	tester := ui.NewTester(w.settingsView, 880, 620)
+	tester.Frame()
+
+	w.installingRelease.Store(true)
+	w.releaseProgress = locales.SettingsReleaseDownloading()
+	w.invalidate()
+	tester.Frame()
+
+	if !tester.HasText(locales.SettingsReleaseDownloading()) {
+		t.Fatalf("the row does not say it is downloading; texts=%q", tester.Texts())
+	}
+}

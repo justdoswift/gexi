@@ -1077,17 +1077,30 @@ func (w *workspace) advancedPage(tk tokens) {
 		// installed.
 		if stableInstallOffered() {
 			cardDivider(tk)
-			if w.installingRelease.Load() {
-				w.settingProgressView(tk,
-					locales.SettingsBackToStable(),
-					locales.SettingsBackToStableDetail(),
-					w.releaseProgress,
-				)
-			} else if betaBuild() {
-				w.backToStableRow(tk)
-			} else {
-				w.tryBetaRow(tk)
-			}
+			// The install runs off the main thread and reports each step
+			// through the revision, so this row has to be made again as it
+			// moves: a row built once kept offering the action while the
+			// download ran, and the app looked stuck.
+			w.live(func() {
+				// A beta goes back to the release it came before; a release,
+				// which has no switch of its own for the channel, offers the
+				// beta instead. Both replace the app, and the one this build
+				// offers is also the one a failed install goes back to.
+				title, detail := locales.SettingsBackToStable(), locales.SettingsBackToStableDetail()
+				label, action := locales.SettingsBackToStableAction(), w.confirmBackToStable
+				if !betaBuild() {
+					title, detail = locales.SettingsTryBeta(), locales.SettingsTryBetaDetail()
+					label, action = locales.SettingsTryBetaAction(), w.confirmTryBeta
+				}
+				if w.installingRelease.Load() {
+					w.settingProgressView(tk, title, detail, w.releaseProgress)
+					return
+				}
+				if w.releaseError != "" {
+					detail = w.releaseError
+				}
+				w.settingActionView(tk, title, detail, label, action)
+			})
 		}
 	})
 }
@@ -1106,32 +1119,6 @@ func (w *workspace) betaUpdatesRow(tk tokens) {
 			updater.CheckForUpdates()
 		},
 	})
-}
-
-// backToStableRow offers the release a beta came before. An updater only
-// installs a newer version, so a beta has to hand the downgrade to the
-// installer it was published with: it is the release's own script, signed
-// with the key of the app, and it puts the stable app in place of this one
-// once this one quits.
-func (w *workspace) backToStableRow(tk tokens) {
-	w.settingActionView(tk,
-		locales.SettingsBackToStable(),
-		locales.SettingsBackToStableDetail(),
-		locales.SettingsBackToStableAction(),
-		w.confirmBackToStable,
-	)
-}
-
-// tryBetaRow offers the newest pre-release to a release build. A release has
-// no beta switch in an earlier version to turn on, so the first beta is
-// installed from here; the beta then keeps its own channel.
-func (w *workspace) tryBetaRow(tk tokens) {
-	w.settingActionView(tk,
-		locales.SettingsTryBeta(),
-		locales.SettingsTryBetaDetail(),
-		locales.SettingsTryBetaAction(),
-		w.confirmTryBeta,
-	)
 }
 
 func (w *workspace) confirmTryBeta() {

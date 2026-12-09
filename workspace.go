@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -118,6 +119,10 @@ type workspace struct {
 	// UI thread writes.
 	installingRelease atomic.Bool
 	releaseProgress   string
+	// releaseError is why the last install failed, shown in the row it came
+	// from: the toast it also raises lives in the main window, which may be
+	// behind the Settings window the action was pressed in.
+	releaseError string
 	// ctx is the window's context, kept from the view so a change can be
 	// posted to it from anywhere.
 	ctx *ui.Context
@@ -846,6 +851,12 @@ func (w *workspace) requestCloseByUser(p *pane) {
 		p.remote.conn.closePane(p.remote.id)
 		return
 	}
+	// One question at a time: a second alert for the same pane would queue
+	// behind the one showing, and then ask about a pane that is already
+	// gone.
+	if w.closeTarget == p {
+		return
+	}
 	if p.agent != nil || p.sawAgent || len(p.lastAgentRestore) > 0 {
 		w.closeTarget = p
 		if p.agent != nil {
@@ -890,6 +901,9 @@ func (w *workspace) askClosePane(p *pane, msg string) {
 			DestructiveButtons: []int{1},
 		})
 		if err != nil || res.Button < 0 {
+			if err != nil {
+				log.Printf("gexi: asking before closing a pane: %v", err)
+			}
 			w.onMain(func() { w.closeTarget = nil })
 			return
 		}

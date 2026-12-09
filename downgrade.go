@@ -44,7 +44,7 @@ import (
 // beta goes back to. It is named rather than read from /releases/latest/:
 // once 0.1.0 is the latest release, that path names 0.1.0 itself, and the
 // app would install the version it is already running.
-const stableReleaseTag = "v0.0.197"
+const stableReleaseTag = "v0.0.198"
 
 // releaseManifestURL is the manifest of the archive of one release for this
 // Mac.
@@ -129,6 +129,7 @@ func (w *workspace) installRelease(manifestURL, what string) {
 		return
 	}
 	w.releaseProgress = locales.SettingsReleaseDownloading()
+	w.releaseError = ""
 	w.invalidate()
 	go func() {
 		_, err := stageRelease(manifestURL, func(step string) {
@@ -143,7 +144,8 @@ func (w *workspace) installRelease(manifestURL, what string) {
 		if err != nil {
 			log.Printf("gexi: installing %s: %v", what, err)
 			w.onMainQuiet(func() {
-				w.flash(locales.SettingsBackToStableFailed(err.Error()))
+				w.releaseError = locales.SettingsBackToStableFailed(err.Error())
+				w.flash(w.releaseError)
 				w.invalidate()
 			})
 			return
