@@ -362,6 +362,13 @@ type pane struct {
 	// frame before, so a header can set its path and branch pill beside the
 	// room they leave rather than by fixed thresholds.
 	headerActionsW float32
+	// headerFit, headerCanZoom and headerShowTags are what the header's
+	// last build decided its buttons take: the live part of the header
+	// works them out, and the buttons are made anew only when they change,
+	// so a press on one is not lost to a rebuild of the rest.
+	headerFit      int
+	headerCanZoom  bool
+	headerShowTags bool
 	// headerW is the header line's width as the frame before laid it out,
 	// held across the frame a resize lands on so the header's parts do not
 	// appear and disappear on alternate frames. headerWPrev is what the

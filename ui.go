@@ -1513,9 +1513,7 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 		col.Children(func() {
 			// Headers are always there: hiding them would leave the collapsed
 			// sidebar toggle over bare terminal content.
-			w.live(func() {
-				w.paneHeader(tk, p, underChrome, bar, hover, dragging, focused)
-			})
+			w.paneHeader(tk, p, underChrome, bar, hover, dragging, focused)
 			// A restored pane starts here, the first time it is drawn.
 			if p.dormant {
 				w.wakePane(p)
@@ -1633,6 +1631,12 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 
 // paneHeader is a pane's title row: the title's chip, the checkout and the
 // branch, the running subagents, and the pane's own buttons.
+//
+// The frame and the buttons are made once, and only the part that names the
+// pane is made again as the app changes. A header made again whole would
+// take a button away in the middle of a press — mygo clicks what it pressed
+// only while that element is still there — so a click on the way out of a
+// pane was sometimes lost to a title change or a poll.
 func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.TitleBar, hover, dragging *ui.Signal[bool], focused func() bool) {
 	left := panePadX
 	if underChrome {
@@ -1652,6 +1656,20 @@ func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Titl
 	showActions := func() bool { return focused() || hover.Get() }
 	header.Children(func() {
 		line := ui.Row().Style(style.Width(style.Fill), style.Height(chromeLine(bar)), style.Align(style.Center), style.Gap(4))
+		line.Children(func() {
+			w.paneHeaderName(tk, p, line, dragging, focused)
+			w.dragArea(tk)
+			w.paneActions(tk, p, bar, showActions)
+		})
+	})
+}
+
+// paneHeaderName is the part of a pane's header that names it: its mark and
+// title, the folder or checkout it is in, the branch it is on and the
+// subagents running in it. It follows the app, so it is made again whenever
+// the app's state changed, while the buttons beside it stay where they are.
+func (w *workspace) paneHeaderName(tk tokens, p *pane, line ui.Element, dragging *ui.Signal[bool], focused func() bool) {
+	w.live(func() {
 		// The header keeps the title and the pane's buttons; the branch pill
 		// and the path fit around them by what each one measures, so a
 		// narrowing pane gives them up in that order and a wide one shows
@@ -1726,7 +1744,26 @@ func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Titl
 				path = name
 			}
 		}
-		line.Children(func() {
+		// The buttons beside this are laid out by what it leaves: the fit
+		// is worked out here and the buttons are made to it.
+		canZoom := len(w.visiblePanes()) > 1 || w.isZoomed(p)
+		left := width
+		if width > 0 {
+			left = width - markW - titleW - 2*stripPad - 8
+			if left < 0 {
+				left = 0
+			}
+		}
+		fit := w.paneActionsFit(left, canZoom)
+		need := float32(fit)*iconSize + float32(fit-1)*2
+		showTags := width == 0 || left >= need+tagRoom
+		if p.headerFit != fit || p.headerCanZoom != canZoom || p.headerShowTags != showTags {
+			p.headerFit, p.headerCanZoom, p.headerShowTags = fit, canZoom, showTags
+			// The buttons are made to this on the next frame, which lays
+			// the path and the pill out beside the room they really take.
+			w.frames(16 * time.Millisecond)
+		}
+		ui.Row().Style(style.Shrink(1), style.Align(style.Center), style.Gap(4)).Children(func() {
 			strip := ui.Row().Style(style.Height(chipHeight), style.Align(style.Center), style.Shrink(1), style.Gap(4), style.Padding(0, stripPad), style.Radius(chipRadius), style.BorderWidth(1), style.BorderColor(style.Transparent))
 			if movable {
 				strip = strip.Style(style.Cursor(style.CursorGrab)).Drag(paneMoved{Pane: p}).Tooltip(locales.PaneDragHint())
@@ -1785,60 +1822,77 @@ func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Titl
 			if showSub {
 				w.subagentPill(tk, p)
 			}
-			w.dragArea(tk)
-			// The buttons keep their room and fade, so the row does not jump
-			// as the pointer comes and goes. They stay clickable while faded:
-			// a button that draws but takes no call is worse than one that is
-			// plainly absent, and the fade only says the header is idle.
-			actions := ui.Row().Style(style.Gap(2), style.Height(chromeLine(bar)), style.Align(style.Center), style.NoShrink(true),
-				style.Opacity(func() float32 {
-					if showActions() {
-						return 1
-					}
-					return 0
-				}),
-				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}))
-			canZoom := len(w.visiblePanes()) > 1 || w.isZoomed(p)
-			left := width
-			if width > 0 {
-				left = width - markW - titleW - 2*stripPad - 8
-				if left < 0 {
-					left = 0
+		})
+	})
+}
+
+// paneActionsShape is what decides which of a pane's buttons exist.
+type paneActionsShape struct {
+	fit      int
+	canZoom  bool
+	zoomed   bool
+	showTags bool
+	remote   bool
+}
+
+// paneActions is a pane's own buttons. They keep their room and fade, so the
+// row does not jump as the pointer comes and goes, and they stay clickable
+// while faded: a button that draws but takes no call is worse than one that
+// is plainly absent, and the fade only says the header is idle.
+//
+// They are made anew only when the set of them changes, so the app changing
+// while one is held does not take it away before the pointer lifts.
+func (w *workspace) paneActions(tk tokens, p *pane, bar ui.TitleBar, showActions func() bool) {
+	actions := ui.Row().Style(style.Gap(2), style.Height(chromeLine(bar)), style.Align(style.Center), style.NoShrink(true),
+		style.Opacity(func() float32 {
+			if showActions() {
+				return 1
+			}
+			return 0
+		}),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}))
+	actions.Children(func() {
+		ui.DynamicOn(func() paneActionsShape {
+			w.revision().Get()
+			return paneActionsShape{
+				fit:      p.headerFit,
+				canZoom:  p.headerCanZoom,
+				zoomed:   w.isZoomed(p),
+				showTags: p.headerShowTags,
+				remote:   p.remote != nil,
+			}
+		}, func(s paneActionsShape) {
+			if s.showTags {
+				if !s.remote {
+					w.paneWorktreeButton(tk, p)
+				} else {
+					w.remoteWorktreeButton(tk, p)
 				}
 			}
-			fit := w.paneActionsFit(left, canZoom)
-			need := float32(fit)*iconSize + float32(fit-1)*2
-			showTags := width == 0 || left >= need+tagRoom
-			actions.Children(func() {
-				if showTags {
-					if p.remote == nil {
-						w.paneWorktreeButton(tk, p)
-					} else {
-						w.remoteWorktreeButton(tk, p)
-					}
+			if s.fit >= 2 {
+				iconButtonOnCard(tk, "columns-2", func() { _, _ = w.splitPane(p, axisHorizontal, nil, "") },
+					locales.MenuSplitRight()+" (⌘D)")
+			}
+			if s.fit >= 3 {
+				iconButtonOnCard(tk, "rows-2", func() { _, _ = w.splitPane(p, axisVertical, nil, "") },
+					locales.MenuSplitDown()+" (⌘⇧D)")
+			}
+			// A pane with nowhere to go has nothing to zoom to.
+			if s.fit >= 4 && s.canZoom {
+				name, hint := "expand", locales.PaneZoom()+" ("+zoomShortcut+")"
+				if s.zoomed {
+					name, hint = "collapse", locales.PaneUnzoom()+" ("+zoomShortcut+")"
 				}
-				if fit >= 2 {
-					iconButtonOnCard(tk, "columns-2", func() { _, _ = w.splitPane(p, axisHorizontal, nil, "") },
-						locales.MenuSplitRight()+" (⌘D)")
-				}
-				if fit >= 3 {
-					iconButtonOnCard(tk, "rows-2", func() { _, _ = w.splitPane(p, axisVertical, nil, "") },
-						locales.MenuSplitDown()+" (⌘⇧D)")
-				}
-				if fit >= 4 && canZoom {
-					name, hint := "expand", locales.PaneZoom()+" ("+zoomShortcut+")"
-					if w.isZoomed(p) {
-						name, hint = "collapse", locales.PaneUnzoom()+" ("+zoomShortcut+")"
-					}
-					iconButtonOnCard(tk, name, func() { w.toggleZoom(p) }, hint)
-				}
-				iconButtonOnCard(tk, "x", func() { w.requestCloseByUser(p) },
-					locales.MenuClosePane()+" (⌘W)")
-			})
+				iconButtonOnCard(tk, name, func() { w.toggleZoom(p) }, hint)
+			}
+			// Close sits at the far edge, where the window's own controls
+			// are and where the hand goes to shut a thing.
+			iconButtonOnCard(tk, "x", func() { w.requestCloseByUser(p) },
+				locales.MenuClosePane()+" (⌘W)")
+			// The row's width follows the buttons it holds, so the next
+			// build sets the path and the pill beside it.
 			if actionsW := actions.Bounds().W; actionsW > 0 && actionsW != p.headerActionsW {
 				p.headerActionsW = actionsW
-				// The next build lays the path and the pill out beside the
-				// room the buttons really take.
 				w.frames(16 * time.Millisecond)
 			}
 		})
