@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -268,9 +269,7 @@ func (w *workspace) saveNow() {
 		return
 	}
 	if w.settings.RestoreScreen {
-		for _, p := range w.livePanes() {
-			w.saveSnapshot(p)
-		}
+		writeSnapshots(snapshotsDir(), w.livePanes())
 	}
 
 	data, err := json.MarshalIndent(w.savedState(), "", "  ")
@@ -287,17 +286,45 @@ func (w *workspace) saveNow() {
 // saveSnapshot writes one pane's last screen, so a session that is idle,
 // archived, or closed brings its terminal back when it is opened again.
 func (w *workspace) saveSnapshot(p *pane) {
-	if p == nil || p.term == nil || !w.settings.RestoreScreen {
+	if p == nil || !w.settings.RestoreScreen {
+		return
+	}
+	writeSnapshot(snapshotsDir(), p)
+}
+
+// writeSnapshots writes each pane's last screen off the UI thread, one pass
+// at a time. Reading a pane's text has the terminal format its whole
+// scrollback — tens of milliseconds on a busy agent pane — and doing that
+// after every layout change stalled the frame that followed it.
+func writeSnapshots(dir string, panes []*pane) {
+	if len(panes) == 0 {
+		return
+	}
+	go func() {
+		snapshotWrites.Lock()
+		defer snapshotWrites.Unlock()
+		for _, p := range panes {
+			writeSnapshot(dir, p)
+		}
+	}()
+}
+
+// snapshotWrites keeps one pass of snapshots from writing over another's file.
+var snapshotWrites sync.Mutex
+
+// writeSnapshot writes p's last screen into dir.
+func writeSnapshot(dir string, p *pane) {
+	if p == nil || p.term == nil {
 		return
 	}
 	text := normalizeSnapshot(p.text())
 	if text == "" {
 		return
 	}
-	if err := os.MkdirAll(snapshotsDir(), 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(snapshotsDir(), p.ID+".txt"), []byte(text), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, p.ID+".txt"), []byte(text), 0o644)
 }
 
 // scheduleSave debounces writes after model changes.
