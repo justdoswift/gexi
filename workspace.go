@@ -254,7 +254,11 @@ type workspace struct {
 	usageTestMsg  string
 	usageTestErr  bool
 	quitting      bool
-	saveTimer     *time.Timer
+	// quitAsked is when ⌘Q last asked to quit. Quit needs a second press
+	// within quitConfirmWindow, so one stray shortcut cannot end every
+	// session in the app.
+	quitAsked time.Time
+	saveTimer *time.Timer
 	lastNotify    map[string]time.Time
 
 	collapsed   map[string]bool
@@ -1604,6 +1608,42 @@ func (w *workspace) agentPaneRunning() bool {
 			return true
 		}
 	}
+	return false
+}
+
+// quitConfirmWindow is how soon ⌘Q must be pressed again to quit. A second
+// press inside it confirms; a later one asks again.
+const quitConfirmWindow = 2 * time.Second
+
+// requestQuit runs the ⌘Q menu item. The first press only asks, so a stray
+// shortcut while an agent is working does not end every session at once; a
+// second press within quitConfirmWindow quits. Main thread.
+func (w *workspace) requestQuit() {
+	if w.quitting {
+		return
+	}
+	if w.confirmQuit(time.Now()) {
+		w.quitting = true
+		mygo.App.Quit()
+		return
+	}
+	// The window hides rather than closes, so ⌘Q often arrives with nothing
+	// on screen to show the answer: bring it back to carry the hint.
+	if w.win != nil && !w.win.IsVisible() {
+		w.win.Show()
+		w.win.Focus()
+	}
+	w.flash(locales.QuitConfirm())
+}
+
+// confirmQuit reports whether a quit asked at now is the second press that
+// confirms one. The first press only records the time. Main thread.
+func (w *workspace) confirmQuit(now time.Time) bool {
+	if !w.quitAsked.IsZero() && now.Sub(w.quitAsked) <= quitConfirmWindow {
+		w.quitAsked = time.Time{}
+		return true
+	}
+	w.quitAsked = now
 	return false
 }
 

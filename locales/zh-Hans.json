@@ -282,6 +282,7 @@
   "shortcutToggleSidebar": "显示/隐藏侧栏",
   "shortcutSettings": "设置",
   "shortcutQuit": "退出",
+  "quitConfirm": "再按一次 ⌘Q 退出。",
   "settingsStorage": "存储",
   "settingsSocketPath": "Socket",
   "settingsDataFolder": "数据目录",

@@ -282,6 +282,7 @@
   "shortcutToggleSidebar": "Toggle sidebar",
   "shortcutSettings": "Settings",
   "shortcutQuit": "Quit",
+  "quitConfirm": "Press ⌘Q again to quit.",
   "settingsStorage": "Storage",
   "settingsSocketPath": "Socket",
   "settingsDataFolder": "Data folder",

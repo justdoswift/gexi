@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.1.0-beta.6"
+const Version = "0.1.0-beta.7"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -252,7 +252,10 @@ func mainMenu(w *workspace) *mygo.Menu {
 			{Role: mygo.RoleHideOthers},
 			{Role: mygo.RoleUnhide},
 			mygo.Separator(),
-			{Role: mygo.RoleQuit},
+			// Quit asks twice: a stray ⌘Q while a session is working would
+			// otherwise end every agent at once, and the window hides rather
+			// than closes, so nothing looks like a quit until it happens.
+			{Label: locales.ShortcutQuit(), Accelerator: "CmdOrCtrl+Q", Click: func(*mygo.MenuItem, *mygo.Window) { w.requestQuit() }},
 		}},
 		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuNewSession(), Accelerator: "CmdOrCtrl+T", Click: newSession},

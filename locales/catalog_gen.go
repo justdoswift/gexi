@@ -3418,6 +3418,18 @@ func (msgs Messages) ShortcutQuit() string {
 	return Catalog.Format(msgs.locale, "shortcutQuit", nil)
 }
 
+// QuitConfirm says "Press ⌘Q again to quit."
+// in the language the app shows.
+func QuitConfirm() string {
+	return i18n.Say(func(l string) string { return In(l).QuitConfirm() })
+}
+
+// QuitConfirm says "Press ⌘Q again to quit."
+// in the language of msgs.
+func (msgs Messages) QuitConfirm() string {
+	return Catalog.Format(msgs.locale, "quitConfirm", nil)
+}
+
 // SettingsStorage says "Storage"
 // in the language the app shows.
 func SettingsStorage() string {
