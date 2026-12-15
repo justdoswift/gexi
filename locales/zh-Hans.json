@@ -62,6 +62,7 @@
   "sessionIdle": "闲置",
   "sessionArchive": "归档",
   "sessionRestore": "恢复",
+  "sessionUnread": "已完成，未读",
   "sessionIdleFlash": "已设为闲置，可在侧栏底部找到。",
   "sessionArchivedFlash": "已归档，可在设置 › 归档中找到。",
   "sessionPaneCount": "{count} 个窗格",

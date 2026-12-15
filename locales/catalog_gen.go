@@ -656,6 +656,16 @@ func (msgs Messages) SessionRestore() string {
 	return Catalog.Format(msgs.locale, "sessionRestore", nil)
 }
 
+// SessionUnread says "Finished, unread"
+// in the language the app shows.
+func SessionUnread() string { return In(i18n.Locale()).SessionUnread() }
+
+// SessionUnread says "Finished, unread"
+// in the language of msgs.
+func (msgs Messages) SessionUnread() string {
+	return Catalog.Format(msgs.locale, "sessionUnread", nil)
+}
+
 // SessionIdleFlash says "Session set to idle; find it at the bottom of the sidebar."
 // in the language the app shows.
 func SessionIdleFlash() string { return In(i18n.Locale()).SessionIdleFlash() }

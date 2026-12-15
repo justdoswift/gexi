@@ -49,6 +49,10 @@ type session struct {
 	// the stage with showPane, so a session stays zoomed until the user says
 	// otherwise.
 	zoomedPane string
+	// unread marks a completion the user has not looked at yet: an agent
+	// finished while another session was selected. Selecting the session
+	// clears it.
+	unread bool
 	// remote is set on a session that lives on another Mac; title is the
 	// name its host gives it.
 	remote *remoteSessionLink
@@ -763,7 +767,7 @@ func (w *workspace) closeSessionNow(s *session) {
 			// now gone still needs the selection moved.
 			if w.sessionByID(s.ID) == nil && len(w.Projects) > 0 {
 				if first := w.firstSession(); first != nil {
-					w.SelectedSession = first.ID
+					w.setSelectedSession(first.ID)
 				}
 			}
 			w.invalidate()
@@ -1064,7 +1068,7 @@ func (w *workspace) fixFocusAfterRemoval(p *pane) {
 	}
 	if w.sessionByID(w.SelectedSession) == nil {
 		if first := w.firstSession(); first != nil {
-			w.SelectedSession = first.ID
+			w.setSelectedSession(first.ID)
 		} else {
 			w.SelectedSession = ""
 		}
@@ -1186,7 +1190,7 @@ func (w *workspace) removeProject(pr *project) {
 	}
 	if w.sessionByID(w.SelectedSession) == nil {
 		if first := w.firstSession(); first != nil {
-			w.SelectedSession = first.ID
+			w.setSelectedSession(first.ID)
 		} else {
 			w.SelectedSession = ""
 		}
@@ -1194,12 +1198,32 @@ func (w *workspace) removeProject(pr *project) {
 	w.scheduleSave()
 }
 
+// setSelectedSession makes id the selected session and marks it read: a
+// session the window is showing is not unread.
+func (w *workspace) setSelectedSession(id string) {
+	w.SelectedSession = id
+	if s := w.sessionByID(id); s != nil {
+		s.unread = false
+	}
+}
+
+// markFinished records that p's session finished a task while the user was
+// looking at another session, so its sidebar row shows the unread dot until
+// the session is selected.
+func (w *workspace) markFinished(p *pane) {
+	s := w.sessionOf(p)
+	if s == nil || w.selected() == s {
+		return
+	}
+	s.unread = true
+}
+
 func (w *workspace) selectSession(id string) {
 	s := w.sessionByID(id)
 	if s == nil {
 		return
 	}
-	w.SelectedSession = s.ID
+	w.setSelectedSession(s.ID)
 	// The session keeps the pane it was zoomed to: switching away in the
 	// sidebar and back shows the same stage, its rail included. Its rail's
 	// panes look at the new stage's grid afresh.
@@ -1301,7 +1325,7 @@ func (w *workspace) focusPane(p *pane) {
 		p.remote.conn.focusPane(p.remote.id)
 	}
 	if s := w.sessionOf(p); s != nil {
-		w.SelectedSession = s.ID
+		w.setSelectedSession(s.ID)
 	}
 	w.invalidate()
 	w.scheduleSave()
