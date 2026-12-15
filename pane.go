@@ -785,6 +785,7 @@ func (p *pane) applyPerchTurn(busy bool, prompt string) bool {
 	if p.activity != nil && p.activity.State == state && p.activity.Agent == agentPerch.name() {
 		return false
 	}
+	prevWorking := p.activity != nil && p.activity.State == activityWorking
 	p.activity = &agentActivity{
 		State: state,
 		Agent: agentPerch.name(),
@@ -793,6 +794,9 @@ func (p *pane) applyPerchTurn(busy bool, prompt string) bool {
 	}
 	if !busy {
 		p.activity.Kind = "turn.end"
+		if prevWorking && p.ws != nil {
+			p.ws.markFinished(p)
+		}
 	}
 	return true
 }

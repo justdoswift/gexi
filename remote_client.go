@@ -998,6 +998,7 @@ func (rc *remoteConn) leaf(s *session, paneID string) *splitNode {
 		return nil
 	}
 	if hp := rc.paneByID(paneID); hp != nil {
+		wasWorking := p.activity != nil && p.activity.State == activityWorking
 		p.initialDir = hp.Cwd
 		p.agent = hp.agent()
 		p.activity = hp.Activity
@@ -1005,6 +1006,9 @@ func (rc *remoteConn) leaf(s *session, paneID string) *splitNode {
 		p.remote.title = hp.Title
 		p.remote.worktree = hp.Worktree
 		p.remote.worktreeBusy = hp.WorktreeBusy
+		if wasWorking && p.activity != nil && p.activity.State == activityIdle && p.activity.Kind == "turn.end" {
+			rc.ws.markFinished(p)
+		}
 	}
 	return leaf(p)
 }
@@ -1796,9 +1800,10 @@ func (w *workspace) removeRemoteHost(address string) {
 		}
 	}
 	if s := w.sessionByID(w.SelectedSession); s == nil || s.remote != nil {
-		w.SelectedSession = ""
 		if first := w.firstSession(); first != nil {
-			w.SelectedSession = first.ID
+			w.setSelectedSession(first.ID)
+		} else {
+			w.SelectedSession = ""
 		}
 	}
 	w.invalidate()

@@ -124,6 +124,7 @@ func (w *workspace) handleEvent(ev agentEvent) (any, error) {
 		if ev.Kind == eventSubagentEnd && p.subagentCount() == 0 &&
 			p.activity != nil && p.activity.State == activityIdle && p.activity.Kind == "turn.end" {
 			p.startHalo()
+			w.markFinished(p)
 		}
 		w.invalidate()
 		return map[string]any{"pane": p.ID, "subagents": p.subagentCount()}, nil
@@ -213,6 +214,7 @@ func (w *workspace) handleEvent(ev agentEvent) (any, error) {
 	// runs; a background subagent's last stop begins the sweep instead.
 	if ev.Kind == "turn.end" && p.subagentCount() == 0 {
 		p.startHalo()
+		w.markFinished(p)
 	}
 	result["pane"] = p.ID
 	w.invalidate()

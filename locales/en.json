@@ -62,6 +62,7 @@
   "sessionIdle": "Idle",
   "sessionArchive": "Archive",
   "sessionRestore": "Restore",
+  "sessionUnread": "Finished, unread",
   "sessionIdleFlash": "Session set to idle; find it at the bottom of the sidebar.",
   "sessionArchivedFlash": "Session archived; find it in Settings › Archive.",
   "sessionPaneCount": "{count} panes",

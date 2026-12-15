@@ -1034,6 +1034,10 @@ func (w *workspace) sessionRow(tk tokens, pr *project, s *session, indent float3
 		})).TruncateMiddle()
 		labelEl.OnClick(pick)
 		ui.Spacer().OnClick(pick)
+		if s.unread && !sel && activity == "" {
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(tk.Working)).
+				Role(ui.RoleStatus).Label(locales.SessionUnread()).Tooltip(locales.SessionUnread()).OnClick(pick)
+		}
 		// The row's menu, where the close button used to be: renaming
 		// and the two ways a session goes are one press away, exactly
 		// as the right-click offers them. It keeps its place while the

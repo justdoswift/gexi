@@ -67,6 +67,85 @@ func TestWorkingSessionShowsASpinner(t *testing.T) {
 	}
 }
 
+// A task that finishes in another session leaves a green dot in its row:
+// completed, but not read yet. Selecting the session marks it read and takes
+// the dot away; the session already on screen never turns unread.
+func TestFinishedSessionShowsUnreadDotUntilSelected(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	done := &pane{ID: "done"}
+	watching := &pane{ID: "watching"}
+	watched := &session{ID: "watched", Label: "Watched", Root: leaf(watching)}
+	finished := &session{ID: "finished", Label: "Finished", Root: leaf(done)}
+	pr := &project{ID: "pr", Sessions: []*session{watched, finished}}
+	settings := defaultSettings()
+	settings.Notifications = false
+	w := &workspace{
+		Projects:        []*project{pr},
+		SelectedSession: watched.ID,
+		FocusedPane:     watching.ID,
+		settings:        settings,
+		collapsed:       map[string]bool{},
+		gitBusy:         map[string]bool{},
+		gitGen:          map[string]int{},
+		gitInfo:         map[string]gitSummary{},
+	}
+	view := func() {
+		c := ui.Current()
+		tk := themeTokens(c.Theme())
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, finished, 0) })
+		})
+	}
+	tester := ui.NewTester(view, 320, 120)
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleStatus, locales.SessionUnread()); ok {
+		t.Fatal("a session that has not finished anything shows an unread dot")
+	}
+
+	if _, err := w.handleEvent(agentEvent{Kind: "turn.start", Pane: "done", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.handleEvent(agentEvent{Kind: "turn.end", Pane: "done", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if !finished.unread {
+		t.Fatal("a turn ending in another session did not mark it unread")
+	}
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleStatus, locales.SessionUnread()); !ok {
+		t.Fatal("a finished unread session shows no dot")
+	}
+
+	if err := tester.Click("Finished"); err != nil {
+		t.Fatalf("clicking the session row: %v", err)
+	}
+	tester.Frame()
+	if w.SelectedSession != finished.ID {
+		t.Fatalf("selected session = %q, want %q", w.SelectedSession, finished.ID)
+	}
+	if finished.unread {
+		t.Fatal("selecting the session left it unread")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleStatus, locales.SessionUnread()); ok {
+		t.Fatal("the unread dot stayed after the session was selected")
+	}
+
+	// Finishing again while it is the selected session keeps it read.
+	if _, err := w.handleEvent(agentEvent{Kind: "turn.start", Pane: "done", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.handleEvent(agentEvent{Kind: "turn.end", Pane: "done", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if finished.unread {
+		t.Fatal("the session on screen was marked unread")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleStatus, locales.SessionUnread()); ok {
+		t.Fatal("the session on screen shows an unread dot")
+	}
+}
+
 // TestWorkingSessionDoesNotRebuild checks that a working session's row is
 // built once and then only painted: the spinner turns in frames that paint
 // again without building the view, so an agent at work costs no rebuilds
