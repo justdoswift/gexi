@@ -87,10 +87,25 @@ func (s updateNotesSource) Manifest(ctx context.Context, pre bool) (io.ReadClose
 }
 
 // newestReleaseTag returns the tag of the newest release in a repository's
-// releases feed, a pre-release or not, by the version its title names.
+// releases feed, a pre-release or not.
+func newestReleaseTag(ctx context.Context, atomURL string) (string, error) {
+	return newestTagMatching(ctx, atomURL, nil)
+}
+
+// newestStableTag returns the tag of the newest release of the 0.0.x line in
+// a repository's releases feed. A beta goes back to that line, and the
+// newest of it moves as releases are published, so it is read rather than
+// named: a beta that named one went back to it after a newer one shipped.
+func newestStableTag(ctx context.Context, atomURL string) (string, error) {
+	return newestTagMatching(ctx, atomURL, func(v string) bool { return strings.HasPrefix(v, "0.0.") })
+}
+
+// newestTagMatching returns the newest tag of the feed whose version, as
+// "0.0.199", keep accepts; nil keep takes any.
+//
 // The feed lists the newest releases first, so a version published after
 // the ones it shows is not looked for.
-func newestReleaseTag(ctx context.Context, atomURL string) (string, error) {
+func newestTagMatching(ctx context.Context, atomURL string, keep func(version string) bool) (string, error) {
 	body, err := http.NewRequestWithContext(ctx, http.MethodGet, atomURL, nil)
 	if err != nil {
 		return "", err
@@ -127,6 +142,9 @@ func newestReleaseTag(ctx context.Context, atomURL string) (string, error) {
 		}
 		v := strings.TrimPrefix(tag, "v")
 		if v == "" || v[0] < '0' || v[0] > '9' || !strings.Contains(v, ".") {
+			continue
+		}
+		if keep != nil && !keep(v) {
 			continue
 		}
 		if best == "" || versionNewer(v, bestVersion) {

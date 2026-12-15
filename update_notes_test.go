@@ -257,3 +257,27 @@ func TestUpdateNotesSourceBeta(t *testing.T) {
 		t.Fatalf("requests are %v", asked)
 	}
 }
+
+// TestNewestStableTagKeepsToItsLine: the way back reads the 0.0.x line
+// only, so the newest of it is found even with 0.1.0 and its betas above it
+// in the feed.
+func TestNewestStableTagKeepsToItsLine(t *testing.T) {
+	feed := `<feed>` +
+		`<entry><title>v0.1.0-beta.8</title><link href="https://example/releases/tag/v0.1.0-beta.8"/></entry>` +
+		`<entry><title>v0.1.0</title><link href="https://example/releases/tag/v0.1.0"/></entry>` +
+		`<entry><title>v0.0.199</title><link href="https://example/releases/tag/v0.0.199"/></entry>` +
+		`<entry><title>v0.0.198</title><link href="https://example/releases/tag/v0.0.198"/></entry>` +
+		`</feed>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, feed)
+	}))
+	defer srv.Close()
+
+	got, err := newestStableTag(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "v0.0.199" {
+		t.Fatalf("newest stable tag is %q, want v0.0.199", got)
+	}
+}

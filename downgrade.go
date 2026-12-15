@@ -40,11 +40,16 @@ import (
 // kind of helper the updater stages: a bundle swapped under a running app
 // leaves the Dock with the old tile and a new one beside it.
 
-// stableReleaseTag is the last release of the 0.0.x line, which is where a
-// beta goes back to. It is named rather than read from /releases/latest/:
-// once 0.1.0 is the latest release, that path names 0.1.0 itself, and the
-// app would install the version it is already running.
-const stableReleaseTag = "v0.0.198"
+// stableReleaseTag is the release a beta goes back to: the newest one of
+// the 0.0.x line, read from the releases feed each time. It is read rather
+// than taken from /releases/latest/, which names 0.1.0 itself once that
+// settles, and read rather than named, so a beta goes back to the newest
+// 0.0.x release instead of the one that was newest when the beta was built.
+//
+// It is a variable so a test can name the release it reads.
+var stableReleaseTag = func() (string, error) {
+	return newestStableTag(context.Background(), updateAtomURL)
+}
 
 // releaseManifestURL is the manifest of the archive of one release for this
 // Mac.

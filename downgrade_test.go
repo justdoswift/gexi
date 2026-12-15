@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,15 +107,35 @@ func TestAdoptBetaChannel(t *testing.T) {
 	}
 }
 
-// TestStableReleaseIsTheLastOfItsLine: a beta goes back to the release it
-// came before. It cannot read /releases/latest/, which names 0.1.0 itself
-// once that settles.
+// TestStableReleaseIsTheLastOfItsLine: a beta goes back to the newest
+// release of the 0.0.x line. It is read from the feed, so it follows that
+// line as it ships, and it cannot be /releases/latest/, which names 0.1.0
+// itself once that settles.
 func TestStableReleaseIsTheLastOfItsLine(t *testing.T) {
-	if !strings.HasPrefix(stableReleaseTag, "v0.0.") {
-		t.Fatalf("the way back names %q, not a release of the 0.0.x line", stableReleaseTag)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `<feed>`+
+			`<entry><title>v0.1.0-beta.8</title><link href="https://example/releases/tag/v0.1.0-beta.8"/></entry>`+
+			`<entry><title>Release 0.0.199</title><link href="https://example/releases/tag/v0.0.199"/></entry>`+
+			`<entry><title>v0.0.198</title><link href="https://example/releases/tag/v0.0.198"/></entry>`+
+			`</feed>`)
+	}))
+	defer feed.Close()
+
+	prev := stableReleaseTag
+	stableReleaseTag = func() (string, error) {
+		return newestStableTag(context.Background(), feed.URL)
 	}
-	url := releaseManifestURL(stableReleaseTag)
-	if !strings.Contains(url, "/releases/download/"+stableReleaseTag+"/") {
+	defer func() { stableReleaseTag = prev }()
+
+	tag, err := stableReleaseTag()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag != "v0.0.199" {
+		t.Fatalf("the way back names %q, want v0.0.199", tag)
+	}
+	url := releaseManifestURL(tag)
+	if !strings.Contains(url, "/releases/download/v0.0.199/") {
 		t.Fatalf("the manifest of the way back is %q", url)
 	}
 	if strings.Contains(url, "/latest/") {

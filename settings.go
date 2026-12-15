@@ -1187,7 +1187,16 @@ func (w *workspace) confirmBackToStable() {
 			w.settings.BetaChannelAsked = true
 			w.settings.save()
 			mygo.Updater.SetPrereleases(false)
-			w.installRelease(releaseManifestURL(stableReleaseTag), "the stable version")
+			// The newest release of the 0.0.x line, as the feed lists it
+			// now: a beta built when 0.0.198 was the newest still goes back
+			// to whatever has shipped since.
+			tag, err := stableReleaseTag()
+			if err != nil {
+				log.Printf("gexi: reading the stable release: %v", err)
+				w.flash(locales.SettingsBackToStableFailed(err.Error()))
+				return
+			}
+			w.installRelease(releaseManifestURL(tag), "the stable version")
 		})
 	}()
 }
