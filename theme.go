@@ -90,9 +90,9 @@ func defaultTokens(dark bool, accent ui.Color) tokens {
 		// the same token colours the settings' failure notes and the
 		// permission status at 11pt, and #d97706 on white is 3.19:1. This
 		// one clears 4.5:1 on both the paper and the sidebar.
-		Waiting:         ui.RGB(0xb4, 0x53, 0x09),
-		Danger:          ui.RGB(0xdc, 0x26, 0x26),
-		SystemAccent:    accent,
+		Waiting:      ui.RGB(0xb4, 0x53, 0x09),
+		Danger:       ui.RGB(0xdc, 0x26, 0x26),
+		SystemAccent: accent,
 	}
 }
 
@@ -371,85 +371,37 @@ func paneSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
 }
 
 // themeTokensFor returns the chrome's tokens for one appearance: the neutral
-// pair when name is empty, else a ramp derived from that terminal theme.
+// pair when name is empty or no longer a theme, else the Rex theme's own
+// colours.
 func themeTokensFor(t *ui.Theme, name string) tokens {
-	if name == "" {
-		return defaultTokens(t.Dark, t.Accent)
+	if r := rexThemeFor(name); r != nil {
+		return rexTokens(r)
 	}
-	th, err := terminal.GhosttyTheme(name)
-	if err != nil {
-		return defaultTokens(t.Dark, t.Accent)
-	}
-	return tokensForTheme(th)
+	return defaultTokens(t.Dark, t.Accent)
 }
 
-// tokensForTheme derives the chrome from a terminal theme's own two colours:
-// the surfaces step off the background, the borders and controls climb toward
-// the text, and the status colours come from the theme's ANSI palette, lifted
-// until they read on its background. Chrome and terminal then share one
-// palette, as Rex's themes do, instead of a theme inside a neutral shell.
-func tokensForTheme(th *terminal.Theme) tokens {
-	bg, fg := th.Background, th.Foreground
-	if bg.A == 0 {
-		bg = ui.RGB(0x18, 0x18, 0x1b)
+// rexTokens is the chrome's palette for one of Rex's themes: its semantic
+// colours, so the chrome changes with the terminal instead of deriving
+// surfaces from two terminal colours.
+func rexTokens(r *rexTheme) tokens {
+	c := r.Chrome
+	return tokens{
+		Dark:            r.Dark,
+		Background:      ui.Hex(r.Terminal.Background),
+		Foreground:      ui.Hex(c.Text),
+		Muted:           ui.Hex(c.Background),
+		MutedForeground: ui.Hex(c.TextSecondary),
+		Border:          ui.Hex(c.Border),
+		Sidebar:         ui.Hex(c.Sidebar),
+		Accent:          ui.Hex(c.Hover),
+		Active:          ui.Hex(c.Selected),
+		Control:         ui.Hex(c.Control),
+		Raised:          ui.Hex(c.Raised),
+		Working:         ui.Hex(c.Success),
+		Waiting:         ui.Hex(c.Warning),
+		Danger:          ui.Hex(c.Danger),
+		SystemAccent:    ui.Hex(c.Accent),
 	}
-	if fg.A == 0 {
-		fg = ui.RGB(0xfa, 0xfa, 0xfa)
-	}
-	dark := themeIsDark(th)
-
-	accent := th.Cursor
-	if accent.A == 0 {
-		accent = th.Palette[4]
-	}
-	if accent.A == 0 {
-		accent = fg
-	}
-
-	step := func(t float32) ui.Color { return bg.MixOklab(fg, t) }
-	recede := func(t float32) ui.Color {
-		if dark {
-			return bg.MixOklab(ui.RGB(0, 0, 0), t)
-		}
-		return bg.MixOklab(fg, t)
-	}
-	mutedText := func() ui.Color {
-		c := fg.MixOklab(bg, 0.42)
-		for i := 0; i < 8 && contrast(c, bg) < 4; i++ {
-			c = c.MixOklab(fg, 0.1)
-		}
-		return c
-	}
-
-	tk := tokens{
-		Dark:            dark,
-		Background:      bg,
-		Foreground:      fg,
-		MutedForeground: mutedText(),
-		Border:          step(0.10),
-		Accent:          step(0.05),
-		Active:          step(0.09),
-		Control:         step(0.17),
-		Raised:          step(0.14),
-		// The status colours also colour text: the settings' failure notes
-		// and the permission rows read them at 11pt, so the floor is the
-		// text one rather than the 3:1 a dot alone would need.
-		Working:         legible(th.Palette[2], bg, fg, 4.5),
-		Waiting:         legible(th.Palette[3], bg, fg, 4.5),
-		Danger:          legible(th.Palette[1], bg, fg, 4.5),
-		SystemAccent:    accent,
-	}
-	if dark {
-		tk.Muted = recede(0.45)
-		tk.Sidebar = tk.Muted
-	} else {
-		tk.Muted = step(0.04)
-		tk.Sidebar = step(0.03)
-		// A chosen row is a white card, as the neutral pair says: the
-		// theme's background alone is too close to the sidebar to lift.
-		tk.Raised = bg.MixOklab(ui.RGB(0xff, 0xff, 0xff), 0.55)
-	}
-	return tk
 }
 
 // themeIsDark reports whether a theme paints a dark background.
@@ -644,7 +596,7 @@ func lit(e ui.Element, tk tokens) ui.Element {
 	}
 	if tk.Dark {
 		return e.
-			InsetShadow(0, 1, 2, 0, ui.RGB(0, 0, 0, ).Alpha(0.18)).
+			InsetShadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.18)).
 			InsetShadow(0, 2, 7, 0, ui.RGB(0xff, 0xff, 0xff).Alpha(0.07))
 	}
 	return e.

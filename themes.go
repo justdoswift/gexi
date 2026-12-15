@@ -1,6 +1,8 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
@@ -11,11 +13,9 @@ import (
 	"github.com/justdoswift/gexi/locales"
 )
 
-// A theme is one of Ghostty's: the terminal palette the app ships (hundreds
-// of them, from iTerm2-Color-Schemes) plus the files in the user's Ghostty
-// themes folder. The terminal draws with it, and the chrome derives its own
-// surfaces from the theme's background, text and cursor, so a theme colours
-// the whole window rather than a terminal inside a neutral shell.
+// A theme is one of Rex's: the terminal's palette and the chrome's semantic
+// colours come from the same theme, so a theme colours the whole window
+// rather than a terminal inside a neutral shell.
 
 type themeEntry struct {
 	name  string
@@ -25,20 +25,18 @@ type themeEntry struct {
 
 var (
 	themeCatalogOnce sync.Once
-	themeCatalog     [2][]themeEntry // light, dark, as their backgrounds read
+	themeCatalog     [2][]themeEntry // light, dark, as Rex lists them
 )
 
-// catalogFor returns the themes of one appearance, sorted as Ghostty lists
-// them. The first call reads every theme, so the settings page builds the
-// catalog on demand rather than at launch.
+// catalogFor returns the themes of one appearance, in the order Rex lists
+// them. The first call reads the built-in set, so the settings page builds
+// the catalog on demand rather than at launch.
 func catalogFor(dark bool) []themeEntry {
 	themeCatalogOnce.Do(func() {
-		for _, name := range terminal.GhosttyThemes() {
-			th, err := terminal.GhosttyTheme(name)
-			if err != nil {
-				continue
-			}
-			e := themeEntry{name: name, dark: themeIsDark(th), theme: th}
+		list := rexThemes()
+		for i := range list {
+			r := &list[i]
+			e := themeEntry{name: r.Name, dark: r.Dark, theme: r.terminalTheme()}
 			i := 0
 			if e.dark {
 				i = 1
@@ -56,12 +54,89 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// themeExists reports whether Ghostty (or the user's theme folder) has the
-// theme: a saved pick may outlive the file it named.
-func themeExists(name string) bool {
-	_, err := terminal.GhosttyTheme(name)
-	return err == nil
+// rexThemes are the built-in themes, read once from the resource copied from
+// Rex. The settings save a theme by its name.
+//
+//go:embed resources/rex-themes.json
+var rexThemeData []byte
+
+type rexTheme struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Dark     bool   `json:"dark"`
+	Terminal struct {
+		Background    string     `json:"background"`
+		Foreground    string     `json:"foreground"`
+		Cursor        string     `json:"cursor"`
+		CursorText    string     `json:"cursorText"`
+		Selection     string     `json:"selection"`
+		SelectionText string     `json:"selectionText"`
+		Palette       [16]string `json:"palette"`
+	} `json:"terminal"`
+	Chrome struct {
+		Background    string `json:"background"`
+		Sidebar       string `json:"sidebar"`
+		Raised        string `json:"raised"`
+		Border        string `json:"border"`
+		BorderStrong  string `json:"borderStrong"`
+		Hover         string `json:"hover"`
+		Selected      string `json:"selected"`
+		Control       string `json:"control"`
+		Text          string `json:"text"`
+		TextSecondary string `json:"textSecondary"`
+		Accent        string `json:"accent"`
+		Success       string `json:"success"`
+		Warning       string `json:"warning"`
+		Danger        string `json:"danger"`
+	} `json:"chrome"`
 }
+
+var (
+	rexOnce   sync.Once
+	rexList   []rexTheme
+	rexByName map[string]*rexTheme
+)
+
+func rexThemes() []rexTheme {
+	rexOnce.Do(func() {
+		if err := json.Unmarshal(rexThemeData, &rexList); err != nil {
+			panic("rex themes: " + err.Error())
+		}
+		rexByName = make(map[string]*rexTheme, len(rexList))
+		for i := range rexList {
+			rexByName[rexList[i].Name] = &rexList[i]
+		}
+	})
+	return rexList
+}
+
+// rexThemeFor finds a theme by the name the settings save, nil when the name
+// is not one of Rex's.
+func rexThemeFor(name string) *rexTheme {
+	rexThemes()
+	return rexByName[name]
+}
+
+// terminalTheme is the theme as the terminal draws it.
+func (r *rexTheme) terminalTheme() *terminal.Theme {
+	t := r.Terminal
+	th := &terminal.Theme{
+		Background:    ui.Hex(t.Background),
+		Foreground:    ui.Hex(t.Foreground),
+		Cursor:        ui.Hex(t.Cursor),
+		CursorText:    ui.Hex(t.CursorText),
+		Selection:     ui.Hex(t.Selection),
+		SelectionText: ui.Hex(t.SelectionText),
+	}
+	for i, c := range t.Palette {
+		th.Palette[i] = ui.Hex(c)
+	}
+	return th
+}
+
+// themeExists reports whether the built-in set has the theme: a saved pick
+// may name one the app no longer carries.
+func themeExists(name string) bool { return rexThemeFor(name) != nil }
 
 // appearanceThemeName is the theme the user picked for one appearance.
 func (w *workspace) appearanceThemeName(dark bool) string {
@@ -110,15 +185,11 @@ func (w *workspace) mainBackground() string {
 // see the colors the window really has.
 func (w *workspace) terminalThemes() (light, dark *terminal.Theme) {
 	light, dark = terminal.LightTheme(), terminal.DarkTheme()
-	if name := w.settings.ThemeLight; name != "" {
-		if th, err := terminal.GhosttyTheme(name); err == nil {
-			light = th
-		}
+	if r := rexThemeFor(w.settings.ThemeLight); r != nil {
+		light = r.terminalTheme()
 	}
-	if name := w.settings.ThemeDark; name != "" {
-		if th, err := terminal.GhosttyTheme(name); err == nil {
-			dark = th
-		}
+	if r := rexThemeFor(w.settings.ThemeDark); r != nil {
+		dark = r.terminalTheme()
 	}
 	return
 }
@@ -180,7 +251,8 @@ type themePreview struct {
 }
 
 func previewFor(dark bool, name string) themePreview {
-	if name == "" {
+	r := rexThemeFor(name)
+	if r == nil {
 		th := terminal.LightTheme()
 		accent := ui.LightTheme().Accent
 		if dark {
@@ -195,10 +267,7 @@ func previewFor(dark bool, name string) themePreview {
 			palette: th.Palette,
 		}
 	}
-	th, err := terminal.GhosttyTheme(name)
-	if err != nil {
-		return previewFor(dark, "")
-	}
+	th := r.terminalTheme()
 	pv := themePreview{bg: th.Background, fg: th.Foreground, accent: th.Cursor, palette: th.Palette}
 	if pv.accent.A == 0 {
 		pv.accent = th.Palette[4]

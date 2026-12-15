@@ -1,9 +1,9 @@
 package main
 
 import (
-	"strings"
-	"os"
 	"bytes"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -42,7 +42,7 @@ func TestGlassSwitchChangesTheChrome(t *testing.T) {
 // dark is what tells an agent to recolor.
 func TestTerminalThemesDefaultEachAppearance(t *testing.T) {
 	w := &workspace{}
-	w.settings.ThemeLight = "3024 Day"
+	w.settings.ThemeLight = "Orchard Breeze"
 
 	light, dark := w.terminalThemes()
 	if light == nil || dark == nil {
@@ -380,7 +380,6 @@ func TestPaneHeaderControlsAreInOrder(t *testing.T) {
 			t.Fatalf("%s is drawn after close; close holds the far edge", other)
 		}
 	}
-
 
 	// The checkout's label is WD.
 	wt, err := os.ReadFile("worktree.go")

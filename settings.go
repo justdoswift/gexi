@@ -62,9 +62,9 @@ type appSettings struct {
 	// pull request merges. Off, the header offers Archive and the user
 	// decides when the checkout goes.
 	ArchiveAfterMerge bool `json:"archiveAfterMerge"`
-	// ThemeLight and ThemeDark are the Ghostty themes picked for each
-	// appearance. Empty keeps the neutral chrome and the toolkit's own
-	// terminal colours.
+	// ThemeLight and ThemeDark are the Rex themes picked for each
+	// appearance, by name. Empty keeps the neutral chrome and the toolkit's
+	// own terminal colours.
 	ThemeLight string `json:"themeLight"`
 	ThemeDark  string `json:"themeDark"`
 	// TerminalFont is the family panes draw text in; "" is the embedded
@@ -145,8 +145,9 @@ func loadSettings() appSettings {
 	if s.Appearance != appearanceLight && s.Appearance != appearanceDark {
 		s.Appearance = ""
 	}
-	// A theme that has gone — a deleted user file — falls back to the
-	// neutral pair rather than leaving the window without one.
+	// A theme the app no longer carries, such as a Ghostty theme saved
+	// before the Rex set, falls back to the neutral pair rather than leaving
+	// the window without one.
 	for _, name := range []*string{&s.ThemeLight, &s.ThemeDark} {
 		if *name != "" && !themeExists(*name) {
 			*name = ""
