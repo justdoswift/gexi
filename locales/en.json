@@ -509,5 +509,6 @@
   "settingsRemoteFallbackShow": "Show",
   "settingsRemoteFallbackHide": "Hide",
   "islandPin": "Pin to the resting island",
-  "islandUnpin": "Unpin"
+  "islandUnpin": "Unpin",
+  "aboutEngine": "Built on mygo {mygo}, with Go {go}"
 }

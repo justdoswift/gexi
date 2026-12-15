@@ -500,5 +500,6 @@
   "settingsRemoteFallbackShow": "显示",
   "settingsRemoteFallbackHide": "隐藏",
   "islandPin": "置顶到静态显示",
-  "islandUnpin": "取消置顶"
+  "islandUnpin": "取消置顶",
+  "aboutEngine": "内核 mygo {mygo}，Go {go}"
 }

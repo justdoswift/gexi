@@ -6049,3 +6049,15 @@ func IslandUnpin() string {
 func (msgs Messages) IslandUnpin() string {
 	return Catalog.Format(msgs.locale, "islandUnpin", nil)
 }
+
+// AboutEngine says "Built on mygo {mygo}, with Go {go}"
+// in the language the app shows.
+func AboutEngine(mygo string, go_ string) string {
+	return i18n.Say(func(l string) string { return In(l).AboutEngine(mygo, go_) })
+}
+
+// AboutEngine says "Built on mygo {mygo}, with Go {go}"
+// in the language of msgs.
+func (msgs Messages) AboutEngine(mygo string, go_ string) string {
+	return Catalog.Format(msgs.locale, "aboutEngine", map[string]any{"mygo": mygo, "go": go_})
+}

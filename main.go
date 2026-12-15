@@ -4,7 +4,9 @@ import (
 	_ "embed"
 	"log"
 	"os"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -245,7 +247,10 @@ func mainMenu(w *workspace) *mygo.Menu {
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Gexi", Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
+			// The system's about panel, with what the app is built on beside
+			// its version: a beta is reported with what it runs, and which
+			// mygo and Go built it says which of them to look at.
+			{Label: "About Gexi", Click: func(*mygo.MenuItem, *mygo.Window) { showAbout() }},
 			updater.MenuItem(),
 			mygo.Separator(),
 			{Role: mygo.RoleHide},
@@ -334,4 +339,41 @@ func languageMenu(w *workspace) []*mygo.MenuItem {
 		item("English", "en"),
 		item("简体中文", "zh-Hans"),
 	}
+}
+
+// showAbout opens the system's about panel with the versions the app runs
+// on: its own, and the mygo and Go that built it.
+func showAbout() {
+	mygo.App.ShowAboutPanel(mygo.AboutPanelOptions{
+		ApplicationName:    "Gexi",
+		ApplicationVersion: Version,
+		Credits:            locales.AboutEngine(mygoVersion(), goVersion()),
+	})
+}
+
+// mygoVersion is the mygo the app was built with, read from the build's own
+// dependency list: "v1.0.0-beta.13", or "" when the build kept no such list.
+func mygoVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/egoist/mygo" {
+			return strings.TrimPrefix(dep.Version, "v")
+		}
+	}
+	return ""
+}
+
+// goVersion is the Go toolchain that built the app, as "1.27.4".
+func goVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "GOVERSION" && s.Value != "" {
+				return strings.TrimPrefix(s.Value, "go")
+			}
+		}
+	}
+	return strings.TrimPrefix(runtime.Version(), "go")
 }
