@@ -1,8 +1,7 @@
 (() => {
-  const root = document.documentElement;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   const zh = (document.documentElement.lang || '').toLowerCase().indexOf('zh') === 0;
   const t = (en, cn) => (zh ? cn : en);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ---------- copy buttons ---------- */
 
@@ -11,7 +10,6 @@
       const row = button.closest('.cmd-row') || button.parentElement;
       const code = row ? row.querySelector('code') : null;
       if (!code) return;
-      // The "$" prompt is decoration: copy the command, not the prompt.
       const clone = code.cloneNode(true);
       clone.querySelectorAll('.prompt').forEach((el) => el.remove());
       const text = clone.textContent.trim();
@@ -29,13 +27,13 @@
     });
   });
 
-  /* ---------- the live window: split, close, focus ---------- */
+  /* ---------- hero window: split, close, focus, themes ---------- */
 
-  function setupPanes(app) {
-    const panes = app.matches('[data-panes]') ? app : app.querySelector('[data-panes]');
-    if (!panes) return;
+  function setupWindow(app) {
+    const panes = app.querySelector('[data-panes]');
     const status = app.querySelector('[data-pane-status]');
     const template = document.getElementById('pane-template');
+    if (!panes) return;
 
     const sync = () => {
       const count = panes.querySelectorAll(':scope > .pane').length;
@@ -69,10 +67,12 @@
         panes.appendChild(next);
         focusPane(next);
         sync();
-        next.animate(
-          [{ opacity: 0, transform: 'scale(.985)' }, { opacity: 1, transform: 'none' }],
-          { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' }
-        );
+        if (!reduce && next.animate) {
+          next.animate(
+            [{ transform: 'scale(.985)' }, { transform: 'none' }],
+            { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }
+          );
+        }
         button.blur();
       } else if (act === 'close') {
         const all = panes.querySelectorAll(':scope > .pane');
@@ -86,212 +86,301 @@
 
     sync();
   }
-  document.querySelectorAll('.win, .band').forEach(setupPanes);
 
-  /* ---------- session rows ---------- */
+  const heroWindow = document.querySelector('.window[data-ui]');
+  if (heroWindow) {
+    setupWindow(heroWindow);
 
-  document.querySelectorAll('.win-side').forEach((side) => {
-    side.addEventListener('click', (event) => {
-      const row = event.target.closest('.sess');
-      if (!row) return;
-      side.querySelectorAll('.sess').forEach((s) => s.classList.toggle('active', s === row));
+    const picks = Array.from(document.querySelectorAll('[data-theme-pick]'));
+    const currentTheme = document.querySelector('[data-theme-current]');
+    picks.forEach((pick) => {
+      pick.addEventListener('click', () => {
+        const theme = pick.dataset.themePick;
+        heroWindow.dataset.theme = theme;
+        picks.forEach((p) => p.setAttribute('aria-pressed', String(p === pick)));
+        if (currentTheme) currentTheme.textContent = pick.title || pick.textContent.trim();
+      });
     });
-  });
 
-  document.querySelectorAll('.session-stack').forEach((stack) => {
-    stack.addEventListener('click', (event) => {
-      const row = event.target.closest('.stack-row');
-      if (!row) return;
-      stack.querySelectorAll('.stack-row').forEach((r) => { r.dataset.on = String(r === row); });
+    const side = heroWindow.querySelector('.win-side');
+    if (side) {
+      side.addEventListener('click', (event) => {
+        const row = event.target.closest('.sess');
+        if (!row) return;
+        side.querySelectorAll('.sess').forEach((s) => s.classList.toggle('active', s === row));
+      });
+    }
+  }
+
+  /* ---------- session panel rows ---------- */
+
+  const sessionPanel = document.querySelector('[data-session-panel]');
+  if (sessionPanel) {
+    sessionPanel.addEventListener('click', (event) => {
+      const row = event.target.closest('.srow');
+      if (row) {
+        sessionPanel.querySelectorAll('.srow').forEach((r) => r.dataset.on = String(r === row));
+        return;
+      }
+      const action = event.target.closest('[data-dialog-action]');
+      if (!action) return;
+      const result = sessionPanel.querySelector('[data-dialog-result]');
+      if (!result) return;
+      const keep = action.dataset.dialogAction === 'keep';
+      result.textContent = keep
+        ? t('Moved to the background; restore it in Settings › Worktrees.', '已移到后台；可在设置 › 工作树里找回。')
+        : t('Pane closed.', '窗格已关闭。');
+      result.hidden = false;
     });
-  });
+  }
+
+  /* ---------- CLI tabs ---------- */
+
+  const cliTabs = Array.from(document.querySelectorAll('[data-cli-tab]'));
+  const cliPanels = Array.from(document.querySelectorAll('[data-cli-panel]'));
+  if (cliTabs.length && cliPanels.length) {
+    const activate = (id) => {
+      cliTabs.forEach((tab) => {
+        const on = tab.dataset.cliTab === id;
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+      });
+      cliPanels.forEach((panel) => { panel.hidden = panel.dataset.cliPanel !== id; });
+    };
+    cliTabs.forEach((tab, i) => {
+      tab.tabIndex = i === 0 ? 0 : -1;
+      tab.addEventListener('click', () => activate(tab.dataset.cliTab));
+      tab.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+        event.preventDefault();
+        const dir = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1;
+        const next = cliTabs[(i + dir + cliTabs.length) % cliTabs.length];
+        next.focus();
+        activate(next.dataset.cliTab);
+      });
+    });
+  }
+
+  /* ---------- usage: h / w / m ---------- */
+
+  const usageRow = document.querySelector('[data-usage-row]');
+  if (usageRow) {
+    const data = {
+      h: {
+        left: t('34% left', '剩余 34%'),
+        pace: t('over 12%', '超量 12%'),
+        cls: 'u-pace u-pace--over',
+        fill: '66%',
+        mark: '52%',
+        reset: t('resets in 3h 10m', '3 小时 10 分后重置'),
+      },
+      w: {
+        left: t('76% left', '剩余 76%'),
+        pace: t('ahead 6%', '富余 6%'),
+        cls: 'u-pace u-pace--ok',
+        fill: '24%',
+        mark: '30%',
+        reset: t('resets in 4d 6h', '4 天 6 小时后重置'),
+      },
+      m: {
+        left: t('62% left', '剩余 62%'),
+        pace: t('ahead 8%', '富余 8%'),
+        cls: 'u-pace u-pace--ok',
+        fill: '38%',
+        mark: '46%',
+        reset: t('resets in 2h 14m', '2 小时 14 分后重置'),
+      },
+    };
+    const left = usageRow.querySelector('[data-u-left]');
+    const pace = usageRow.querySelector('[data-u-pace]');
+    const fill = usageRow.querySelector('[data-u-fill]');
+    const mark = usageRow.querySelector('[data-u-mark]');
+    const bar = usageRow.querySelector('[data-u-bar]');
+    const reset = usageRow.querySelector('[data-u-reset]');
+    const buttons = Array.from(usageRow.querySelectorAll('[data-period]'));
+    const activate = (period) => {
+      const d = data[period];
+      if (!d) return;
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.period === period)));
+      if (left) left.textContent = d.left;
+      if (pace) { pace.textContent = d.pace; pace.className = d.cls; }
+      if (fill) fill.style.width = d.fill;
+      if (mark) mark.style.left = d.mark;
+      if (bar) bar.classList.toggle('u-bar--over', d.cls.includes('over'));
+      if (reset) reset.textContent = d.reset;
+    };
+    buttons.forEach((b) => b.addEventListener('click', () => activate(b.dataset.period)));
+  }
+
+  /* ---------- worktree scroll story ---------- */
+
+  const wt = document.querySelector('[data-wt]');
+  const wtCard = document.querySelector('[data-wt-card]');
+  const wtSteps = Array.from(document.querySelectorAll('.wt-step'));
+  const wtAction = document.querySelector('[data-wt-action]');
+  const wtPath = document.querySelector('[data-wt-path]');
+  const wtFill = document.querySelector('[data-wt-fill]');
+  const wtLabels = zh
+    ? ['WD', '+42 −17', 'PR #128', '合并', '已归档']
+    : ['WD', '+42 −17', 'PR #128', 'Merge', 'Archived'];
+  const wtTones = ['', '', 'violet', 'green', 'violet'];
+
+  function setWtStep(i) {
+    if (!wtCard) return;
+    const step = Math.max(0, Math.min(4, i));
+    wtCard.dataset.step = String(step);
+    wtSteps.forEach((s, idx) => {
+      if (idx === step) s.setAttribute('aria-current', 'step');
+      else s.removeAttribute('aria-current');
+    });
+    if (wtAction) {
+      wtAction.textContent = wtLabels[step];
+      if (wtTones[step]) wtAction.dataset.tone = wtTones[step];
+      else delete wtAction.dataset.tone;
+    }
+    if (wtPath) wtPath.textContent = step === 0 ? '~/aurora' : '~/Library/Application Support/Gexi/worktrees/aurora/feat-pricing';
+    if (!reduce && wtCard && wtCard.animate) {
+      const active = wtCard.querySelector('.wt-state[data-state="' + step + '"]');
+      if (active) {
+        active.animate(
+          [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+          { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' }
+        );
+      }
+    }
+  }
 
   /* ---------- motion ---------- */
 
   const gsap = window.gsap;
   const ScrollTrigger = window.ScrollTrigger;
-  if (!gsap || !ScrollTrigger || reduce.matches) return;
+  const animate = gsap && ScrollTrigger && !reduce;
 
-  gsap.registerPlugin(ScrollTrigger);
-  root.classList.add('anim');
+  if (animate) {
+    gsap.registerPlugin(ScrollTrigger);
 
-  let lenis = null;
-  if (window.Lenis) {
-    lenis = new window.Lenis({ duration: 0.9, smoothWheel: true });
-    lenis.on('scroll', ScrollTrigger.update);
-    gsap.ticker.add((time) => { lenis.raf(time * 1000); });
-    gsap.ticker.lagSmoothing(0);
-  }
+    let lenis = null;
+    if (window.Lenis) {
+      lenis = new window.Lenis({ duration: 0.9, smoothWheel: true });
+      lenis.on('scroll', ScrollTrigger.update);
+      gsap.ticker.add((time) => { lenis.raf(time * 1000); });
+      gsap.ticker.lagSmoothing(0);
+    }
 
-  /* anchors: keep them clear of the fixed title bar */
-  document.querySelectorAll('a[href^="#"]').forEach((a) => {
-    a.addEventListener('click', (event) => {
-      const id = a.getAttribute('href').slice(1);
-      const el = document.getElementById(id);
-      if (!el) return;
-      event.preventDefault();
-      if (id === 'top') {
-        if (lenis) lenis.scrollTo(0, { duration: 1 });
-        else window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      if (lenis) lenis.scrollTo(el, { offset: -64, duration: 1.1 });
-      else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.querySelectorAll('a[href^="#"]').forEach((a) => {
+      a.addEventListener('click', (event) => {
+        const id = a.getAttribute('href').slice(1);
+        const el = document.getElementById(id);
+        if (!el) return;
+        event.preventDefault();
+        if (lenis) lenis.scrollTo(el, { offset: -80, duration: 1.05 });
+        else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     });
-  });
 
-  /* rail follows the canvas */
-  const railItems = Array.from(document.querySelectorAll('[data-rail]'));
-  const setActive = (id) => {
-    railItems.forEach((item) => {
-      const on = item.dataset.rail === id;
-      if (on) item.setAttribute('aria-current', 'true');
-      else item.removeAttribute('aria-current');
+    /* hero entrance: transform only, so the headline is never clipped or hidden */
+    gsap.from('.hero h1 .line > span', { yPercent: 16, duration: 1.05, ease: 'expo.out', stagger: 0.08 });
+    gsap.from('.stage', { y: 26, duration: 0.9, ease: 'power3.out', delay: 0.12 });
+
+    /* each chapter enters in the weight of its own material, transform only */
+    const reveal = (selector, from, opts = {}) => {
+      const targets = gsap.utils.toArray(selector);
+      if (!targets.length) return;
+      const trigger = opts.trigger ? (document.querySelector(opts.trigger) || targets[0]) : targets[0];
+      gsap.from(targets, {
+        ...from,
+        duration: opts.duration || 0.7,
+        ease: opts.ease || 'power3.out',
+        stagger: opts.stagger || 0,
+        clearProps: 'transform',
+        scrollTrigger: { trigger, start: 'top 90%', once: true },
+      });
+    };
+    gsap.utils.toArray('.chapter-head').forEach((el) => {
+      gsap.from(el, { y: 14, duration: 0.65, ease: 'power3.out', clearProps: 'transform', scrollTrigger: { trigger: el, start: 'top 90%', once: true } });
     });
-  };
-
-  const sections = ['top', 'canvas', 'sidebar', 'cli', 'agents', 'usage', 'worktrees', 'install']
-    .map((id) => document.getElementById(id))
-    .filter(Boolean);
-
-  sections.forEach((section) => {
-    ScrollTrigger.create({
-      trigger: section,
-      start: 'top 45%',
-      end: 'bottom 45%',
-      onToggle: (self) => { if (self.isActive) setActive(section.id); },
-      onEnter: () => setActive(section.id),
-      onEnterBack: () => setActive(section.id),
-    });
-  });
-
-  // A deep link lands before the triggers settle, so read the section at the
-  // reading line once the page is laid out instead of trusting the first frame.
-  const syncActive = () => {
-    const line = window.scrollY + window.innerHeight * 0.45;
-    let current = sections.length ? sections[0].id : null;
-    sections.forEach((section) => {
-      const top = section.getBoundingClientRect().top + window.scrollY;
-      if (top <= line) current = section.id;
-    });
-    if (current) setActive(current);
-  };
-  syncActive();
-  window.addEventListener('load', syncActive);
-  ScrollTrigger.addEventListener('refresh', syncActive);
-
-  /* first paint: title rises, the window settles, the rail fills in */
-  const intro = gsap.timeline({ defaults: { ease: 'expo.out' } });
-  intro
-    .from('.hero-head .eyebrow', { opacity: 0, y: 10, duration: 0.6 }, 0)
-    .from('.hero-line > span', { yPercent: 112, duration: 1.15, stagger: 0.09 }, 0.05)
-    .from('.hero-sub > *', { opacity: 0, y: 16, duration: 0.8, stagger: 0.08 }, 0.3)
-    .from('[data-intro]', { opacity: 0, y: 30, scale: 0.992, duration: 1, ease: 'power3.out' }, 0.34)
-    .from('.rail-item', { opacity: 0, x: -8, duration: 0.5, stagger: 0.045, ease: 'power2.out' }, 0.1);
-
-  /* sections arrive once, each in the weight of its own material.
-     Content is never left invisible: if a trigger is already past (deep link,
-     anchor jump), it plays on creation. */
-  const reveal = (targets) => {
-    gsap.to(targets, {
-      opacity: 1,
-      y: 0,
-      duration: 0.75,
-      stagger: 0.06,
+    /* sessions: the panel settles, then its notes count off in a row */
+    reveal('.session-panel', { y: 18 }, { duration: 0.75 });
+    reveal('.sessions-copy', { y: 14 });
+    reveal('.notes .note', { y: 10 }, { duration: 0.55, stagger: 0.07, trigger: '.notes' });
+    /* CLI: the window rises, the three commands follow like lines printed */
+    reveal('.cli-window', { y: 16 }, { duration: 0.75 });
+    reveal('.cli-tab', { y: 12 }, { duration: 0.55, stagger: 0.09, trigger: '.cli-tabs' });
+    /* agents: the banner slides in from the notch side, rows settle under it */
+    reveal('.notif', { x: 16 }, { duration: 0.65, ease: 'power2.out' });
+    reveal('.state-row', { x: 10 }, { duration: 0.5, stagger: 0.07, trigger: '.states' });
+    reveal('.table-wrap', { y: 14 });
+    /* usage: the desk lands, bars fill from left to their real widths */
+    reveal('.desk', { y: 16 }, { duration: 0.75 });
+    gsap.fromTo('.u-bar i', { scaleX: 0 }, {
+      scaleX: 1,
+      transformOrigin: 'left center',
+      duration: 0.9,
+      stagger: 0.08,
       ease: 'power3.out',
-      overwrite: true,
+      immediateRender: false,
+      scrollTrigger: { trigger: '.desk', start: 'top 82%', once: true },
     });
-  };
+    /* worktrees: the card rises, each step slides in along the rail */
+    reveal('.wt-card', { y: 16 }, { duration: 0.75 });
+    reveal('.wt-step', { y: 14 }, { duration: 0.55, stagger: 0.08, trigger: '.wt-steps' });
+    /* install: the command card first, then requirements and questions */
+    reveal('.cmd-card', { y: 14 }, { duration: 0.7 });
+    reveal('.req', { y: 12 }, { duration: 0.6, stagger: 0.08, trigger: '.install-layout' });
+    reveal('.faq-list details', { y: 10 }, { duration: 0.45, stagger: 0.05, trigger: '.faq-list' });
 
-  gsap.utils.toArray('[data-reveal]').forEach((el) => {
-    const rows = el.querySelectorAll('tbody tr');
-    const panes = el.classList.contains('band') ? el.querySelectorAll('.pane') : null;
-    const targets = rows.length ? rows : panes;
-    const list = targets && targets.length ? targets : [el];
-    gsap.set(list, { opacity: 0, y: 24 });
-    ScrollTrigger.create({
-      trigger: el,
-      start: 'top bottom',
-      once: true,
-      onEnter: () => reveal(list),
-      onLeave: () => reveal(list),
-      onRefresh: (self) => { if (self.progress > 0) reveal(list); },
-    });
-  });
-
-  /* section headings lead, their body follows */
-  gsap.utils.toArray('.section-head').forEach((head) => {
-    if (head.closest('[data-reveal]')) return;
-    const list = Array.from(head.children);
-    gsap.set(list, { opacity: 0, y: 22 });
-    ScrollTrigger.create({
-      trigger: head,
-      start: 'top bottom',
-      once: true,
-      onEnter: () => reveal(list),
-      onLeave: () => reveal(list),
-      onRefresh: (self) => { if (self.progress > 0) reveal(list); },
-    });
-  });
-
-  /* CLI: the sticky terminal runs the step in view */
-  const termLines = Array.from(document.querySelectorAll('.cli-term .term-line'));
-  const cliSteps = Array.from(document.querySelectorAll('.cli-step'));
-  const narrow = window.matchMedia('(max-width: 900px)');
-  if (termLines.length && cliSteps.length) {
-    let activeStep = 0;
-    const paint = (n) => {
-      termLines.forEach((line) => {
-        const step = Number(line.dataset.step);
-        line.dataset.on = String(narrow.matches ? step === n : step <= n);
-      });
-      cliSteps.forEach((step) => {
-        step.dataset.active = String(Number(step.dataset.step) === n);
-      });
-    };
-    const activate = (n) => {
-      if (n === activeStep) return;
-      activeStep = n;
-      paint(n);
-    };
-    activate(1);
-    narrow.addEventListener('change', () => paint(activeStep));
-    cliSteps.forEach((step) => {
+    /* worktree story: the pane header walks through the workflow with scroll */
+    if (wt && wtSteps.length) {
+      const stepsEl = document.querySelector('[data-wt-steps]') || wt;
       ScrollTrigger.create({
-        trigger: step,
-        start: 'top 62%',
-        end: 'bottom 42%',
-        onEnter: () => activate(Number(step.dataset.step)),
-        onEnterBack: () => activate(Number(step.dataset.step)),
+        trigger: stepsEl,
+        start: 'top 72%',
+        end: 'bottom 58%',
+        onUpdate: (self) => {
+          if (wtFill) wtFill.style.height = (self.progress * 100).toFixed(2) + '%';
+        },
+        onRefresh: (self) => {
+          if (wtFill) wtFill.style.height = (self.progress * 100).toFixed(2) + '%';
+        },
+      });
+      wtSteps.forEach((step, idx) => {
+        ScrollTrigger.create({
+          trigger: step,
+          start: 'top 64%',
+          end: 'bottom 36%',
+          onToggle: (self) => { if (self.isActive) setWtStep(idx); },
+          onEnter: () => setWtStep(idx),
+          onEnterBack: () => setWtStep(idx),
+        });
+      });
+    }
+
+    /* nav marks the chapter in view */
+    const links = Array.from(document.querySelectorAll('.nav-links a[href^="#"]'));
+    const sections = links
+      .map((a) => document.getElementById(a.getAttribute('href').slice(1)))
+      .filter(Boolean);
+    const setActive = (id) => {
+      links.forEach((a) => {
+        if (a.getAttribute('href') === '#' + id) a.setAttribute('aria-current', 'true');
+        else a.removeAttribute('aria-current');
+      });
+    };
+    sections.forEach((section) => {
+      ScrollTrigger.create({
+        trigger: section,
+        start: 'top 45%',
+        end: 'bottom 45%',
+        onToggle: (self) => { if (self.isActive) setActive(section.id); },
+        onEnter: () => setActive(section.id),
+        onEnterBack: () => setActive(section.id),
       });
     });
-  }
 
-  /* worktree track: the branch walks to the merged PR */
-  const track = document.querySelector('[data-track]');
-  if (track) {
-    const fill = track.querySelector('[data-track-fill]');
-    const stops = Array.from(track.querySelectorAll('.stop'));
-    ScrollTrigger.create({
-      trigger: track,
-      start: 'top 74%',
-      end: 'bottom 66%',
-      scrub: true,
-      onUpdate: (self) => {
-        const p = self.progress;
-        if (fill) fill.style.width = (p * 100).toFixed(2) + '%';
-        stops.forEach((stop, i) => {
-          const reached = p >= i / 5 - 0.02;
-          const done = p >= (i + 1) / 5 - 0.02;
-          if (!reached) stop.removeAttribute('data-on');
-          else stop.dataset.on = done ? 'done' : 'true';
-        });
-      },
-    });
-  }
-
-  /* positions settle after the webfont lands */
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(() => ScrollTrigger.refresh());
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => ScrollTrigger.refresh());
+    }
+  } else if (wt) {
+    setWtStep(0);
   }
 })();
