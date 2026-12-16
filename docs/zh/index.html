@@ -4,644 +4,668 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gexi — 一个窗口，多个智能体</title>
-<meta name="description" content="Gexi 是原生 macOS 终端工作区：一个窗口里按项目收好每个会话，窗格任意分屏，刘海边上看着编码套餐的用量，工作树一路开到合并的 PR，agent 自己汇报状态，CLI 能从外面驱动任何一个窗格。">
+<meta name="description" content="Gexi 是原生 macOS 终端工作区：每个项目的会话收在同一扇窗口里，真实终端任意分屏，刘海旁边看编码套餐用量，工作树一路开到合并的 PR，智能体自己汇报状态，内置 41 套 Rex 主题，CLI 能从外面驱动任何一个窗格。">
 <link rel="canonical" href="https://justdoswift.github.io/gexi/zh/">
 <link rel="alternate" hreflang="en" href="https://justdoswift.github.io/gexi/">
 <link rel="alternate" hreflang="zh-Hans" href="https://justdoswift.github.io/gexi/zh/">
 <link rel="alternate" hreflang="x-default" href="https://justdoswift.github.io/gexi/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Gexi — 一个窗口，多个智能体">
-<meta property="og:description" content="原生 macOS 终端工作区。分屏、按项目分组的会话、刘海上的套餐用量、一路开到 PR 的工作树、会自己汇报的 agent，以及一个能驱动整个窗口的 CLI。">
+<meta property="og:description" content="原生 macOS 终端工作区。真实终端任意分屏，会话按项目分组，刘海旁边看套餐用量，工作树一路开到合并的 PR，智能体自己汇报状态，CLI 能驱动整个窗口。">
 <meta property="og:url" content="https://justdoswift.github.io/gexi/zh/">
 <meta property="og:image" content="https://justdoswift.github.io/gexi/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#f7f7f5">
+<meta name="theme-color" content="#0b0b0e">
 <link rel="icon" type="image/png" sizes="32x32" href="../assets/gexi-icon-32.png">
 <link rel="apple-touch-icon" href="../assets/gexi-icon-180.png">
-<link rel="preload" href="../assets/fonts/latin/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/vendor/tone.css">
+<link rel="preload" href="../assets/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../assets/fonts/InstrumentSerif-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="../assets/site.css">
-<script>
-  (() => {
-    try {
-      const saved = localStorage.getItem('gexi-theme');
-      const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    } catch (_) {}
-  })();
-</script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Gexi","softwareVersion":"0.1.0-beta.10","operatingSystem":"macOS 13 or later","applicationCategory":"DeveloperApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","url":"https://justdoswift.github.io/gexi/zh/","downloadUrl":"https://github.com/justdoswift/gexi/releases/latest"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Gexi","softwareVersion":"0.0.200","operatingSystem":"macOS 13 or later","applicationCategory":"DeveloperApplication","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","url":"https://justdoswift.github.io/gexi/zh/","downloadUrl":"https://github.com/justdoswift/gexi/releases/latest"}
 </script>
 </head>
-<body class="tone-app">
+<body>
 <a class="skip" href="#main">跳到正文</a>
 
-<header class="site-header">
-  <div class="site-header-inner">
-    <a class="brand" href="../index.html" aria-label="Gexi 首页">
-      <img src="../assets/gexi-icon-32.png" width="24" height="24" alt="">
-      <span>Gexi</span>
-    </a>
-    <nav class="site-nav" aria-label="页面章节">
-      <a href="#canvas">画布</a>
-      <a href="#sidebar">侧栏</a>
+<header class="site-nav">
+  <div class="nav-inner">
+    <a class="brand" href="../index.html"><img src="../assets/gexi-icon-32.png" width="24" height="24" alt=""><span>gexi</span></a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#sessions"><span class="nb">会话</span></a>
       <a href="#cli">CLI</a>
-      <a href="#agents">agent</a>
+      <a href="#agents"><span class="nb">智能体</span></a>
       <a href="#usage">用量</a>
-      <a href="#worktrees">工作树</a>
-      <a href="#install">安装</a>
+      <a href="#worktrees"><span class="nb">工作树</span></a>
+      <a href="#install"><span class="nb">安装</span></a>
     </nav>
-    <div class="site-actions">
-      <a class="site-lang" href="../index.html" lang="en" hreflang="en">EN</a>
-      <button class="tone-btn" data-variant="ghost" data-size="icon-sm" type="button" id="theme-toggle" aria-label="切换到深色模式" data-label-dark="切换到深色模式" data-label-light="切换到浅色模式">
-        <svg class="icon-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>
-        <svg class="icon-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8Z"/></svg>
-      </button>
-      <a class="tone-btn site-github" data-variant="ghost" data-size="sm" href="https://github.com/justdoswift/gexi">GitHub</a>
-      <a class="tone-btn" data-variant="primary" data-size="sm" href="https://github.com/justdoswift/gexi/releases/latest">下载</a>
+    <div class="nav-actions">
+      <div class="lang-switch" aria-label="语言">
+        <a href="../index.html" lang="en" hreflang="en">EN</a>
+        <a href="index.html" aria-current="true">中文</a>
+      </div>
+      <a class="nav-gh" href="https://github.com/justdoswift/gexi"><span>GitHub</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg></a>
+      <a class="btn btn--light btn--sm" href="https://github.com/justdoswift/gexi/releases/latest"><span class="nb">下载</span></a>
     </div>
   </div>
-  <nav class="mobile-nav tone-no-scrollbar" aria-label="页面章节">
-    <a href="#canvas">画布</a>
-    <a href="#sidebar">侧栏</a>
-    <a href="#cli">CLI</a>
-    <a href="#agents">agent</a>
-    <a href="#usage">用量</a>
-    <a href="#worktrees">工作树</a>
-    <a href="#install">安装</a>
-  </nav>
 </header>
 
-<main id="main" class="site-main">
+<main id="main">
 
-  <section class="hero" id="top" aria-labelledby="title">
-    <div class="hero-copy">
-      <div class="hero-meta">
-        <span class="tone-badge" data-size="md">原生 macOS 终端工作区</span>
-        <span class="tone-badge" data-size="md">0.1.0-beta.10</span>
-      </div>
-      <h1 id="title" class="tone-display-heading hero-title">一个窗口。<br>多个智能体。</h1>
-      <p class="hero-lead">每个项目的会话收进一个窗口。窗格是真终端，刘海边上看着套餐用量，CLI 从外面驱动每个窗格。</p>
-      <div class="hero-actions">
-        <a class="tone-btn" data-size="lg" href="https://github.com/justdoswift/gexi/releases/latest">下载 macOS 版<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 3v8M5 8.5 8 11.5l3-3M3.5 13.5h9"/></svg></a>
-        <a class="tone-btn" data-variant="secondary" data-size="lg" href="https://github.com/justdoswift/gexi">在 GitHub 上看源码</a>
-      </div>
-      <p class="hero-note">免费，MIT 许可 · Apple 芯片，macOS 13+</p>
-    </div>
-
-    <div class="hero-stage" data-panes-app>
-      <p class="stage-hint"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2.5v8M5 7l3 3 3-3M2.5 13.5h11"/></svg>这个窗口是活的：点标题栏里的按钮分屏或关闭。</p>
-      <div class="win" role="group" aria-label="一个 Gexi 窗口，里面有三个窗格">
-        <div class="win-bar">
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="win-path">aurora — Gexi</span>
-        </div>
-        <div class="win-body">
-          <div class="win-side">
-            <div class="side-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="m10.4 10.4 3 3"/></svg>搜索</div>
-            <div class="side-group">
-              <div class="side-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg><span>aurora</span></div>
-              <div class="sess active"><span>agents</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 8h2l1.5-3.5 3 7 1.5-3.5h3"/></svg></div>
-              <div class="sess"><span>dev server</span></div>
-              <div class="sess"><span>pricing</span></div>
-            </div>
-            <div class="side-group">
-              <div class="side-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg><span>ledger</span></div>
-              <div class="sess"><span>api</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg></div>
-              <div class="sess"><span>pr 128</span></div>
-            </div>
-            <div class="side-group">
-              <div class="side-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg><span>site</span></div>
-              <div class="sess"><span>homepage</span></div>
-            </div>
-          </div>
-          <div class="win-main">
-            <div class="panes" data-count="3" data-panes data-one="{n} 个窗格" data-many="{n} 个窗格">
-              <section class="pane focused">
-                <header class="pane-head">
-                  <span class="pane-title">claude</span>
-                  <span class="tone-badge branch-pill"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M6 10.5c3.5 0 5.5-1 5.5-3.5"/></svg>feat/pricing <span class="add">+6</span> <span class="del">−5</span></span>
-                  <span class="pane-actions">
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-                  </span>
-                </header>
-                <pre class="term"><span class="dir">~/aurora</span> <span class="dim">$</span> git status
-On branch feat/pricing
-Changes not staged for commit:
-  <span class="red">modified:   src/pricing.ts</span>
-  <span class="red">modified:   src/pricing.test.ts</span>
-
-no changes added to commit
-<span class="dir">~/aurora</span> <span class="dim">$</span> <span class="cursor"></span></pre>
-              </section>
-              <section class="pane">
-                <header class="pane-head">
-                  <span class="pane-title">zsh</span>
-                  <span class="pane-path">~/aurora</span>
-                  <span class="pane-actions">
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-                  </span>
-                </header>
-                <pre class="term"><span class="dir">~/aurora</span> <span class="dim">$</span> npm test -- pricing
-
- <span class="green">PASS</span> src/pricing.test.ts <span class="dim">(4)</span>
- <span class="green">PASS</span> src/checkout.test.ts <span class="dim">(2)</span>
-
- <span class="green">Tests</span>       6 passed (6)
- <span class="dim">Duration    0.94s</span></pre>
-              </section>
-              <section class="pane">
-                <header class="pane-head">
-                  <span class="pane-title">zsh</span>
-                  <span class="pane-path">~/aurora</span>
-                  <span class="pane-actions">
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-                    <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-                  </span>
-                </header>
-                <pre class="term"><span class="dir">~/aurora</span> <span class="dim">$</span> gh pr list
-
-<span class="purple">#128</span>  Fix tax rounding  feat/pricing  <span class="green">checks ok</span>
-<span class="purple">#124</span>  Add invoice PDF   feat/invoice  <span class="yellow">pending</span></pre>
-              </section>
-            </div>
-          </div>
-        </div>
-      </div>
-      <p class="visually-hidden" role="status" data-pane-status>3 个窗格</p>
-      <template id="pane-template">
-        <section class="pane">
-          <header class="pane-head">
-            <span class="pane-title">zsh</span>
-            <span class="pane-path">~/aurora</span>
-            <span class="pane-actions">
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-            </span>
-          </header>
-          <pre class="term"><span class="dir">~/aurora</span> <span class="dim">$</span> npm run dev
-
-  <span class="green">VITE v6.2.1</span>  ready in 312 ms
-
-  Local:   http://localhost:5173/
-
-<span class="dim">10:42:18  hmr update /src/pricing.ts</span></pre>
-        </section>
-      </template>
-    </div>
-  </section>
-
-  <section class="site-section" id="canvas" aria-labelledby="canvas-title">
-    <header class="site-section-header">
-      <h2 id="canvas-title">想分就分。</h2>
-      <p>每个窗格都是真正的终端。向右或向下分，再拖到想要的位置。</p>
-    </header>
-
-    <div class="win band" data-panes-app>
-      <div class="panes" data-count="3" data-panes data-one="{n} 个窗格" data-many="{n} 个窗格" aria-label="画布上的三个窗格">
-        <section class="pane focused">
-          <header class="pane-head">
-            <span class="pane-title">claude</span>
-            <span class="pane-actions">
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-            </span>
-          </header>
-          <pre class="term"><span class="dir">~/aurora</span> <span class="dim">$</span> git diff --stat
- src/pricing.ts       <span class="green">+4</span> <span class="red">−2</span>
- src/pricing.test.ts  <span class="green">+2</span> <span class="red">−3</span>
- 2 files changed
-<span class="dir">~/aurora</span> <span class="dim">$</span> <span class="cursor"></span></pre>
-        </section>
-        <section class="pane">
-          <header class="pane-head">
-            <span class="pane-title">zsh</span>
-            <span class="pane-path">~/aurora</span>
-            <span class="pane-actions">
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-            </span>
-          </header>
-          <pre class="term"><span class="dir">~/aurora</span> <span class="dim">$</span> npm test
-
- <span class="green">6 tests passed</span>
- <span class="dim">Duration 0.94s</span>
-<span class="dir">~/aurora</span> <span class="dim">$</span> <span class="cursor"></span></pre>
-        </section>
-        <section class="pane">
-          <header class="pane-head">
-            <span class="pane-title">zsh</span>
-            <span class="pane-path">~/ledger</span>
-            <span class="pane-actions">
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
-              <button class="tone-btn" data-variant="ghost" data-size="icon-sm" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
-            </span>
-          </header>
-          <pre class="term"><span class="dir">~/ledger</span> <span class="dim">$</span> go test ./...
-<span class="green">ok</span>   example.com/ledger  <span class="dim">0.41s</span>
-<span class="dir">~/ledger</span> <span class="dim">$</span> <span class="cursor"></span></pre>
-        </section>
-      </div>
-      <p class="visually-hidden" role="status" data-pane-status>3 个窗格</p>
-    </div>
-
-    <ul class="note-grid">
-      <li><span class="k">拖动</span>拖到窗格边上就朝那侧分，拖到中间两个对调。</li>
-      <li><span class="k">铺满</span>按 ⌘⇧↩ 铺满会话，被挡的窗格收成右侧的透视卡片。</li>
-      <li><span class="k">抽屉</span>改动看 diff，文件页浏览目录树。</li>
-      <li><span class="k">外观</span>macOS 26 上是系统液态玻璃；舒适卡片或无缝终端，浅色深色都行。</li>
-      <li><span class="k">远程</span>同一网络下的手机，或同一 tailnet 上的另一台 Mac，能打开同一批会话来读和输入。</li>
-    </ul>
-  </section>
-
-  <section class="site-section" id="sidebar" aria-labelledby="sidebar-title">
-    <header class="site-section-header">
-      <h2 id="sidebar-title">是项目，不是标签页。</h2>
-      <p>会话按文件夹分组，关掉窗口也继续跑。⌘Q 才是真的退出。</p>
-    </header>
-
-    <div class="split">
-      <div class="split-copy">
-        <p class="body-copy">退出时保存布局，agent 窗格在自己目录里恢复最近的会话；关掉有 agent 的窗格会先问，可以后台运行，之后在设置里找回。</p>
-        <p class="body-copy">同一 tailnet 上的另一台 Mac，或同一网络下的手机，能打开同一批会话来读和输入。项目仍留在拥有它的 Mac 上。</p>
-        <div class="mini-dialog" role="group" aria-label="关闭有 agent 的窗格时的确认">
-          <div class="mini-dialog-head"><img src="../assets/gexi-icon-60.png" width="22" height="22" alt=""><strong>关闭这个窗格？</strong></div>
-          <p>claude 还在这里跑。</p>
-          <div class="mini-dialog-actions"><span class="tone-btn" data-variant="secondary" data-size="sm">后台运行</span><span class="tone-btn" data-variant="primary" data-size="sm">关闭</span></div>
-        </div>
-      </div>
-
-      <div class="win session-stack">
-        <div class="win-bar">
-          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="win-path">aurora — Gexi</span>
-        </div>
-        <div class="stack-head">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="m10.4 10.4 3 3"/></svg>
-          搜索
-          <span class="count">4 个项目 · 9 个会话 · 1 台 Mac</span>
-        </div>
-        <div class="stack-list">
-          <div class="stack-group">
-            <div class="stack-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg>aurora</div>
-            <div class="stack-row" data-on="true"><span class="stack-name">agents</span><span class="stack-what">claude · 工作中</span></div>
-            <div class="stack-row"><span class="stack-name">dev server</span><span class="stack-what">zsh · 5173</span></div>
-            <div class="stack-row"><span class="stack-name">pricing</span><span class="stack-what">zsh · feat/pricing</span></div>
-            <div class="stack-row"><span class="stack-name">release</span><span class="stack-what">zsh · 空闲</span></div>
-          </div>
-          <div class="stack-group">
-            <div class="stack-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg>ledger</div>
-            <div class="stack-row"><span class="stack-name">api</span><span class="stack-what">claude · 等待输入</span></div>
-            <div class="stack-row"><span class="stack-name">pr 128</span><span class="stack-what">zsh · gh</span></div>
-          </div>
-          <div class="stack-group">
-            <div class="stack-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h2.5l1.4 1.6H12A1.5 1.5 0 0 1 13.5 7.1v4.4A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5Z"/></svg>site</div>
-            <div class="stack-row"><span class="stack-name">homepage</span><span class="stack-what">zsh · main</span></div>
-          </div>
-          <div class="stack-group">
-            <div class="stack-project"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="8" rx="1.5"/><path d="M6 13h4M8 11v2"/></svg>studio<span class="tone-badge stack-tag">tailnet</span></div>
-            <div class="stack-row"><span class="stack-name">api</span><span class="stack-what">claude · 工作中</span></div>
-            <div class="stack-row"><span class="stack-name">web</span><span class="stack-what">zsh · ~/site</span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="site-section" id="cli" aria-labelledby="cli-title">
-    <header class="site-section-header">
-      <h2 id="cli-title">从外面驱动它。</h2>
-      <p>窗口和 CLI 通过 Unix socket 说同一套 JSON-lines：建窗格、输入文字、读回屏幕。</p>
-    </header>
-
-    <div class="cli">
-      <div class="cli-stage">
-        <div class="win" role="group" aria-label="Gexi CLI">
-          <div class="win-bar">
-            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="win-path">3f2a — gexi list</span>
-          </div>
-          <pre class="term" aria-live="polite">
-<span class="term-line" data-step="1"><span class="dir">~/aurora</span> <span class="dim">$</span> gexi split --vertical -- "npm run dev"</span>
-<span class="term-line" data-step="1"><span class="green">✓</span> 新窗格 c204 已建，正在跑 npm run dev</span>
-
-<span class="term-line" data-step="2"><span class="dir">~/aurora</span> <span class="dim">$</span> gexi run -- claude</span>
-<span class="term-line" data-step="2"><span class="green">✓</span> 3f2a 已启动 claude</span>
-<span class="term-line" data-step="2"><span class="dir">~/aurora</span> <span class="dim">$</span> gexi send -e "ls -la"</span>
-<span class="term-line" data-step="2"><span class="green">✓</span> 已发送到 3f2a</span>
-
-<span class="term-line" data-step="3"><span class="dir">~/aurora</span> <span class="dim">$</span> gexi capture -p 3f2a --lines 4</span>
-<span class="term-line" data-step="3"><span class="dim">3f2a</span>  * claude   ~/aurora   <span class="yellow">working</span></span>
-<span class="term-line" data-step="3"><span class="dim">c204</span>    zsh      ~/aurora</span>
-<span class="term-line" data-step="3"><span class="dim">9b71</span>    zsh      ~/ledger   <span class="dim">waiting</span></span></pre>
-        </div>
-      </div>
-
-      <div class="cli-steps">
-        <article class="cli-step" data-step="1">
-          <h3>分出一个窗格，顺便把命令跑起来。</h3>
-          <p>新窗格落在右侧，命令直接开跑。</p>
-          <span class="step-cmd">gexi split --vertical -- "npm run dev"</span>
-        </article>
-        <article class="cli-step" data-step="2">
-          <h3>启动一个 agent，或者和已经在跑的对话。</h3>
-          <p>agent 和普通命令一样，跑在真终端里。</p>
-          <span class="step-cmd">gexi run -- claude · gexi send -e "ls -la"</span>
-        </article>
-        <article class="cli-step" data-step="3">
-          <h3>把窗格的屏幕读成文本。</h3>
-          <p>滚动缓冲、光标和状态都能读回来。</p>
-          <span class="step-cmd">gexi capture -p 3f2a --scrollback --lines 40</span>
-        </article>
-      </div>
-    </div>
-  </section>
-
-  <section class="site-section" id="agents" aria-labelledby="agents-title">
-    <header class="site-section-header">
-      <h2 id="agents-title">会自己汇报的 agent。</h2>
-      <p>窗格屏幕只说 agent 打印了什么，不说它在做什么。Gexi 叠一层 hooks，让它自己汇报。</p>
-    </header>
-
-    <div class="agents">
-      <div>
-        <div class="notif">
-          <img src="../assets/gexi-icon-60.png" width="30" height="30" alt="">
+  <section class="hero" id="top" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div class="hero-top">
+        <p class="kicker"><i aria-hidden="true"></i>原生 macOS <span class="nb">终端</span><span class="nb">工作</span>区 <span>v0.0.200</span></p>
+        <h1 id="hero-title" class="display">
+          <span class="line"><span>一个<span class="nb">窗口</span></span></span>
+          <span class="line"><span>多个<span class="nb">智能体</span></span></span>
+        </h1>
+        <div class="hero-intro">
+          <p class="lead">Gexi 把<span class="nb">每个</span><span class="nb">项目</span>的<span class="nb">会话</span>、<span class="nb">真实</span><span class="nb">终端</span>和<span class="nb">编码智能体</span>收进同一扇原生 macOS <span class="nb">窗口</span>——<span class="nb">关掉窗口</span>，它们也<span class="nb">继续</span>在跑。</p>
           <div>
-            <div class="notif-title">Gexi</div>
-            <div class="notif-body">aurora 里的 claude 需要你输入</div>
+            <div class="hero-cta">
+              <a class="btn btn--light" href="https://github.com/justdoswift/gexi/releases/latest"><span class="nb">下载</span> macOS 版<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v9M4.5 8 8 11.5 11.5 8M3 13.5h10"/></svg></a>
+              <a class="text-link" href="https://github.com/justdoswift/gexi"><span>在 GitHub 查看<span class="nb">源码</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg></a>
+            </div>
+            <p class="hero-meta"><span class="nb">免费</span> · MIT · macOS 13+ · Apple 芯片</p>
           </div>
-          <span class="notif-time">刚刚</span>
         </div>
-        <div class="state-list">
-          <div class="state-row"><span class="name">claude</span><span class="dir">~/aurora</span><span class="st st--work"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 8h2l1.5-3.5 3 7 1.5-3.5h3"/></svg>工作中</span></div>
-          <div class="state-row"><span class="name">claude</span><span class="dir">~/ledger</span><span class="st st--wait"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>等待输入</span></div>
-          <div class="state-row"><span class="name">codex</span><span class="dir">~/site</span><span class="st st--idle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>空闲</span></div>
-        </div>
-        <p class="body-copy" style="margin-top:16px">状态也在 <code>gexi list --json</code> 的 <code>activity</code> 字段里，任何进程都能用 <code>gexi event</code> 汇报。</p>
       </div>
-      <div>
-        <div class="tone-table-wrap">
-          <table class="tone-table hooks">
-            <caption class="visually-hidden">Claude Code 的 hooks 和它们设置的窗格状态</caption>
-            <thead><tr><th scope="col">Hook</th><th scope="col">事件</th><th scope="col">状态</th></tr></thead>
-            <tbody>
-              <tr><td><code>UserPromptSubmit</code></td><td class="arrow">turn.start</td><td><span class="st st--work"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 8h2l1.5-3.5 3 7 1.5-3.5h3"/></svg>工作中</span></td></tr>
-              <tr><td><code>Stop</code></td><td class="arrow">turn.end</td><td><span class="st st--idle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>空闲</span></td></tr>
-              <tr><td><code>Notification</code></td><td class="arrow">needs-input</td><td><span class="st st--wait"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>等待输入</span></td></tr>
-              <tr><td><code>SessionStart / End</code></td><td class="arrow">session.start / end</td><td><span class="st st--idle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>空闲</span></td></tr>
-              <tr><td><code>SubagentStart / Stop</code></td><td class="arrow">subagent.start / end</td><td><span class="st st--work"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 8h2l1.5-3.5 3 7 1.5-3.5h3"/></svg>工作中</span></td></tr>
-            </tbody>
-          </table>
+
+      <div class="stage">
+        <div class="stage-bar">
+          <p class="stage-label"><i aria-hidden="true"></i>实时<span class="nb">窗口</span> · 可随时<span class="nb">分屏</span>或<span class="nb">关闭</span><span class="nb">窗格</span></p>
+          <div class="theme-picker" role="group" aria-label="Rex 主题">
+            <span class="theme-label">Rex <span class="nb">主题</span> · <span data-theme-current>Merino Dark</span></span>
+            <button class="theme-chip" type="button" data-theme-pick="orchard" aria-pressed="false"><i style="--sw:#f7fbf3" aria-hidden="true"></i>Orchard Breeze</button>
+            <button class="theme-chip" type="button" data-theme-pick="merino" aria-pressed="true"><i style="--sw:#0d1117" aria-hidden="true"></i>Merino Dark</button>
+            <button class="theme-chip" type="button" data-theme-pick="abyssal" aria-pressed="false"><i style="--sw:#0a141d" aria-hidden="true"></i>Abyssal Trench</button>
+            <button class="theme-chip" type="button" data-theme-pick="amber" aria-pressed="false"><i style="--sw:#18130d" aria-hidden="true"></i>Cathode Amber</button>
+            <button class="theme-chip" type="button" data-theme-pick="porcelain" aria-pressed="false"><i style="--sw:#f8fbfc" aria-hidden="true"></i>Porcelain Morning</button>
+          </div>
         </div>
-        <p class="body-copy" style="margin-top:14px">你原有的 hooks 照常触发，Gexi 只加自己那一份。</p>
+
+        <div class="window" data-ui data-theme="merino" role="group" aria-label="一个带三个窗格的 Gexi 实时窗口">
+          <div class="window-bar">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="window-title">aurora — Gexi</span>
+            <span class="window-status" data-pane-status>3 个<span class="nb">窗格</span></span>
+          </div>
+          <div class="window-body">
+            <aside class="win-side" aria-label="会话">
+              <div class="side-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4"/><path d="m10 10 3 3"/></svg>搜索<span class="nb">会话</span></div>
+              <div class="side-group">
+                <div class="side-project"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><span>aurora</span></div>
+                <div class="sess active"><span class="name">pricing</span><span class="what">claude</span><span class="dot dot--work" aria-hidden="true"></span></div>
+                <div class="sess"><span class="name">agents</span><span class="what">claude</span><span class="dot dot--wait" aria-hidden="true"></span></div>
+                <div class="sess"><span class="name">dev server</span><span class="what">zsh</span></div>
+                <div class="sess"><span class="name">release</span><span class="what">zsh</span></div>
+              </div>
+              <div class="side-group">
+                <div class="side-project"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg><span>ledger</span></div>
+                <div class="sess"><span class="name">api</span><span class="what">claude</span><span class="dot dot--work" aria-hidden="true"></span></div>
+                <div class="sess"><span class="name">tests</span><span class="what">zsh</span></div>
+              </div>
+              <div class="side-group">
+                <div class="side-project"><svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg><span>site</span></div>
+              </div>
+            </aside>
+            <div class="win-main">
+              <div class="panes" data-panes data-count="3">
+                <section class="pane focused" data-pane>
+                  <header class="pane-head">
+                    <span class="pane-title"><span class="agent-dot" aria-hidden="true"></span>claude</span>
+                    <span class="branch-pill"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="11.5" cy="12.5" r="1.5"/><path d="M4.5 5v2.5a3 3 0 0 0 3 3h4"/></svg>feat-pricing <span class="add">+42</span> <span class="del">−17</span></span>
+                    <span class="pane-actions">
+                      <button class="pane-btn" type="button" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
+                      <button class="pane-btn" type="button" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
+                      <button class="pane-btn" type="button" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
+                    </span>
+                  </header>
+                  <pre class="term"><span class="dim">~/aurora</span> $ claude
+<span class="accent">●</span> Read  src/pricing.ts
+<span class="accent">●</span> Edit  src/pricing.ts  <span class="green">+42</span> <span class="red">−17</span>
+<span class="accent">●</span> Bash  npm test -- --run pricing
+  <span class="green">✓ 6 tests passed</span> <span class="dim">0.94s</span>
+
+<span class="purple">claude</span> Pricing now reads the plan map.
+<span class="dim">~/aurora</span> $ <span class="cursor"></span></pre>
+                </section>
+                <section class="pane" data-pane>
+                  <header class="pane-head">
+                    <span class="pane-title">zsh</span>
+                    <span class="pane-path">~/aurora</span>
+                    <span class="pane-actions">
+                      <button class="pane-btn" type="button" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
+                      <button class="pane-btn" type="button" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
+                      <button class="pane-btn" type="button" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
+                    </span>
+                  </header>
+                  <pre class="term"><span class="dim">~/aurora</span> $ npm run dev
+<span class="green">VITE v7.2.1</span>  ready in 412 ms
+<span class="accent">➜</span> Local:   http://localhost:5173/
+<span class="dim">10:42:18</span> <span class="purple">hmr</span> update /src/pricing.ts</pre>
+                </section>
+                <section class="pane" data-pane>
+                  <header class="pane-head">
+                    <span class="pane-title">zsh</span>
+                    <span class="pane-path">~/ledger</span>
+                    <span class="pane-actions">
+                      <button class="pane-btn" type="button" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
+                      <button class="pane-btn" type="button" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
+                      <button class="pane-btn" type="button" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
+                    </span>
+                  </header>
+                  <pre class="term"><span class="dim">~/ledger</span> $ go test ./...
+<span class="green">ok</span>  example.com/ledger        0.41s
+<span class="green">ok</span>  example.com/ledger/api    0.31s
+<span class="dim">~/ledger</span> $ <span class="cursor"></span></pre>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <template id="pane-template">
+          <section class="pane" data-pane>
+            <header class="pane-head">
+              <span class="pane-title">zsh</span>
+              <span class="pane-path">~/aurora</span>
+              <span class="pane-actions">
+                <button class="pane-btn" type="button" data-act="split" aria-label="向右分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg></button>
+                <button class="pane-btn" type="button" data-act="split" aria-label="向下分屏"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg></button>
+                <button class="pane-btn" type="button" data-act="close" aria-label="关闭窗格"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></button>
+              </span>
+            </header>
+            <pre class="term"><span class="dim">~/aurora</span> $ <span class="cursor"></span></pre>
+          </section>
+        </template>
+
       </div>
     </div>
   </section>
 
-  <section class="site-section" id="usage" aria-labelledby="usage-title">
-    <header class="site-section-header">
-      <h2 id="usage-title">套餐用量，一眼看清。</h2>
-      <p>Gexi 读取你添加的编码套餐，把剩余额度、消耗快慢和重置时间放在刘海边上。</p>
-    </header>
+  <section class="band--paper chapter sessions" id="sessions" aria-labelledby="sessions-title">
+    <div class="wrap">
+      <div class="chapter-head">
+        <p class="kicker"><i aria-hidden="true"></i>01 — <span class="nb">会话</span></p>
+        <h2 id="sessions-title" class="display">是<span class="nb">项目</span>，不是<span class="nb">标签页</span>。</h2>
+        <p class="lead"><span class="nb">会话</span>按<span class="nb">文件</span>夹分组，<span class="nb">关掉窗口</span>后<span class="nb">继续</span><span class="nb">运行</span>。<span class="nb">退出</span>时<span class="nb">保存</span>布局，<span class="nb">智能体</span><span class="nb">窗格</span>会在<span class="nb">自己</span>的<span class="nb">目录</span>里接着上一次<span class="nb">对话</span>。</p>
+      </div>
 
-    <div class="usage">
-      <div class="usage-desk">
-        <div class="usage-menubar" aria-hidden="true">
-          <span class="usage-menubar-app"><img src="../assets/gexi-icon-32.png" width="14" height="14" alt="">Gexi</span>
-          <span>12 月 4 日&nbsp;&nbsp;13:53</span>
-        </div>
+      <div class="sessions-layout">
+        <div class="sessions-copy">
+          <p class="body-copy"><span class="nb">关闭</span>跑过<span class="nb">智能体</span>的<span class="nb">窗格</span>会先问你——可以放到<span class="nb">后台</span><span class="nb">运行</span>，<span class="nb">之后</span>在<span class="nb">设置</span>里找回。<kbd>⌘Q</kbd> 才是真正<span class="nb">退出</span>。</p>
+          <p class="body-copy">同一批<span class="nb">会话</span>也能在同一个<span class="nb">网络</span>里的<span class="nb">手机</span>上<span class="nb">打开</span>，<span class="nb">或者</span><span class="nb">通过</span> tailnet 在另一台 Mac 上<span class="nb">打开</span>。<span class="nb">项目</span><span class="nb">数据</span><span class="nb">留在</span>拥有它的那台 Mac 上。</p>
+          <p class="pull"><span class="nb">关掉窗口</span>，<br>一切<span class="nb">继续</span><span class="nb">运行</span>。</p>
+          </div>
 
-        <p class="usage-label" aria-hidden="true">静止</p>
-        <div class="usage-rest" role="img" aria-label="静止的用量条：OpenCode 剩余 62%，比按时间的进度富余 8%">
-          <span class="usage-rest-side"><i class="usage-mark">OC</i>62%</span>
-          <span class="usage-rest-notch" aria-hidden="true"></span>
-          <span class="usage-rest-side usage-rest-side--right">+8%</span>
-        </div>
-
-        <p class="usage-label" aria-hidden="true">展开</p>
-        <div class="usage-panel" role="img" aria-label="展开的用量面板，列出 OpenCode、Vercel 和 Command Code 的额度">
-          <div class="usage-panel-head"><span>用量</span><span>12 秒前更新&nbsp;&nbsp;↻</span></div>
-          <div class="usage-row">
-            <div class="usage-row-top">
-              <i class="usage-mark">OC</i>
-              <span class="usage-name">OpenCode</span>
-              <span class="usage-plan">Go</span>
-              <span class="usage-switch"><b>h</b><b>w</b><b class="on">m</b></span>
-              <span class="usage-left">剩余 62%</span>
-              <span class="usage-pace usage-pace--ok">富余 8%</span>
+        <div class="session-panel" data-session-panel>
+          <div class="panel-bar">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>aurora — Gexi</span>
+          </div>
+          <div class="panel-search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4"/><path d="m10 10 3 3"/></svg>搜索<span class="count">3 个<span class="nb">项目</span> · 8 个<span class="nb">会话</span> · 1 台 Mac</span></div>
+          <div class="panel-list">
+            <div class="sgroup">
+              <div class="sgroup-title"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>aurora</div>
+              <div class="srow" data-on="true"><span>pricing</span><span class="what">claude · <span class="nb">工作</span>中</span><span class="st st--work" aria-hidden="true"></span></div>
+              <div class="srow"><span>agents</span><span class="what">claude · <span class="nb">等待</span><span class="nb">输入</span></span><span class="st st--wait" aria-hidden="true"></span></div>
+              <div class="srow"><span>dev server</span><span class="what">zsh · 5173</span><span></span></div>
+              <div class="srow"><span>release</span><span class="what">zsh · 空闲</span><span></span></div>
             </div>
-            <div class="usage-row-bottom">
-              <span class="usage-bar usage-bar--ok"><i style="width:38%"></i><u style="left:46%"></u></span>
-              <span class="usage-reset">2 小时 14 分后重置</span>
+            <div class="sgroup">
+              <div class="sgroup-title"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>ledger</div>
+              <div class="srow"><span>api</span><span class="what">claude · <span class="nb">工作</span>中</span><span class="st st--work" aria-hidden="true"></span></div>
+              <div class="srow"><span>tests</span><span class="what">zsh · go test</span><span></span></div>
+            </div>
+            <div class="sgroup">
+              <div class="sgroup-title"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>studio<span class="tag">tailnet</span></div>
+              <div class="srow"><span>api</span><span class="what">claude · <span class="nb">工作</span>中</span><span class="st st--work" aria-hidden="true"></span></div>
+              <div class="srow"><span>web</span><span class="what">zsh · ~/site</span><span></span></div>
             </div>
           </div>
-          <div class="usage-row">
-            <div class="usage-row-top">
-              <i class="usage-mark">V</i>
-              <span class="usage-name">Vercel</span>
-              <span class="usage-plan">Token Pass</span>
-              <span class="usage-left">剩余 12%</span>
-              <span class="usage-pace usage-pace--over">超量 28%</span>
-            </div>
-            <div class="usage-row-bottom">
-              <span class="usage-bar usage-bar--over"><i style="width:88%"></i><u style="left:60%"></u></span>
-              <span class="usage-reset">6 天后重置</span>
-            </div>
-          </div>
-          <div class="usage-row">
-            <div class="usage-row-top">
-              <i class="usage-mark">CC</i>
-              <span class="usage-name">Command Code</span>
-              <span class="usage-plan">Max</span>
-              <span class="usage-switch"><b>h</b><b>w</b><b class="on">m</b></span>
-              <span class="usage-left">剩余 59%</span>
-              <span class="usage-pace usage-pace--level">持平</span>
-            </div>
-            <div class="usage-row-bottom">
-              <span class="usage-bar usage-bar--ok"><i style="width:41%"></i><u style="left:41%"></u></span>
-              <span class="usage-reset">18 天后重置</span>
-            </div>
+          <div class="dialog panel-dialog" role="group" aria-label="确认关闭带运行中智能体的窗格">
+            <div class="dialog-head"><img src="../assets/gexi-icon-60.png" width="22" height="22" alt=""><span><span class="nb">关闭</span><span class="nb">窗格</span>？</span></div>
+            <p>「claude」里的 agent 正在<span class="nb">运行</span>。<span class="nb">关闭</span><span class="nb">窗格</span>会<span class="nb">结束</span>它的<span class="nb">会话</span>。</p>
+            <div class="dialog-actions"><button class="dialog-btn" type="button" data-dialog-action="keep"><span class="nb">后台</span><span class="nb">运行</span></button><button class="dialog-btn dialog-btn--strong" type="button" data-dialog-action="close"><span class="nb">关闭</span></button></div>
+            <p class="dialog-result" data-dialog-result hidden></p>
           </div>
         </div>
       </div>
 
-      <ul class="note-grid">
-        <li><span class="k">套餐</span>OpenCode、Ollama、Vercel、OpenKodo、DeepSeek、Command Code，或一个返回用量 JSON 的自定义接口。</li>
-        <li><span class="k">进度</span>每根进度条上的竖线是按时间该用到的位置；在它左边是富余，越过一点是橘黄，越过很多是红色。</li>
-        <li><span class="k">位置</span>显示在刘海，或作为菜单栏菜单；没有刘海的 Mac 默认用菜单栏。</li>
-        <li><span class="k">密钥</span>用你填的 key 直接向供应商读取。没有账号，也没有遥测。</li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="site-section" id="worktrees" aria-labelledby="worktrees-title">
-    <header class="site-section-header">
-      <h2 id="worktrees-title">从一个分支，到合并的 PR。</h2>
-      <p>点 WD，窗格搬进自己的 git worktree，从最新的 origin 切出；标题栏一路带着分支、改动和 PR。</p>
-    </header>
-
-    <div class="track">
-      <ol class="track-stops">
-        <li class="stop" data-on="done">
-          <p class="stop-key">WD</p>
-          <h3>搬进工作树</h3>
-          <p>从最新 origin 切出。</p>
-        </li>
-        <li class="stop">
-          <p class="stop-key">改动</p>
-          <h3>标题栏带分支</h3>
-          <p>分支和改动都在标题栏。</p>
-        </li>
-        <li class="stop">
-          <p class="stop-key">PR</p>
-          <h3>先写提交信息</h3>
-          <p>agent 从 diff 写提交信息。</p>
-        </li>
-        <li class="stop">
-          <p class="stop-key">Merge</p>
-          <h3>用颜色给答案</h3>
-          <p>绿能合，琥珀检查中，红被挡。</p>
-        </li>
-        <li class="stop">
-          <p class="stop-key">归档</p>
-          <h3>关掉窗格，回到项目</h3>
-          <p>基分支快进，工作树归档。</p>
-        </li>
-      </ol>
-      <p class="strip-note">合并按钮给出的三种答案</p>
-      <div class="pr-strip">
-        <span class="label">Merge</span>
-        <span class="tone-badge" data-tone="success" data-size="md"><span class="tone-badge-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg></span>可以合并</span>
-        <span class="tone-badge" data-tone="warning" data-size="md"><span class="tone-badge-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg></span>检查中</span>
-        <span class="tone-badge" data-tone="destructive" data-size="md"><span class="tone-badge-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg></span>被挡住</span>
-        <span class="label spacer">冲突</span>
-        <span class="tone-badge" data-tone="neutral" data-size="md"><span class="tone-badge-icon"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 3v10M4 7l4 4 4-4"/></svg></span>让 claude 解决</span>
+      <div class="notes">
+        <div class="note"><b>抽屉</b><span>一页看 diff，另一页看<span class="nb">目录</span>树和<span class="nb">文件</span>。</span></div>
+        <div class="note"><b>铺满画布</b><span>⌘⇧↩ 让<span class="nb">窗格</span>铺满画布；被盖住的<span class="nb">窗格</span>在<span class="nb">右侧</span>排成倾斜的卡片。</span></div>
+        <div class="note"><b>远程</b><span>同一<span class="nb">网络</span>里的<span class="nb">手机</span>，或 tailnet 里的另一台 Mac，都能<span class="nb">打开</span>同一批<span class="nb">会话</span>来阅读和<span class="nb">输入</span>。</span></div>
+        <div class="note"><b>外观</b><span>41 套 Rex <span class="nb">主题</span>，<span class="nb">浅色</span><span class="nb">深色</span>分开选，<span class="nb">界面</span>和<span class="nb">终端</span>用同一套<span class="nb">配色</span>。</span></div>
       </div>
     </div>
   </section>
 
-  <section class="site-section" id="install" aria-labelledby="install-title">
-    <header class="site-section-header">
-      <h2 id="install-title">安装 Gexi。</h2>
-      <p>早期软件，版本 0.1.0-beta.10。免费，MIT 许可，从签名发布自动更新。</p>
-    </header>
-
-    <div class="install">
-      <div>
-        <div class="cmd-card">
-          <p class="cmd-label">一行装好</p>
-          <div class="cmd-row">
-            <code><span class="prompt">$ </span>curl -fsSL \
-https://<wbr>github.com/<wbr>justdoswift/<wbr>gexi/<wbr>releases/<wbr>latest/<wbr>download/<wbr>install.sh | sh</code>
-            <button class="tone-btn copy-btn" data-variant="ghost" data-size="icon-sm" type="button" data-copy aria-label="复制安装命令">
-              <svg class="icon-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-1a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 11h1"/></svg>
-              <svg class="icon-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg>
-            </button>
-          </div>
-          <p class="cmd-note">装进 /Applications，写不进去时用 ~/Applications。Apple 芯片，macOS 13+。</p>
-        </div>
-        <div class="install-actions">
-          <a class="tone-btn" href="https://github.com/justdoswift/gexi/releases/latest">下载 macOS 版<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 3v8M5 8.5 8 11.5l3-3M3.5 13.5h9"/></svg></a>
-          <a class="tone-btn" data-variant="secondary" href="https://github.com/justdoswift/gexi/releases">全部发布</a>
-        </div>
+  <section class="band--ink chapter cli" id="cli" aria-labelledby="cli-title">
+    <div class="wrap">
+      <div class="chapter-head">
+        <p class="kicker"><i aria-hidden="true"></i>02 — <span class="nb">命令</span>行</p>
+        <h2 id="cli-title" class="display">从外面驱动它。</h2>
+        <p class="lead"><span class="nb">窗口</span>和 CLI <span class="nb">通过</span> Unix socket 说同一种 JSON-lines 协议：<span class="nb">分屏</span>、<span class="nb">输入</span>文字、把<span class="nb">屏幕</span><span class="nb">读回来</span>。</p>
       </div>
 
-      <div class="install-side">
-        <div class="req">
-          <h3>环境要求</h3>
-          <ul class="req-list">
-            <li>macOS 13 或更高</li>
-            <li>签名版本支持 Apple 芯片，Intel 从源码构建</li>
-            <li>构建需要 Go 1.27+，不需要 Xcode</li>
-            <li>开 PR 和合并需要已登录的 GitHub CLI</li>
-          </ul>
+      <div class="cli-layout">
+        <div class="cli-window">
+          <div class="window-bar">
+            <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="window-title">gexi — aurora</span>
+          </div>
+          <div class="cli-panels">
+            <div class="cli-panel" data-cli-panel="1">
+<pre><span class="dir">~/aurora</span> <span class="dim">$</span> gexi split --vertical -- "npm run dev"
+c2047d11-8a2e-4f3b-b6d9-1c7e5a0b9d24
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> gexi list
+3f2a9c1e  * claude  /Users/you/aurora
+c2047d11    zsh  /Users/you/aurora
+9b71a0f3    zsh  /Users/you/ledger
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> <span class="cursor"></span></pre>
+            </div>
+            <div class="cli-panel" data-cli-panel="2" hidden>
+<pre><span class="dir">~/aurora</span> <span class="dim">$</span> gexi run -- claude
+c2047d11-8a2e-4f3b-b6d9-1c7e5a0b9d24
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> gexi send -e "ls -la"
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> gexi capture -p 3f2a9c1e --lines 3
+<span class="ok">●</span> Read  src/pricing.ts
+<span class="ok">●</span> Edit  src/pricing.ts  +42 −17
+<span class="ok">✓</span> 6 tests passed  0.94s
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> <span class="cursor"></span></pre>
+            </div>
+            <div class="cli-panel" data-cli-panel="3" hidden>
+<pre><span class="dir">~/aurora</span> <span class="dim">$</span> gexi capture -p 3f2a9c1e --scrollback --lines 3
+<span class="ok">●</span> Read  src/pricing.ts
+<span class="ok">●</span> Edit  src/pricing.ts  +42 −17
+<span class="ok">✓</span> 6 tests passed  0.94s
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> gexi capture -p 3f2a9c1e --lines 2 --json
+{"cols":80,"cwd":"/Users/you/aurora","pane":"3f2a9c1e-7b4d-4c1a-9f6e-2a8d5b0c4e71","rows":24,"scrollback":false,"text":"● Edit src/pricing.ts +42 −17","title":"claude"}
+
+<span class="dir">~/aurora</span> <span class="dim">$</span> <span class="cursor"></span></pre>
+            </div>
+          </div>
         </div>
-        <div class="req">
-          <h3>从源码构建</h3>
-          <pre class="source-build"><span class="c">git clone https://github.com/justdoswift/gexi
-cd gexi</span>
-go tool mygo build      <span class="c"># .app 和 .dmg 在 build/</span>
-go build -o gexi ./cmd/gexi</pre>
-          <p class="body-copy"><code>go tool mygo dev</code> 启动带热重载的开发版本。</p>
+
+        <div class="cli-tabs" role="tablist" aria-label="CLI 示例">
+          <button class="cli-tab" type="button" role="tab" aria-selected="true" data-cli-tab="1">
+            <span class="cli-num">01</span>
+            <span>
+              <h3>分出一个<span class="nb">窗格</span>，顺便把<span class="nb">命令</span>跑起来。</h3>
+              <p>新<span class="nb">窗格</span>落在右边，<span class="nb">命令</span>立刻<span class="nb">开始</span>执行。</p>
+              <code>gexi split --vertical -- "npm run dev"</code>
+            </span>
+          </button>
+          <button class="cli-tab" type="button" role="tab" aria-selected="false" data-cli-tab="2">
+            <span class="cli-num">02</span>
+            <span>
+              <h3>启动一个<span class="nb">智能体</span>，<span class="nb">或者</span>和<span class="nb">已经</span>在跑的<span class="nb">对话</span>。</h3>
+              <p><span class="nb">智能体</span>和<span class="nb">其他</span>程序<span class="nb">一样</span>，跑在<span class="nb">真实</span><span class="nb">终端</span>里。</p>
+              <code>gexi run -- claude · gexi send -e "ls -la"</code>
+            </span>
+          </button>
+          <button class="cli-tab" type="button" role="tab" aria-selected="false" data-cli-tab="3">
+            <span class="cli-num">03</span>
+            <span>
+              <h3>把<span class="nb">窗格</span>的<span class="nb">屏幕</span>读成<span class="nb">文本</span>。</h3>
+              <p>回滚<span class="nb">内容</span>、光标<span class="nb">位置</span>和<span class="nb">状态</span>，都能以<span class="nb">文本</span>或 JSON <span class="nb">读回来</span>。</p>
+              <code>gexi capture -p 3f2a9c1e --scrollback --lines 40</code>
+            </span>
+          </button>
         </div>
       </div>
     </div>
+  </section>
 
-    <div class="faq">
-      <div class="faq-head">
+  <section class="band--paper chapter agents" id="agents" aria-labelledby="agents-title">
+    <div class="wrap">
+      <div class="chapter-head">
+        <p class="kicker"><i aria-hidden="true"></i>03 — <span class="nb">智能体</span></p>
+        <h2 id="agents-title" class="display">会<span class="nb">自己</span>汇报的<span class="nb">智能体</span>。</h2>
+        <p class="lead"><span class="nb">窗格</span>的<span class="nb">屏幕</span>只<span class="nb">显示</span><span class="nb">智能体</span>打印了什么，看不出它正在做什么。Gexi 加了钩子，让<span class="nb">每个</span><span class="nb">窗格</span><span class="nb">自己</span>汇报<span class="nb">状态</span>——<span class="nb">工作</span>中、<span class="nb">等待</span><span class="nb">输入</span>，<span class="nb">或者</span>空闲。</p>
+      </div>
+
+      <div class="agents-layout">
         <div>
-          <h2>常见问题。</h2>
-          <p>README 里最常被问到的几件事，其余去仓库问。</p>
+          <div class="notif">
+            <img src="../assets/gexi-icon-60.png" width="30" height="30" alt="">
+            <div>
+              <div class="notif-title">Gexi</div>
+              <div class="notif-body">aurora 里的 claude <span class="nb">需要</span>你<span class="nb">确认</span></div>
+            </div>
+            <span class="notif-time">刚刚</span>
+          </div>
+          <div class="states">
+            <div class="state-row"><span class="name">claude</span><span class="dir">~/aurora</span><span class="st"><i class="st--work" aria-hidden="true"></i><span class="nb">工作</span>中</span></div>
+            <div class="state-row"><span class="name">claude</span><span class="dir">~/ledger</span><span class="st"><i class="st--wait" aria-hidden="true"></i><span class="nb">等待</span><span class="nb">输入</span></span></div>
+            <div class="state-row"><span class="name">codex</span><span class="dir">~/site</span><span class="st"><i class="st--idle" aria-hidden="true"></i>空闲</span></div>
+          </div>
+          <p class="states-note">同样的<span class="nb">状态</span>也在 <code>gexi list --json</code> 的 <code>activity</code> 字段里；任何程序都可以用 <code>gexi event</code> 上报。</p>
         </div>
-        <a class="tone-btn" data-variant="ghost" data-size="sm" href="https://github.com/justdoswift/gexi/issues">去仓库问</a>
-      </div>
-      <div class="tone-accordion">
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">需要 Xcode 或 cgo 吗？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">不需要。窗口是 mygo 原生 UI，终端是 Ghostty 的 <code>libghostty-vt</code>；没有 cgo。构建需要 Go 1.27+ 和 macOS 13+。</div>
-        </details>
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">支持哪些 agent？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">任何命令行 agent 都能跑。Claude Code、Droid、Pi 和 Amp 会自己汇报生命周期；任何进程也能用 <code>gexi event</code> 汇报。Claude Code、Codex、Amp、omp、Devin、Grok、Droid、Perch、Pi 和 Dim 按名字识别；重启时各自恢复最近的会话。</div>
-        </details>
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">关掉窗口，shell 会怎样？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">继续跑。点 Dock 图标就回来，<kbd>⌘Q</kbd> 才是退出。</div>
-        </details>
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">关掉有 agent 的窗格会怎样？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">会先问：<strong>后台运行</strong>不停 agent，之后在设置里找回；<strong>关闭</strong>才结束它。</div>
-        </details>
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">能用手机或另一台 Mac 连过来吗？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">能。<strong>设置 → 远程 → 允许这台 Mac 被连接</strong>会显示一个六位配对码。同一网络下的手机用浏览器打开这台 Mac 的 47823 端口；另一台跑着 Gexi 的 Mac 从 tailnet 列表里选这台 Mac，再输入同一个码。配对后的设备能读会话、往里输入、分屏或关窗格；配对的 Mac 还能新建会话、操作窗格的工作树和 PR。项目仍留在拥有它的 Mac 上。</div>
-        </details>
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">能在 Intel Mac 上跑吗？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">从源码构建可以；签名下载目前只有 Apple 芯片版。</div>
-        </details>
-        <details class="tone-accordion-item qa" name="faq">
-          <summary class="tone-accordion-trigger">真的免费吗？<span class="tone-accordion-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m4 6 4 4 4-4"/></svg></span></summary>
-          <div class="tone-accordion-panel">是的。MIT 许可，没有账号、遥测和付费版。</div>
-        </details>
+
+        <div>
+          <div class="table-wrap">
+            <table class="hooks">
+              <caption class="visually-hidden">Claude Code 钩子和它们<span class="nb">设置</span>的<span class="nb">窗格</span><span class="nb">状态</span></caption>
+              <thead><tr><th scope="col">钩子</th><th scope="col">事件</th><th scope="col"><span class="nb">状态</span></th></tr></thead>
+              <tbody>
+                <tr><td><code>UserPromptSubmit</code></td><td class="arrow">turn.start</td><td><span class="st"><i class="st--work" aria-hidden="true"></i><span class="nb">工作</span>中</span></td></tr>
+                <tr><td><code>Stop</code></td><td class="arrow">turn.end</td><td><span class="st"><i class="st--idle" aria-hidden="true"></i>空闲</span></td></tr>
+                <tr><td><code>Notification</code></td><td class="arrow">needs-input</td><td><span class="st"><i class="st--wait" aria-hidden="true"></i><span class="nb">等待</span><span class="nb">输入</span></span></td></tr>
+                <tr><td><code>SessionStart / End</code></td><td class="arrow">session.start / end</td><td><span class="st"><i class="st--idle" aria-hidden="true"></i>空闲</span></td></tr>
+                <tr><td><code>SubagentStart / Stop</code></td><td class="arrow">subagent.start / end</td><td><span class="st"><i class="st--work" aria-hidden="true"></i><span class="nb">工作</span>中</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hooks-note">你<span class="nb">自己</span>的钩子照样会触发；Gexi 只是加上<span class="nb">自己</span>的。Claude Code、Codex、Amp、omp、Devin、Grok、Droid、Perch、Pi、Dim 都能按名字识别——重启后各自接着上一次<span class="nb">对话</span>。</p>
+        </div>
       </div>
     </div>
   </section>
 
-  <footer class="site-footer">
-    <div class="footer-top">
-      <p class="footer-note">用 Go、<a href="https://mygo.egoist.dev">mygo</a> 和 Ghostty 做的原生 macOS 工作区。</p>
-      <nav class="footer-nav" aria-label="页脚">
-        <a href="https://github.com/justdoswift/gexi">GitHub</a>
-        <a href="https://github.com/justdoswift/gexi/releases">发布</a>
-        <a href="https://github.com/justdoswift/gexi/blob/main/CHANGELOG.md">更新日志</a>
-        <a href="https://github.com/justdoswift/gexi/blob/main/LICENSE">MIT 许可</a>
-        <a href="../index.html" lang="en" hreflang="en">English</a>
-        <a href="#install">安装</a>
-      </nav>
+  <section class="band--ink chapter usage" id="usage" aria-labelledby="usage-title">
+    <div class="wrap">
+      <div class="chapter-head">
+        <p class="kicker"><i aria-hidden="true"></i>04 — 用量</p>
+        <h2 id="usage-title" class="display">套餐用量，一眼看清。</h2>
+        <p class="lead">Gexi 读取你添加的编码套餐，把剩余、消耗速度和<span class="nb">重置</span>时间放在<span class="nb">刘海</span>旁边。</p>
+      </div>
+
+      <div class="usage-layout">
+        <div class="desk">
+          <div class="menubar" aria-hidden="true">
+            <span class="menubar-left">
+              <span class="menubar-app"><img src="../assets/gexi-icon-32.png" width="14" height="14" alt="">Gexi</span>
+              <span class="menubar-band"><i class="u-mark">OC</i>62%</span>
+            </span>
+            <span class="notch-cut"></span>
+            <span class="menubar-right">
+              <span class="menubar-band">+8%</span>
+              <span class="menubar-time"><span class="menubar-date">12 月 4 日&nbsp;&nbsp;</span>13:53</span>
+            </span>
+          </div>
+          <div class="desk-body">
+            <div class="usage-panel" role="group" aria-label="展开的用量面板，列出 OpenCode、Vercel 和 Command Code 的额度">
+              <div class="usage-panel-head"><span>用量</span><span>12 秒前<span class="nb">更新</span>&nbsp;&nbsp;↻</span></div>
+              <div class="u-grid">
+                <div class="u-row" data-usage-row>
+                  <div class="u-row-top">
+                    <i class="u-mark">OC</i>
+                    <span class="u-name">OpenCode</span>
+                    <span class="u-plan">Go</span>
+                    <span class="u-switch" role="group" aria-label="OpenCode 窗口">
+                      <button type="button" data-period="h" aria-pressed="false">h</button>
+                      <button type="button" data-period="w" aria-pressed="false">w</button>
+                      <button type="button" data-period="m" aria-pressed="true">m</button>
+                    </span>
+                  </div>
+                  <div class="u-row-meta"><span class="u-left" data-u-left>剩余 62%</span><span class="u-pace u-pace--ok" data-u-pace>富余 8%</span></div>
+                  <div class="u-row-bottom">
+                    <span class="u-bar" data-u-bar><i style="width:38%" data-u-fill></i><u style="left:46%" data-u-mark></u></span>
+                  </div>
+                  <span class="u-reset" data-u-reset>2 小时 14 分后<span class="nb">重置</span></span>
+                </div>
+                <div class="u-row">
+                  <div class="u-row-top">
+                    <i class="u-mark">V</i>
+                    <span class="u-name">Vercel</span>
+                    <span class="u-plan">Token Pass</span>
+                  </div>
+                  <div class="u-row-meta"><span class="u-left">剩余 12%</span><span class="u-pace u-pace--over">超量 28%</span></div>
+                  <div class="u-row-bottom">
+                    <span class="u-bar u-bar--over"><i style="width:88%"></i><u style="left:60%"></u></span>
+                  </div>
+                  <span class="u-reset">6 天后<span class="nb">重置</span></span>
+                </div>
+                <div class="u-row">
+                  <div class="u-row-top">
+                    <i class="u-mark">CC</i>
+                    <span class="u-name">Command Code</span>
+                    <span class="u-plan">Max</span>
+                  </div>
+                  <div class="u-row-meta"><span class="u-left">剩余 59%</span><span class="u-pace u-pace--level">持平</span></div>
+                  <div class="u-row-bottom">
+                    <span class="u-bar"><i style="width:41%"></i><u style="left:41%"></u></span>
+                  </div>
+                  <span class="u-reset">18 天后<span class="nb">重置</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <ul class="u-notes">
+          <li class="u-note"><b>套餐</b><span>OpenCode、Ollama、Vercel、OpenKodo、DeepSeek、Command Code，或一个返回用量 JSON 的自定义接口。</span></li>
+          <li class="u-note"><b><span class="nb">进度</span></b><span>每根<span class="nb">进度</span>条上的竖线是按时间该用到的<span class="nb">位置</span>；在它<span class="nb">左边</span>是富余，越过一点是橘黄，越过很多是红色。</span></li>
+          <li class="u-note"><b><span class="nb">位置</span></b><span><span class="nb">显示</span>在<span class="nb">刘海</span>，或作为<span class="nb">菜单</span>栏<span class="nb">菜单</span>；没有<span class="nb">刘海</span>的 Mac <span class="nb">默认</span>用<span class="nb">菜单</span>栏。</span></li>
+          <li class="u-note"><b>密钥</b><span>用你填的 key <span class="nb">直接</span>向供应商读取。没有账号，也没有遥测。</span></li>
+        </ul>
+      </div>
     </div>
-    <div class="footer-mark" aria-hidden="true">
-      <span class="word" aria-hidden="true">gexi</span>
+  </section>
+
+  <section class="band--paper chapter worktrees" id="worktrees" aria-labelledby="worktrees-title">
+    <div class="wrap">
+      <div class="chapter-head">
+        <p class="kicker"><i aria-hidden="true"></i>05 — <span class="nb">工作树</span></p>
+        <h2 id="worktrees-title" class="display">从一个<span class="nb">分支</span>，到<span class="nb">合并</span>的 PR。</h2>
+        <p class="lead">点 WD，<span class="nb">窗格</span>搬进<span class="nb">自己</span>的 git worktree，从最新的 origin 切出；<span class="nb">标题</span>栏一路带着<span class="nb">分支</span>、改动和 PR。</p>
+      </div>
+
+      <div class="wt-layout" data-wt>
+        <div class="wt-stage">
+          <div class="wt-card" data-wt-card data-step="0">
+            <div class="wt-pane-head">
+              <span class="agent-dot" aria-hidden="true"></span>
+              <span class="wt-pane-title">claude</span>
+              <span class="wt-pane-path" data-wt-path>~/aurora</span>
+              <span class="wt-action" data-wt-action>WD</span>
+            </div>
+            <div class="wt-body">
+              <div class="wt-state" data-state="0">
+                <p class="wt-state-kicker">第 01 步 — <span class="nb">工作树</span></p>
+                <p class="wt-state-title">搬进<span class="nb">工作树</span></p>
+                <p>从最新的 origin 切出一份<span class="nb">干净</span>的 checkout，把<span class="nb">窗格</span>搬进去；<span class="nb">原来的</span> checkout 保持<span class="nb">干净</span>。</p>
+                <pre class="wt-code"><span class="dim"># 点窗格标题栏里的 WD</span>
+feat-pricing cut from origin/main
+pane moved into its own worktree</pre>
+              </div>
+              <div class="wt-state" data-state="1">
+                <p class="wt-state-kicker">第 02 步 — 改动</p>
+                <p class="wt-state-title"><span class="nb">标题</span>栏带<span class="nb">分支</span></p>
+                <p><span class="nb">分支</span>和改动就在<span class="nb">标题</span>栏里；点一下<span class="nb">分支</span>标签，<span class="nb">右侧</span>抽屉<span class="nb">打开</span> diff。</p>
+                <pre class="wt-code"><span class="violet">feat-pricing</span>  <span class="green">+42</span>  <span style="color:#ff9b8f">−17</span>
+src/pricing.ts        +38 −17
+src/pricing.test.ts   +4  −0</pre>
+              </div>
+              <div class="wt-state" data-state="2">
+                <p class="wt-state-kicker">第 03 步 — Pull request</p>
+                <p class="wt-state-title">先写提交<span class="nb">信息</span></p>
+                <p>由 agent 根据 diff 写好提交<span class="nb">信息</span>和 PR 描述；你<span class="nb">确认</span>后推送并创建。</p>
+                <pre class="wt-code"><span class="dim">PR</span> #128  Pricing tiers read the new plan map
+<span class="green">✓</span> pushed feat-pricing · opened pull request</pre>
+              </div>
+              <div class="wt-state" data-state="3">
+                <p class="wt-state-kicker">第 04 步 — <span class="nb">合并</span></p>
+                <p class="wt-state-title">用<span class="nb">颜色</span>给答案</p>
+                <p>绿色可<span class="nb">合并</span>，琥珀色等<span class="nb">检查</span>，红色被阻塞；<span class="nb">冲突</span>可以交给 agent 先解决。</p>
+                <div class="merge-states">
+                  <span class="label"><span class="nb">合并</span></span>
+                  <span class="merge-state merge-state--ready"><i aria-hidden="true"></i>可<span class="nb">合并</span></span>
+                  <span class="merge-state merge-state--checks"><i aria-hidden="true"></i><span class="nb">检查</span>中</span>
+                  <span class="merge-state merge-state--blocked"><i aria-hidden="true"></i>被阻塞</span>
+                </div>
+                <pre class="wt-code"><span class="green">✓</span> checks passed · 2 approvals
+<span class="green">✓</span> merged into main</pre>
+              </div>
+              <div class="wt-state" data-state="4">
+                <p class="wt-state-kicker">第 05 步 — 已归档</p>
+                <p class="wt-state-title">关掉<span class="nb">窗格</span>，回到<span class="nb">项目</span></p>
+                <p>base <span class="nb">分支</span>快进，<span class="nb">工作树</span>归档；<span class="nb">分支</span>仍可在<span class="nb">设置</span>里<span class="nb">恢复</span>。</p>
+                <pre class="wt-code"><span class="dim">$</span> git log --oneline -1 main
+a1b2c3d Merge pull request #128 from feat-pricing
+<span class="dim"># worktree archived · branch kept for recovery</span></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <ol class="wt-steps" data-wt-steps>
+          <span class="wt-line" aria-hidden="true"><i data-wt-fill></i></span>
+          <li class="wt-step" aria-current="step">
+            <span class="wt-num">01</span>
+            <h3>搬进<span class="nb">工作树</span></h3>
+            <p>从最新的 origin 切出。</p>
+          </li>
+          <li class="wt-step">
+            <span class="wt-num">02</span>
+            <h3><span class="nb">标题</span>栏带<span class="nb">分支</span></h3>
+            <p><span class="nb">分支</span>和改动，就在<span class="nb">标题</span>栏里。</p>
+          </li>
+          <li class="wt-step">
+            <span class="wt-num">03</span>
+            <h3>先写提交<span class="nb">信息</span></h3>
+            <p>由 agent 根据 diff 生成。</p>
+          </li>
+          <li class="wt-step">
+            <span class="wt-num">04</span>
+            <h3>用<span class="nb">颜色</span>给答案</h3>
+            <p>绿色可<span class="nb">合并</span>，琥珀色等<span class="nb">检查</span>，红色被阻塞；<span class="nb">冲突</span>可以交给 agent。</p>
+          </li>
+          <li class="wt-step">
+            <span class="wt-num">05</span>
+            <h3>关掉<span class="nb">窗格</span>，回到<span class="nb">项目</span></h3>
+            <p>base <span class="nb">分支</span>快进，<span class="nb">工作树</span>归档。</p>
+          </li>
+        </ol>
+      </div>
     </div>
-    <div class="footer-bottom">
-      <span>© 2026 Peng Ge。MIT 许可。</span>
-      <a class="footer-get" href="https://github.com/justdoswift/gexi/releases/latest">下载 Gexi<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 18 18 6M9 6h9v9"/></svg></a>
+  </section>
+
+  <section class="band--ink chapter install" id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <div class="chapter-head">
+        <p class="kicker"><i aria-hidden="true"></i>06 — <span class="nb">安装</span></p>
+        <h2 id="install-title" class="display"><span class="nb">安装</span> Gexi。</h2>
+        <p class="lead"><span class="nb">版本</span> 0.0.200。<span class="nb">免费</span>，MIT 许可，从签名的<span class="nb">正式版本</span><span class="nb">更新</span>。</p>
+      </div>
+
+      <div class="install-layout">
+        <div>
+          <div class="cmd-card">
+            <p class="cmd-label">一行<span class="nb">命令</span></p>
+            <div class="cmd-row">
+              <code><span class="prompt">$ </span>curl -fsSL https://github.com/justdoswift/gexi/releases/latest/download/install.sh | sh</code>
+              <button class="copy" type="button" data-copy aria-label="复制安装命令"><svg class="icon-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-1a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 4 11h1"/></svg><svg class="check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg></button>
+            </div>
+            <p class="cmd-note"><span class="nb">安装</span>到 /Applications 或 ~/Applications。Apple 芯片，macOS 13+。</p>
+          </div>
+          <div class="install-cta">
+            <a class="btn btn--light" href="https://github.com/justdoswift/gexi/releases/latest"><span class="nb">下载</span> macOS 版<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5v9M4.5 8 8 11.5 11.5 8M3 13.5h10"/></svg></a>
+            <a class="text-link" href="https://github.com/justdoswift/gexi/releases"><span><span class="nb">全部</span><span class="nb">版本</span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg></a>
+          </div>
+        </div>
+
+        <div>
+          <div class="req">
+            <h3><span class="nb">环境</span><span class="nb">要求</span></h3>
+            <ul class="req-list">
+              <li>macOS 13 或更高<span class="nb">版本</span></li>
+              <li>Apple 芯片提供签名<span class="nb">版本</span>；Intel 从<span class="nb">源码</span><span class="nb">构建</span></li>
+              <li><span class="nb">构建</span><span class="nb">需要</span> Go 1.27+，不<span class="nb">需要</span> Xcode</li>
+              <li>创建 PR 和<span class="nb">合并</span><span class="nb">需要</span>登录 GitHub CLI</li>
+            </ul>
+          </div>
+          <div class="req">
+            <h3>从<span class="nb">源码</span><span class="nb">构建</span></h3>
+            <pre class="source-build"><span class="dim">git clone https://github.com/justdoswift/gexi
+cd gexi</span>
+go tool mygo build  <span class="dim"># .app、.dmg → build/</span>
+go build -o gexi ./cmd/gexi</pre>
+            <p class="req-note"><code>go tool mygo dev</code> 启动带热重载的开发版。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="faq">
+        <div class="faq-head">
+          <h2 class="display">常见<span class="nb">问题</span>。</h2>
+          <p>README 里最常被问到的几个；<span class="nb">其他</span><span class="nb">问题</span>可以到仓库里问。</p>
+          <a class="text-link" href="https://github.com/justdoswift/gexi/issues"><span>到仓库提问</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg></a>
+        </div>
+        <div class="faq-list">
+          <details name="faq">
+            <summary><span><span class="nb">需要</span> Xcode 或 cgo 吗？</span></summary>
+            <div class="answer">不<span class="nb">需要</span>。<span class="nb">窗口</span>是 mygo 的原生<span class="nb">界面</span>，<span class="nb">终端</span>是 Ghostty 的 <code>libghostty-vt</code>；没有 cgo。<span class="nb">构建</span><span class="nb">需要</span> Go 1.27+ 和 macOS 13+。</div>
+          </details>
+          <details name="faq">
+            <summary><span>支持哪些<span class="nb">智能体</span>？</span></summary>
+            <div class="answer">任何<span class="nb">命令</span>行<span class="nb">智能体</span>都能在<span class="nb">窗格</span>里跑。Claude Code、Droid、Pi 和 Amp 会<span class="nb">自己</span>汇报生命周期；任何程序都能用 <code>gexi event</code> 上报。Claude Code、Codex、Amp、omp、Devin、Grok、Droid、Perch、Pi、Dim 可以按名字识别；重启后各自接着上一次<span class="nb">对话</span>。</div>
+          </details>
+          <details name="faq">
+            <summary><span>可以换<span class="nb">主题</span>吗？</span></summary>
+            <div class="answer">可以。Gexi 内置 41 套 Rex <span class="nb">主题</span>——14 套<span class="nb">浅色</span>、27 套<span class="nb">深色</span>——<span class="nb">浅色</span>和<span class="nb">深色</span>分别<span class="nb">选择</span>。<span class="nb">界面</span>和<span class="nb">终端</span>用同一套<span class="nb">主题</span>的<span class="nb">配色</span>，整个<span class="nb">窗口</span>一起变。</div>
+          </details>
+          <details name="faq">
+            <summary><span><span class="nb">关掉窗口</span>后 shell 会怎样？</span></summary>
+            <div class="answer"><span class="nb">继续</span><span class="nb">运行</span>。点 Dock 图标把<span class="nb">窗口</span>叫回来；<kbd>⌘Q</kbd> 才是真正<span class="nb">退出</span>。</div>
+          </details>
+          <details name="faq">
+            <summary><span><span class="nb">关闭</span>带<span class="nb">智能体</span>的<span class="nb">窗格</span>会怎样？</span></summary>
+            <div class="answer">Gexi 会先问你：<strong>放到<span class="nb">后台</span><span class="nb">运行</span></strong>，<span class="nb">或者</span><span class="nb">关闭</span>并<span class="nb">结束</span>它。</div>
+          </details>
+          <details name="faq">
+            <summary><span>能从<span class="nb">手机</span>或另一台 Mac 连到这台 Mac 吗？</span></summary>
+            <div class="answer">可以。<strong><span class="nb">设置</span> → 远程 → 允许这台 Mac 被访问</strong>会<span class="nb">显示</span>一个六位配对码。同一<span class="nb">网络</span>里的<span class="nb">手机</span>用浏览器<span class="nb">打开</span>这台 Mac 地址的 47823 端口；另一台<span class="nb">运行</span> Gexi 的 Mac 在 tailnet 里<span class="nb">选中</span>这台 Mac 并<span class="nb">输入</span>同一个配对码。配对的设备可以查看<span class="nb">会话</span>、<span class="nb">输入</span>、<span class="nb">分屏</span>或<span class="nb">关闭</span><span class="nb">窗格</span>；配对的 Mac 还可以新建<span class="nb">会话</span>，操作<span class="nb">窗格</span>的 checkout 和 PR。<span class="nb">项目</span><span class="nb">数据</span><span class="nb">留在</span>拥有它的那台 Mac 上。</div>
+          </details>
+          <details name="faq">
+            <summary><span>Intel Mac 能跑吗？</span></summary>
+            <div class="answer">从<span class="nb">源码</span>可以；签名<span class="nb">下载</span>目前只提供 Apple 芯片<span class="nb">版本</span>。</div>
+          </details>
+          <details name="faq">
+            <summary><span>真的<span class="nb">免费</span>吗？</span></summary>
+            <div class="answer">是的。MIT 许可，没有账号，没有遥测，也没有付费档。</div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="band--ink footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <p class="footer-note">用 Go、<a href="https://mygo.egoist.dev">mygo</a> 和 Ghostty <span class="nb">构建</span>的原生 macOS <span class="nb">工作</span>区。</p>
+        <nav class="footer-nav" aria-label="页脚">
+          <a href="https://github.com/justdoswift/gexi">GitHub</a>
+          <a href="https://github.com/justdoswift/gexi/releases"><span class="nb">版本</span>发布</a>
+          <a href="https://github.com/justdoswift/gexi/blob/main/CHANGELOG.md"><span class="nb">更新</span>日志</a>
+          <a href="https://github.com/justdoswift/gexi/blob/main/LICENSE">MIT 许可</a>
+          <a href="../index.html" lang="en" hreflang="en">English</a>
+          <a href="#install"><span class="nb">安装</span></a>
+        </nav>
+      </div>
+      <div class="footer-mark" aria-hidden="true"><span class="word">gexi<i></i></span></div>
+      <div class="footer-bottom">
+        <span>© 2026 Peng Ge. MIT 许可。</span>
+        <a class="footer-get" href="https://github.com/justdoswift/gexi/releases/latest">获取 Gexi<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 18 18 6M9 6h9v9"/></svg></a>
+      </div>
     </div>
   </footer>
 
 </main>
 
+<script src="../assets/vendor/gsap.min.js" defer></script>
+<script src="../assets/vendor/ScrollTrigger.min.js" defer></script>
+<script src="../assets/vendor/lenis.min.js" defer></script>
 <script src="../assets/site.js" defer></script>
 </body>
 </html>
