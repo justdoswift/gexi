@@ -72,6 +72,9 @@ function esc(s) {
   }[c]));
 }
 
+const ICON_WORK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 8h2l1.5-3.5 3 7 1.5-3.5h3"/></svg>';
+const ICON_WAIT = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>';
+
 function stopPolling() {
   if (state.timer) {
     clearInterval(state.timer);
@@ -134,10 +137,10 @@ function showPairing(message) {
       <div class="brand">gexi</div>
       <h1>${esc(L.pairTitle)}</h1>
       <p>${esc(L.pairBody)}</p>
-      <input id="code" class="code-input" type="tel" inputmode="numeric" pattern="[0-9]*"
-             maxlength="6" autocomplete="one-time-code" placeholder="000000">
+      <input id="code" class="code-input tone-input" type="tel" inputmode="numeric" pattern="[0-9]*"
+             maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="${esc(L.pairTitle)}">
       <div id="pairError" class="error">${esc(message || '')}</div>
-      <button id="pairBtn" class="primary">${esc(L.pairAction)}</button>
+      <button id="pairBtn" class="primary tone-btn" data-size="lg">${esc(L.pairAction)}</button>
     </section>`;
 
   const input = document.getElementById('code');
@@ -199,7 +202,7 @@ function showSessions() {
           <div class="title">${esc(state.host)}</div>
           <div class="subtitle">${esc(L.sessions)}</div>
         </div>
-        <button id="refresh" class="icon-btn" aria-label="${esc(L.refresh)}">⟳</button>
+        <button id="refresh" class="icon-btn tone-btn tone-touch-target" data-variant="ghost" data-size="icon-sm" aria-label="${esc(L.refresh)}">⟳</button>
       </header>
       <div id="banner" class="banner hidden"></div>
       <div id="list" class="list"></div>
@@ -244,10 +247,12 @@ function renderSessions() {
   for (const session of state.sessions) {
     const panes = panesOf(session);
     const path = panes.length ? panes[0].cwd : '';
+    const activity = activityOf(session);
+    const icon = activity === 'working' ? ICON_WORK : activity === 'waiting' ? ICON_WAIT : '';
     const row = document.createElement('div');
     row.className = 'row';
     row.innerHTML = `
-      <div class="dot ${activityOf(session)}"></div>
+      <span class="activity${activity ? ' activity--' + activity : ''}"${activity ? ` aria-label="${activity}"` : ' aria-hidden="true"'}>${icon}</span>
       <div class="main">
         <div class="name">${esc(session.title || L.session)}</div>
         <div class="path">${esc(path)}</div>
@@ -285,7 +290,7 @@ function openSession(session) {
   app.innerHTML = `
     <section class="screen">
       <header>
-        <button id="back" class="icon-btn" aria-label="${esc(L.back)}">‹</button>
+        <button id="back" class="icon-btn tone-btn tone-touch-target" data-variant="ghost" data-size="icon-sm" aria-label="${esc(L.back)}">‹</button>
         <div class="grow">
           <div class="title" id="termTitle">${esc(state.title)}</div>
           <div class="subtitle" id="termPath"></div>
@@ -297,9 +302,9 @@ function openSession(session) {
       <div class="term-scroll" id="scroll"><pre class="term" id="term"></pre></div>
       <div class="keys" id="keys"></div>
       <form class="bar" id="bar">
-        <input id="input" enterkeyhint="send" autocomplete="off" autocapitalize="off"
-               spellcheck="false" placeholder="${esc(L.inputPlaceholder)}">
-        <button type="submit">${esc(L.send)}</button>
+        <input id="input" class="tone-input" enterkeyhint="send" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="${esc(L.inputPlaceholder)}" aria-label="${esc(L.inputPlaceholder)}">
+        <button type="submit" class="tone-btn">${esc(L.send)}</button>
       </form>
     </section>`;
 
@@ -314,7 +319,9 @@ function openSession(session) {
   for (const [label, seq] of KEYS) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'key';
+    button.className = 'key tone-btn';
+    button.dataset.variant = 'secondary';
+    button.dataset.size = 'sm';
     button.textContent = label;
     button.onclick = () => sendKey(seq);
     keys.appendChild(button);
@@ -330,7 +337,9 @@ function openSession(session) {
   ]) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'key';
+    button.className = 'key tone-btn';
+    button.dataset.variant = 'secondary';
+    button.dataset.size = 'sm';
     button.textContent = label;
     button.onclick = action;
     actions.appendChild(button);
@@ -363,7 +372,9 @@ function renderPaneChips(panes) {
   for (const pane of panes) {
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = 'chip' + (pane.id === state.paneID ? ' active' : '');
+    chip.className = 'chip tone-btn' + (pane.id === state.paneID ? ' active' : '');
+    chip.dataset.variant = 'ghost';
+    chip.dataset.size = 'sm';
     chip.textContent = pane.title || pane.cwd || 'pane';
     chip.onclick = () => {
       state.paneID = pane.id;
