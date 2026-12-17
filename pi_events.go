@@ -63,6 +63,15 @@ function textOf(content: any): string {
 }
 
 export default function (pi: any) {
+	// Only a gexi pane has a window to report to. The same file is
+	// installed globally for hand-started Pi and passed with -e for the
+	// ones gexi launches; outside a pane it does nothing, and inside one
+	// the copies collapse into a single set of handlers.
+	if (!process.env.GEXI_PANE) return;
+	const g = globalThis as any;
+	if (g.__gexiPiEvents) return;
+	g.__gexiPiEvents = true;
+
 	let last = "";
 
 	pi.on("session_start", () => {
@@ -125,14 +134,46 @@ func piEventsFile() string {
 }
 
 func writePiEvents() (string, error) {
-	path := piEventsFile()
+	return writeEventsFile(piEventsFile(), piEventsTemplate)
+}
+
+// writeEventsFile writes an extension and leaves an unchanged file alone:
+// Pi watches its extensions, and rewriting the same bytes would look like a
+// reload.
+func writeEventsFile(path, content string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte(piEventsTemplate), 0o644); err != nil {
+	if old, err := os.ReadFile(path); err == nil && string(old) == content {
+		return path, nil
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// piAgentDir follows Pi's own config location: $PI_CODING_AGENT_DIR, or
+// ~/.pi/agent when it is unset.
+func piAgentDir() string {
+	if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" {
+		return dir
+	}
+	return filepath.Join(homeDir(), ".pi", "agent")
+}
+
+// piGlobalEventsFile is where Pi auto-discovers extensions for every
+// conversation on this Mac, without a flag.
+func piGlobalEventsFile() string {
+	return filepath.Join(piAgentDir(), "extensions", "gexi-events.ts")
+}
+
+// installGlobalPiEvents puts the event extension in Pi's own extensions
+// folder, so a Pi the user starts by hand inside a pane reports its turns
+// the same way one gexi launches does. The extension is inert when GEXI_PANE
+// is unset, so Pi anywhere else on the Mac is left alone.
+func installGlobalPiEvents() (string, error) {
+	return writeEventsFile(piGlobalEventsFile(), piEventsTemplate)
 }
 
 // piLaunchCommand opens a fresh Pi conversation with the event extension. If
