@@ -205,21 +205,46 @@ func resolvePi(raw string, command []string) resolvedCommand {
 	return resolvedCommand{replaceRaw(launch, command), replaceRaw(restore, command)}
 }
 
-// sweetExecutable is the sweet that ships inside the app when there is one,
-// and the sweet on PATH otherwise. The bundled pi sits next to it, which
-// sweet itself picks up.
+// sweetExecutable finds the separately installed Sweet: SWEET_BIN when set,
+// the managed install under ~/.local/share/sweet (or SWEET_INSTALL_ROOT),
+// then ~/.local/bin, and finally the sweet on PATH. Gexi does not bundle
+// Sweet; Sweet updates itself from its own release channel.
 func sweetExecutable() string {
-	if exe, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "..", "Resources", "bin", "sweet")
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate
+	if path := strings.TrimSpace(os.Getenv("SWEET_BIN")); path != "" {
+		return path
+	}
+	if root := strings.TrimSpace(os.Getenv("SWEET_INSTALL_ROOT")); root != "" {
+		if path := sweetAt(filepath.Join(root, "current", "bin", "sweet")); path != "" {
+			return path
+		}
+		return "sweet"
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "sweet"
+	}
+	for _, candidate := range []string{
+		filepath.Join(home, ".local", "share", "sweet", "current", "bin", "sweet"),
+		filepath.Join(home, ".local", "bin", "sweet"),
+	} {
+		if path := sweetAt(candidate); path != "" {
+			return path
 		}
 	}
 	return "sweet"
 }
 
-// sweetLaunchRaw is sweet's shell command word: the bundled path quoted for
-// the shell, or the bare name on PATH.
+// sweetAt is an executable Sweet at path, or "".
+func sweetAt(path string) string {
+	info, err := os.Stat(path)
+	if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		return path
+	}
+	return ""
+}
+
+// sweetLaunchRaw is sweet's shell command word: the installed path quoted
+// for the shell, or the bare name on PATH.
 func sweetLaunchRaw() string {
 	if path := sweetExecutable(); path != "sweet" {
 		return shellQuote(path)

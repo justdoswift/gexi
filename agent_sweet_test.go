@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -8,7 +10,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// isolateSweet keeps tests away from a real Sweet install and PATH state.
+func isolateSweet(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SWEET_INSTALL_ROOT", "")
+	t.Setenv("SWEET_BIN", "")
+	return home
+}
+
 func TestSweetKind(t *testing.T) {
+	isolateSweet(t)
 	if k := agentNamed("sweet"); k != agentSweet {
 		t.Errorf("agentNamed(sweet) = %q", k)
 	}
@@ -41,6 +54,7 @@ func TestSweetMarkIsLeaf(t *testing.T) {
 }
 
 func TestSweetResume(t *testing.T) {
+	isolateSweet(t)
 	fresh := resolveAgentCommand(shellCommand("sweet"))
 	if fresh.launch[2] != "sweet" {
 		t.Errorf("launch = %q, want a fresh conversation", fresh.launch[2])
@@ -64,15 +78,15 @@ func TestSweetResume(t *testing.T) {
 	}
 }
 
-// The bundled sweet lives in the app's Resources/bin; its path is quoted in
-// the shell command, and the agent detection still has to recognise it.
-func TestSweetCommandFromBundledPath(t *testing.T) {
-	path := "/Applications/Gexi Dev.app/Contents/Resources/bin/sweet"
+// Sweet is installed and updated on its own; Gexi launches the installed
+// path, and the agent detection still has to recognise it by name.
+func TestSweetCommandFromInstalledPath(t *testing.T) {
+	path := "/Users/x/.local/share/sweet/versions/0.1.0/bin/sweet"
 	if got := agentCommandName(shellQuote(path)); got != "sweet" {
 		t.Fatalf("agentCommandName = %q, want sweet", got)
 	}
 	if !paneRunsAgent(shellCommand(shellQuote(path))) {
-		t.Fatal("a bundled sweet path is not treated as an agent")
+		t.Fatal("an installed sweet path is not treated as an agent")
 	}
 	resolved := resolveAgentCommand(shellCommand(shellQuote(path)))
 	if !strings.HasSuffix(resolved.restore[2], " --continue") {
@@ -80,5 +94,56 @@ func TestSweetCommandFromBundledPath(t *testing.T) {
 	}
 	if !strings.Contains(resolved.launch[2], path) {
 		t.Fatalf("launch = %q", resolved.launch[2])
+	}
+}
+
+func writeExecutable(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSweetFindsStandaloneInstall(t *testing.T) {
+	home := isolateSweet(t)
+	root := filepath.Join(home, ".local", "share", "sweet")
+	bin := filepath.Join(root, "versions", "0.1.0", "bin", "sweet")
+	writeExecutable(t, bin)
+	if err := os.Symlink(filepath.Join("versions", "0.1.0"), filepath.Join(root, "current")); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(root, "current", "bin", "sweet")
+	if got := sweetExecutable(); got != want {
+		t.Fatalf("sweetExecutable = %q, want %q", got, want)
+	}
+	launch := agentSweet.launch()
+	if !strings.Contains(launch[2], shellQuote(want)) {
+		t.Errorf("launch = %q, want installed sweet %q", launch[2], want)
+	}
+
+	// ~/.local/bin is the launcher symlink from install.sh, and works even
+	// when that directory is not in a GUI app's PATH.
+	home2 := t.TempDir()
+	t.Setenv("HOME", home2)
+	link := filepath.Join(home2, ".local", "bin", "sweet")
+	writeExecutable(t, link)
+	if got := sweetExecutable(); got != link {
+		t.Errorf("sweetExecutable with only ~/.local/bin = %q, want %q", got, link)
+	}
+
+	// An explicit SWEET_BIN wins, and SWEET_INSTALL_ROOT keeps tests and
+	// custom installs away from the home directory.
+	t.Setenv("SWEET_BIN", "/opt/sweet/bin/sweet")
+	if got := sweetExecutable(); got != "/opt/sweet/bin/sweet" {
+		t.Errorf("SWEET_BIN override = %q", got)
+	}
+	t.Setenv("SWEET_BIN", "")
+	custom := t.TempDir()
+	t.Setenv("SWEET_INSTALL_ROOT", custom)
+	if got := sweetExecutable(); got != "sweet" {
+		t.Errorf("empty install root = %q, want bare PATH lookup", got)
 	}
 }
