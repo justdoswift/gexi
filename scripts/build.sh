@@ -10,10 +10,6 @@ cd "$(dirname "$0")/.."
 # replaced.
 scripts/release-notes.sh
 
-# The bundled sweet and the single-binary Pi live in resources/darwin-<arch>,
-# which mygo copies into Contents/Resources and signs with the app.
-scripts/build-agents.sh
-
 go tool mygo build "$@"
 
 shopt -s nullglob
