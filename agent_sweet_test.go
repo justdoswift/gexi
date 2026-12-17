@@ -163,3 +163,22 @@ func TestDetectAgentPrefersSweetOverItsPiChild(t *testing.T) {
 		t.Errorf("resume = %q, want sweet --continue", det.Resume)
 	}
 }
+
+func TestSweetResumeBySession(t *testing.T) {
+	isolateSweet(t)
+	resume := agentSweet.resume("abc123")
+	if len(resume) < 3 || resume[2] != "sweet --session "+shellQuote("abc123") {
+		t.Fatalf("resume = %q", resume)
+	}
+	det := agentFromResume(shellCommand("sweet --session abc123"))
+	if det == nil || det.Kind != agentSweet || det.SessionID != "abc123" {
+		t.Fatalf("agentFromResume = %+v", det)
+	}
+	resolved := resolveAgentCommand(shellCommand("sweet --session abc123"))
+	if resolved.restore[2] != "sweet --session abc123" {
+		t.Errorf("restore = %q, should not append --continue", resolved.restore[2])
+	}
+	if !paneRunsAgent(shellCommand("sweet --session abc123")) {
+		t.Error("sweet --session is not treated as an agent")
+	}
+}

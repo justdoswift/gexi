@@ -103,6 +103,8 @@ func (k agentKind) resume(session string) []string {
 	switch k {
 	case agentAmp:
 		return shellCommand("amp threads continue " + shellQuote(session))
+	case agentSweet:
+		return shellCommand(sweetLaunchRaw() + " --session " + shellQuote(session))
 	case agentDim:
 		return shellCommand(dimResumeCommand(session))
 	}
@@ -293,7 +295,7 @@ func agentCommandName(raw string) string {
 func resolveSweet(raw string, command []string) resolvedCommand {
 	restore := raw
 	for _, token := range strings.Fields(raw) {
-		if token == "--continue" || token == "-c" {
+		if token == "--continue" || token == "-c" || token == "--session" || strings.HasPrefix(token, "--session=") {
 			return resolvedCommand{command, command}
 		}
 	}
@@ -337,6 +339,21 @@ func agentFromResume(command []string) *agentDetection {
 	raw, ok := rawCommand(command)
 	if !ok {
 		return nil
+	}
+	if agentCommandName(raw) == "sweet" {
+		fields := strings.Fields(raw)
+		for i, field := range fields {
+			var id string
+			switch {
+			case field == "--session" && i+1 < len(fields):
+				id = strings.Trim(fields[i+1], `'"`)
+			case strings.HasPrefix(field, "--session="):
+				id = strings.Trim(strings.TrimPrefix(field, "--session="), `'"`)
+			}
+			if id != "" {
+				return &agentDetection{Kind: agentSweet, SessionID: id, Resume: command}
+			}
+		}
 	}
 	id := ampThreadID(raw)
 	if id == "" {

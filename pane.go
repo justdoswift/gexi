@@ -587,6 +587,7 @@ func connOf(p *pane) *ptyConn { return p.conn }
 func resumesAgent(command []string) bool {
 	for _, arg := range command {
 		if strings.Contains(arg, "--resume") || strings.Contains(arg, "--continue") ||
+			strings.Contains(arg, "--session ") || strings.Contains(arg, "--session=") ||
 			strings.Contains(arg, " resume") || strings.Contains(arg, "threads continue") {
 			return true
 		}
