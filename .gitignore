@@ -13,3 +13,4 @@ mygo-spike/
 .env
 .env.local
 .env.*.local
+resources/darwin-*/bin/
