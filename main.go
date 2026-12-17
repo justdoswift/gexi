@@ -102,6 +102,12 @@ func main() {
 		if err := installGlobalClaudeHooks(); err != nil {
 			log.Printf("claude hooks: %v", err)
 		}
+		// Pi auto-discovers extensions in its own config dir. This one is
+		// inert outside a gexi pane, so a pi typed into a shell pane reports
+		// its turns too, without gexi having passed -e to it.
+		if _, err := installGlobalPiEvents(); err != nil {
+			log.Printf("pi extension: %v", err)
+		}
 	}
 
 	var win *mygo.Window
