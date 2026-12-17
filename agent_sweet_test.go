@@ -81,7 +81,7 @@ func TestSweetResume(t *testing.T) {
 // Sweet is installed and updated on its own; Gexi launches the installed
 // path, and the agent detection still has to recognise it by name.
 func TestSweetCommandFromInstalledPath(t *testing.T) {
-	path := "/Users/x/.local/share/sweet/versions/0.1.0/bin/sweet"
+	path := "/Users/x/.local/share/sweet/versions/0.0.1/bin/sweet"
 	if got := agentCommandName(shellQuote(path)); got != "sweet" {
 		t.Fatalf("agentCommandName = %q, want sweet", got)
 	}
