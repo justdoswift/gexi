@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.200"
+const Version = "0.0.201"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
