@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,8 @@ func TestPiEventsExtension(t *testing.T) {
 	}
 	for _, want := range []string{
 		`import { connect } from "node:net"`,
+		`if (!process.env.GEXI_PANE) return;`,
+		`if (g.__gexiPiEvents) return;`,
 		`pi.on("session_start"`, `report("session.start")`,
 		`pi.on("input"`, `await report("turn.start", event.text)`,
 		`pi.on("agent_settled"`, `report("turn.end", last)`,
@@ -75,6 +78,45 @@ func TestPiEventsExtension(t *testing.T) {
 		if !strings.Contains(src, want) {
 			t.Errorf("extension is missing %s", want)
 		}
+	}
+}
+
+// TestPiGlobalExtension: Pi started by hand in a pane reads its extensions
+// from its own config folder. gexi writes the same extension there, gated on
+// GEXI_PANE, so typing pi anywhere else on the Mac still reports nothing.
+func TestPiGlobalExtension(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	path, err := installGlobalPiEvents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "extensions", "gexi-events.ts")
+	if path != want {
+		t.Fatalf("path = %q, want %q", path, want)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != piEventsTemplate {
+		t.Fatal("the global extension is not the gexi template")
+	}
+	// A second write with the same content leaves the file alone, so Pi's
+	// watcher does not see a reload on every app start.
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installGlobalPiEvents(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.ModTime().Equal(info.ModTime()) {
+		t.Fatal("an unchanged extension was rewritten")
 	}
 }
 
