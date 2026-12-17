@@ -604,6 +604,19 @@ func detectAgent(pgid int, fallbackCWD string) *agentDetection {
 	} else {
 		candidates = snapshotsInGroup(pgid)
 	}
+	return detectAgentInCandidates(candidates, fallbackCWD)
+}
+
+// detectAgentInCandidates turns the processes of one foreground group into
+// the agent running there. Sweet runs Pi as a child in the same group; the
+// kernel's process table is not ordered by process age, so prefer Sweet over
+// its Pi child explicitly instead of relying on which comes first.
+func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *agentDetection {
+	for _, proc := range candidates {
+		if kindOf(proc) == agentSweet {
+			return &agentDetection{Kind: agentSweet, Resume: shellCommand(sweetLaunchRaw() + " --continue")}
+		}
+	}
 	for _, proc := range candidates {
 		switch kindOf(proc) {
 		case agentClaude:
@@ -635,10 +648,8 @@ func detectAgent(pgid int, fallbackCWD string) *agentDetection {
 			// newest one there.
 			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand())}
 		case agentSweet:
-			// Sweet drives Pi over RPC in a child process; the pane's
-			// process group holds both, and sweet started first, so the
-			// candidate scan reaches it before the Pi it runs.
-			return &agentDetection{Kind: agentSweet, Resume: shellCommand(sweetLaunchRaw() + " --continue")}
+			// Already handled above, ahead of the Pi child it runs.
+			continue
 		case agentAmp:
 			// Amp remembers the last thread for a checkout; the plugin's
 			// session event replaces this with the exact thread id once the
