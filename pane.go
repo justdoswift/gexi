@@ -369,7 +369,7 @@ type pane struct {
 	// agree on it. See headerWidth.
 	headerW     float32
 	headerWPrev float32
-	ws             *workspace
+	ws          *workspace
 	// bgProject is the project whose session held this pane when it went to
 	// the background, so reattaching lands it in the same place.
 	bgProject *project
@@ -580,6 +580,7 @@ func connOf(p *pane) *ptyConn { return p.conn }
 func resumesAgent(command []string) bool {
 	for _, arg := range command {
 		if strings.Contains(arg, "--resume") || strings.Contains(arg, "--continue") ||
+			strings.Contains(arg, "--session ") || strings.Contains(arg, "--session=") ||
 			strings.Contains(arg, " resume") || strings.Contains(arg, "threads continue") {
 			return true
 		}
