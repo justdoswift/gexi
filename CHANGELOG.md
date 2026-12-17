@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.202
+
+- 新增 gexi 自己的 agent Sweet（基于 Pi）：新建会话菜单可选，带 leaf 图标；底部输入框显示模型和 token 用量，支持切换模型和思考强度，回答按 Markdown 和表格渲染，思考过程实时显示，工具调用折叠为「Ran N commands」并可点击展开。
+- Sweet 内置扩展：优化 DeepSeek 模型的思考稳定性（不再回传历史思考内容并限制思考强度），接入 ego-browser 浏览器工具和 cua-driver 电脑操作工具。
+- Sweet 与 Pi 单二进制随 app 一起分发。
+
 ## 0.0.201
 
 - 在终端里手动启动的 Pi 会话在思考和执行时，左侧会话列表也会显示加载提示。
