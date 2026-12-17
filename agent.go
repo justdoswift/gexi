@@ -27,6 +27,7 @@ const (
 	agentDroid  agentKind = "droid"
 	agentPerch  agentKind = "perch"
 	agentPi     agentKind = "pi"
+	agentSweet  agentKind = "sweet"
 	agentAmp    agentKind = "amp"
 	agentDim    agentKind = "dim"
 )
@@ -41,7 +42,7 @@ type agentDetection struct {
 // worktree session starts them. Every kind launches with its own command, so
 // the list is also the set of commands a pane can be started with.
 func agentKinds() []agentKind {
-	return []agentKind{agentClaude, agentCodex, agentAmp, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentPi, agentDim}
+	return []agentKind{agentClaude, agentCodex, agentAmp, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentPi, agentSweet, agentDim}
 }
 
 // name is the agent's product name. Chrome shows it instead of the terminal
@@ -64,6 +65,8 @@ func (k agentKind) name() string {
 		return "Perch"
 	case agentPi:
 		return "Pi"
+	case agentSweet:
+		return "Sweet"
 	case agentAmp:
 		return "Amp"
 	case agentDim:
@@ -81,6 +84,8 @@ func (k agentKind) launch() []string {
 		return shellCommand(piLaunchCommand())
 	case agentDim:
 		return shellCommand(dimCommand)
+	case agentSweet:
+		return shellCommand(sweetLaunchRaw())
 	case agentClaude, agentCodex, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentAmp:
 		return shellCommand(string(k))
 	}
@@ -116,7 +121,7 @@ func resolveAgentCommand(command []string) resolvedCommand {
 	if !ok {
 		return resolvedCommand{command, command}
 	}
-	switch filepath.Base(firstToken(raw)) {
+	switch agentCommandName(raw) {
 	case "claude":
 		return resolveClaude(raw, command)
 	case "codex":
@@ -125,6 +130,8 @@ func resolveAgentCommand(command []string) resolvedCommand {
 		return resolveContinuing(raw, command, "--continue", "--continue", "-c")
 	case "pi":
 		return resolvePi(raw, command)
+	case "sweet":
+		return resolveSweet(raw, command)
 	case "amp":
 		return resolveAmp(raw, command)
 	case "droid":
@@ -196,6 +203,77 @@ func resolvePi(raw string, command []string) resolvedCommand {
 		restore = strings.TrimSpace(launch + " --continue")
 	}
 	return resolvedCommand{replaceRaw(launch, command), replaceRaw(restore, command)}
+}
+
+// sweetExecutable is the sweet that ships inside the app when there is one,
+// and the sweet on PATH otherwise. The bundled pi sits next to it, which
+// sweet itself picks up.
+func sweetExecutable() string {
+	if exe, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(exe), "..", "Resources", "bin", "sweet")
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return "sweet"
+}
+
+// sweetLaunchRaw is sweet's shell command word: the bundled path quoted for
+// the shell, or the bare name on PATH.
+func sweetLaunchRaw() string {
+	if path := sweetExecutable(); path != "sweet" {
+		return shellQuote(path)
+	}
+	return "sweet"
+}
+
+// agentCommandName is the first command word of a shell command, unquoted,
+// so an agent launched from a quoted path is still recognised by name.
+func agentCommandName(raw string) string {
+	raw = strings.TrimSpace(raw)
+	var tok string
+	switch {
+	case strings.HasPrefix(raw, "'"):
+		// A shell single-quoted word: '...' with '\'' for an embedded quote.
+		rest := raw[1:]
+		var b strings.Builder
+		for len(rest) > 0 {
+			if rest[0] == '\'' {
+				if strings.HasPrefix(rest, `'\''`) {
+					b.WriteByte('\'')
+					rest = rest[4:]
+					continue
+				}
+				break
+			}
+			b.WriteByte(rest[0])
+			rest = rest[1:]
+		}
+		tok = b.String()
+	case strings.HasPrefix(raw, `"`):
+		if i := strings.IndexByte(raw[1:], '"'); i >= 0 {
+			tok = raw[1 : 1+i]
+		} else {
+			tok = raw[1:]
+		}
+	default:
+		tok = firstToken(raw)
+	}
+	return filepath.Base(tok)
+}
+
+// resolveSweet starts sweet as typed and restores the newest conversation in
+// the pane's directory with --continue. Sweet keeps its conversation in Pi's
+// session store, so --continue is all the pane needs to bring it back.
+func resolveSweet(raw string, command []string) resolvedCommand {
+	restore := raw
+	for _, token := range strings.Fields(raw) {
+		if token == "--continue" || token == "-c" {
+			return resolvedCommand{command, command}
+		}
+	}
+	restore = strings.TrimSpace(raw + " --continue")
+	return resolvedCommand{replaceRaw(raw, command), replaceRaw(restore, command)}
 }
 
 // resolveAmp starts Amp as the user typed it and restores the newest thread
@@ -332,7 +410,7 @@ func paneRunsAgent(command []string) bool {
 	if !ok {
 		return false
 	}
-	return agentNamed(filepath.Base(firstToken(raw))) != ""
+	return agentNamed(agentCommandName(raw)) != ""
 }
 
 // stopAgentGroup ends the process group an agent runs in, so git can move
@@ -531,6 +609,11 @@ func detectAgent(pgid int, fallbackCWD string) *agentDetection {
 			// Pi also keys sessions by directory, and --continue picks the
 			// newest one there.
 			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand())}
+		case agentSweet:
+			// Sweet drives Pi over RPC in a child process; the pane's
+			// process group holds both, and sweet started first, so the
+			// candidate scan reaches it before the Pi it runs.
+			return &agentDetection{Kind: agentSweet, Resume: shellCommand(sweetLaunchRaw() + " --continue")}
 		case agentAmp:
 			// Amp remembers the last thread for a checkout; the plugin's
 			// session event replaces this with the exact thread id once the
@@ -641,6 +724,8 @@ func agentNamed(name string) agentKind {
 		return agentPerch
 	case name == "pi":
 		return agentPi
+	case name == "sweet":
+		return agentSweet
 	case name == "amp":
 		return agentAmp
 	case name == "dima", name == "dimcode", name == "dim-nightly":

@@ -92,6 +92,10 @@ func agentLogoSource(kind agentKind, tk tokens) ui.ImageSource {
 		return logoSource(string(kind), claudeBrand)
 	case agentPerch:
 		return logoSource(string(kind), perchBrand)
+	case agentSweet:
+		// Sweet's mark is SF Symbols' leaf, rendered as a template glyph
+		// like the chrome's icons, so it takes the pane's text colour.
+		return iconSource("leaf", colorHex(tk.Foreground))
 	}
 	return logoSource(string(kind), colorHex(tk.Foreground))
 }
@@ -107,6 +111,18 @@ func agentMenuIcon(kind agentKind) *mygo.MenuIcon {
 	key := "agent:" + string(kind)
 	if v, ok := menuIconCache.Load(key); ok {
 		return v.(*mygo.MenuIcon)
+	}
+	if kind == agentSweet {
+		raw, err := iconFiles.ReadFile("icons/leaf.png")
+		if err != nil {
+			return nil
+		}
+		icon, err := mygo.NewMenuIcon(raw, true)
+		if err != nil {
+			return nil
+		}
+		menuIconCache.Store(key, icon)
+		return icon
 	}
 	mark, ok := logoMarks[string(kind)]
 	if !ok {
