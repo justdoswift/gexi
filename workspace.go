@@ -198,6 +198,10 @@ type workspace struct {
 	sweetCheckErr   string
 	sweetActionErr  string
 	sweetNotice     string
+	// The Agent page's Sweet activity: the aggregate of the session summaries
+	// Sweet writes under its log directory, and whether it was read yet.
+	sweetStats      sweetStats
+	sweetStatsReady bool
 	// themeQuery filters the Themes page; themeScroll keeps where each
 	// appearance's carousel is, and themeQuerySeen notices a new query so
 	// both start from the beginning.
