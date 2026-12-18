@@ -144,10 +144,37 @@ func resolveSweetAssetURL(manifestURL, asset string) (string, error) {
 	return base.ResolveReference(u).String(), nil
 }
 
+// sweetProgressWriter reports the whole-percent progress of a download as
+// bytes pass through it, so the Agent row can show measured progress instead
+// of an indefinite spinner. It never reports the same percentage twice.
+type sweetProgressWriter struct {
+	w       io.Writer
+	total   int64
+	done    int64
+	percent int
+	report  func(int)
+}
+
+func (p *sweetProgressWriter) Write(b []byte) (int, error) {
+	n, err := p.w.Write(b)
+	p.done += int64(n)
+	if p.report != nil && p.total > 0 {
+		percent := int(p.done * 100 / p.total)
+		if percent > 100 {
+			percent = 100
+		}
+		if percent != p.percent {
+			p.percent = percent
+			p.report(percent)
+		}
+	}
+	return n, err
+}
+
 // downloadSweetRelease saves the archive into dest and fails unless it has
 // the manifest's size and SHA-256: a partial or altered archive is never
-// unpacked.
-func downloadSweetRelease(m sweetRelease, manifestURL, dest string) error {
+// unpacked. progress, when not nil, receives whole percentages from 0 to 100.
+func downloadSweetRelease(m sweetRelease, manifestURL, dest string, progress func(int)) error {
 	assetURL, err := resolveSweetAssetURL(manifestURL, m.URL)
 	if err != nil {
 		return err
@@ -169,7 +196,12 @@ func downloadSweetRelease(m sweetRelease, manifestURL, dest string) error {
 		return err
 	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, m.Size+1))
+	writer := io.MultiWriter(f, h)
+	tracked := &sweetProgressWriter{w: writer, total: m.Size, percent: -1, report: progress}
+	if progress != nil {
+		progress(0)
+	}
+	n, copyErr := io.Copy(tracked, io.LimitReader(resp.Body, m.Size+1))
 	closeErr := f.Close()
 	if copyErr != nil {
 		return fmt.Errorf("downloading Sweet %s: %w", m.Version, copyErr)
@@ -482,7 +514,7 @@ func (w *workspace) runSweetInstall() {
 			return
 		}
 		w.agentOnMain(func() {
-			w.sweetProgress = locales.SettingsSweetDownloading()
+			w.sweetProgress = locales.SettingsSweetDownloadingPercent("0")
 			w.invalidateSettings()
 		})
 		work, e := os.MkdirTemp("", "gexi-sweet-*")
@@ -492,7 +524,12 @@ func (w *workspace) runSweetInstall() {
 		}
 		defer os.RemoveAll(work)
 		archive := filepath.Join(work, "sweet.tar.gz")
-		if e := downloadSweetRelease(release, manifestURL, archive); e != nil {
+		if e := downloadSweetRelease(release, manifestURL, archive, func(percent int) {
+			w.agentOnMain(func() {
+				w.sweetProgress = locales.SettingsSweetDownloadingPercent(strconv.Itoa(percent))
+				w.invalidateSettings()
+			})
+		}); e != nil {
 			err = e
 			return
 		}
@@ -569,6 +606,7 @@ func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
 			})
 		}
 	})
+	w.sweetStatsSection(c, tk)
 }
 
 func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
@@ -584,12 +622,25 @@ func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
 		ui.Spacer(c)
 		switch {
 		case w.sweetInstalling:
-			settingProgressSlot(c, tk, title, w.sweetProgress)
+			settingStatusSlot(c, tk, title, w.sweetProgress)
 		case w.sweetChecking:
-			settingProgressSlot(c, tk, title, locales.SettingsSweetChecking())
+			settingStatusSlot(c, tk, title, locales.SettingsSweetChecking())
 		default:
 			label, action := w.sweetAgentAction()
 			settingActionSlot(c, tk, title, label, action)
 		}
+	})
+}
+
+// settingStatusSlot is the Agent row's working state: the step or download
+// percentage as text, without the spinner settingProgressSlot draws. An
+// update that reports measured progress should not also look like an
+// indefinite loading mark.
+func settingStatusSlot(c *ui.Context, tk tokens, id, status string) {
+	settingControlSlot(c, id, "progress", func() {
+		ui.Row(c).Height(28).Shrink(0).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, status).FontSize(12).TextColor(tk.MutedForeground).
+				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
+		})
 	})
 }

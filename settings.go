@@ -290,6 +290,7 @@ func (w *workspace) openSettings() {
 	// opening on the Agent page reads them again too.
 	if w.settingsTab == settingsAgents {
 		w.refreshSweet()
+		w.refreshSweetStats()
 	}
 	if w.settingsWin != nil {
 		w.settingsWin.Show()
@@ -448,6 +449,7 @@ func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
 		w.settingsTab = i
 		if i == settingsAgents {
 			w.refreshSweet()
+			w.refreshSweetStats()
 		}
 		w.invalidateSettings()
 	}

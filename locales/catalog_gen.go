@@ -954,6 +954,230 @@ func (msgs Messages) SettingsSweetNoticeUpdated(version string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetNoticeUpdated", map[string]any{"version": version})
 }
 
+// SettingsSweetDownloadingPercent says "Downloading {percent}%"
+// in the language the app shows.
+func SettingsSweetDownloadingPercent(percent string) string {
+	return In(i18n.Locale()).SettingsSweetDownloadingPercent(percent)
+}
+
+// SettingsSweetDownloadingPercent says "Downloading {percent}%"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetDownloadingPercent(percent string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetDownloadingPercent", map[string]any{"percent": percent})
+}
+
+// SettingsSweetStats says "Sweet activity"
+// in the language the app shows.
+func SettingsSweetStats() string { return In(i18n.Locale()).SettingsSweetStats() }
+
+// SettingsSweetStats says "Sweet activity"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStats() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStats", nil)
+}
+
+// SettingsSweetStatsReadFailed says "Could not read Sweet's statistics: {error}"
+// in the language the app shows.
+func SettingsSweetStatsReadFailed(error string) string {
+	return In(i18n.Locale()).SettingsSweetStatsReadFailed(error)
+}
+
+// SettingsSweetStatsReadFailed says "Could not read Sweet's statistics: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsReadFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsReadFailed", map[string]any{"error": error})
+}
+
+// SettingsSweetStatsNoSessions says "No Sweet sessions recorded yet. Run Sweet and its requests, tools and tasks will show up here."
+// in the language the app shows.
+func SettingsSweetStatsNoSessions() string { return In(i18n.Locale()).SettingsSweetStatsNoSessions() }
+
+// SettingsSweetStatsNoSessions says "No Sweet sessions recorded yet. Run Sweet and its requests, tools and tasks will show up here."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsNoSessions() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsNoSessions", nil)
+}
+
+// SettingsSweetStatsSessions says "Sessions"
+// in the language the app shows.
+func SettingsSweetStatsSessions() string { return In(i18n.Locale()).SettingsSweetStatsSessions() }
+
+// SettingsSweetStatsSessions says "Sessions"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsSessions() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsSessions", nil)
+}
+
+// SettingsSweetStatsCalls says "Operations"
+// in the language the app shows.
+func SettingsSweetStatsCalls() string { return In(i18n.Locale()).SettingsSweetStatsCalls() }
+
+// SettingsSweetStatsCalls says "Operations"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsCalls() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsCalls", nil)
+}
+
+// SettingsSweetStatsCallsValue says "{count} calls · {failed} failed ({rate}) · total {time}"
+// in the language the app shows.
+func SettingsSweetStatsCallsValue(count string, failed string, rate string, time_ string) string {
+	return In(i18n.Locale()).SettingsSweetStatsCallsValue(count, failed, rate, time_)
+}
+
+// SettingsSweetStatsCallsValue says "{count} calls · {failed} failed ({rate}) · total {time}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsCallsValue(count string, failed string, rate string, time_ string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsCallsValue", map[string]any{"count": count, "failed": failed, "rate": rate, "time": time_})
+}
+
+// SettingsSweetStatsTasks says "Tasks"
+// in the language the app shows.
+func SettingsSweetStatsTasks() string { return In(i18n.Locale()).SettingsSweetStatsTasks() }
+
+// SettingsSweetStatsTasks says "Tasks"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTasks() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTasks", nil)
+}
+
+// SettingsSweetStatsTasksValue says "{count} tasks · {failed} failed · total {time}"
+// in the language the app shows.
+func SettingsSweetStatsTasksValue(count string, failed string, time_ string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTasksValue(count, failed, time_)
+}
+
+// SettingsSweetStatsTasksValue says "{count} tasks · {failed} failed · total {time}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTasksValue(count string, failed string, time_ string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksValue", map[string]any{"count": count, "failed": failed, "time": time_})
+}
+
+// SettingsSweetStatsTraceLogs says "Trace logs"
+// in the language the app shows.
+func SettingsSweetStatsTraceLogs() string { return In(i18n.Locale()).SettingsSweetStatsTraceLogs() }
+
+// SettingsSweetStatsTraceLogs says "Trace logs"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTraceLogs() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTraceLogs", nil)
+}
+
+// SettingsSweetStatsRefresh says "Refresh"
+// in the language the app shows.
+func SettingsSweetStatsRefresh() string { return In(i18n.Locale()).SettingsSweetStatsRefresh() }
+
+// SettingsSweetStatsRefresh says "Refresh"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsRefresh() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsRefresh", nil)
+}
+
+// SettingsSweetStatsOpenLogs says "Open logs"
+// in the language the app shows.
+func SettingsSweetStatsOpenLogs() string { return In(i18n.Locale()).SettingsSweetStatsOpenLogs() }
+
+// SettingsSweetStatsOpenLogs says "Open logs"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsOpenLogs() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsOpenLogs", nil)
+}
+
+// SettingsSweetStatsSlowest says "Slowest operations"
+// in the language the app shows.
+func SettingsSweetStatsSlowest() string { return In(i18n.Locale()).SettingsSweetStatsSlowest() }
+
+// SettingsSweetStatsSlowest says "Slowest operations"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsSlowest() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsSlowest", nil)
+}
+
+// SettingsSweetStatsFailures says "Failure hotspots"
+// in the language the app shows.
+func SettingsSweetStatsFailures() string { return In(i18n.Locale()).SettingsSweetStatsFailures() }
+
+// SettingsSweetStatsFailures says "Failure hotspots"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsFailures() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsFailures", nil)
+}
+
+// SettingsSweetStatsNoFailures says "No failed operations recorded."
+// in the language the app shows.
+func SettingsSweetStatsNoFailures() string { return In(i18n.Locale()).SettingsSweetStatsNoFailures() }
+
+// SettingsSweetStatsNoFailures says "No failed operations recorded."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsNoFailures() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsNoFailures", nil)
+}
+
+// SettingsSweetStatsLongestTasks says "Longest tasks"
+// in the language the app shows.
+func SettingsSweetStatsLongestTasks() string {
+	return In(i18n.Locale()).SettingsSweetStatsLongestTasks()
+}
+
+// SettingsSweetStatsLongestTasks says "Longest tasks"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsLongestTasks() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsLongestTasks", nil)
+}
+
+// SettingsSweetStatsNoPrompt says "(no prompt)"
+// in the language the app shows.
+func SettingsSweetStatsNoPrompt() string { return In(i18n.Locale()).SettingsSweetStatsNoPrompt() }
+
+// SettingsSweetStatsNoPrompt says "(no prompt)"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsNoPrompt() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsNoPrompt", nil)
+}
+
+// SettingsSweetStatsTaskOk says "succeeded"
+// in the language the app shows.
+func SettingsSweetStatsTaskOk() string { return In(i18n.Locale()).SettingsSweetStatsTaskOk() }
+
+// SettingsSweetStatsTaskOk says "succeeded"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTaskOk() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTaskOk", nil)
+}
+
+// SettingsSweetStatsTaskFailed says "failed"
+// in the language the app shows.
+func SettingsSweetStatsTaskFailed() string { return In(i18n.Locale()).SettingsSweetStatsTaskFailed() }
+
+// SettingsSweetStatsTaskFailed says "failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTaskFailed() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTaskFailed", nil)
+}
+
+// SettingsSweetStatsTaskDetail says "{status} · total {time} · {when}"
+// in the language the app shows.
+func SettingsSweetStatsTaskDetail(status string, time_ string, when string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTaskDetail(status, time_, when)
+}
+
+// SettingsSweetStatsTaskDetail says "{status} · total {time} · {when}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTaskDetail(status string, time_ string, when string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTaskDetail", map[string]any{"status": status, "time": time_, "when": when})
+}
+
+// SettingsSweetStatsOpDetail says "{count} calls · avg {avg} · max {max} · failed {failures} ({rate})"
+// in the language the app shows.
+func SettingsSweetStatsOpDetail(count string, avg string, max string, failures string, rate string) string {
+	return In(i18n.Locale()).SettingsSweetStatsOpDetail(count, avg, max, failures, rate)
+}
+
+// SettingsSweetStatsOpDetail says "{count} calls · avg {avg} · max {max} · failed {failures} ({rate})"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsOpDetail(count string, avg string, max string, failures string, rate string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsOpDetail", map[string]any{"count": count, "avg": avg, "max": max, "failures": failures, "rate": rate})
+}
+
 // SettingsGeneralSessions says "Sessions"
 // in the language the app shows.
 func SettingsGeneralSessions() string { return In(i18n.Locale()).SettingsGeneralSessions() }

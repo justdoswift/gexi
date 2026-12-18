@@ -69,6 +69,7 @@ func isolateSweetInstall(t *testing.T) (home, root, binDir string) {
 	t.Setenv("SWEET_INSTALL_ROOT", root)
 	t.Setenv("SWEET_BIN_DIR", binDir)
 	t.Setenv("SWEET_BIN", "")
+	t.Setenv("SWEET_LOG_DIR", filepath.Join(root, "logs"))
 	return home, root, binDir
 }
 
@@ -115,9 +116,9 @@ func TestAgentPageSweetStates(t *testing.T) {
 	wantTexts(tester, locales.SettingsSweetChecking())
 	w.sweetChecking = false
 
-	w.sweetInstalling, w.sweetProgress = true, locales.SettingsSweetDownloading()
+	w.sweetInstalling, w.sweetProgress = true, locales.SettingsSweetDownloadingPercent("42")
 	tester = render()
-	wantTexts(tester, locales.SettingsSweetDownloading())
+	wantTexts(tester, locales.SettingsSweetDownloadingPercent("42"))
 	w.sweetInstalling = false
 
 	w.sweetNotice = locales.SettingsSweetNoticeUpdated("0.0.4")
