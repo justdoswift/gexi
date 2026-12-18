@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.208
+
+- 设置 › Agent 更新 Sweet 时改为显示下载百分比，不再显示转圈加载。
+- 设置 › Agent 新增运行统计：可查看 Sweet 的调用次数、失败率、最慢操作和最耗时任务，并可打开日志查看完整 trace。
+
 ## 0.0.207
 
 - 修复设置 › Agent 更新 Sweet 时提示「unexpected entry」并失败的问题。
