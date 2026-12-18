@@ -746,6 +746,214 @@ func (msgs Messages) SettingsUsage() string {
 	return Catalog.Format(msgs.locale, "settingsUsage", nil)
 }
 
+// SettingsAgent says "Agent"
+// in the language the app shows.
+func SettingsAgent() string { return In(i18n.Locale()).SettingsAgent() }
+
+// SettingsAgent says "Agent"
+// in the language of msgs.
+func (msgs Messages) SettingsAgent() string {
+	return Catalog.Format(msgs.locale, "settingsAgent", nil)
+}
+
+// SettingsAgentAgents says "Agents"
+// in the language the app shows.
+func SettingsAgentAgents() string { return In(i18n.Locale()).SettingsAgentAgents() }
+
+// SettingsAgentAgents says "Agents"
+// in the language of msgs.
+func (msgs Messages) SettingsAgentAgents() string {
+	return Catalog.Format(msgs.locale, "settingsAgentAgents", nil)
+}
+
+// SettingsSweet says "Sweet"
+// in the language the app shows.
+func SettingsSweet() string { return In(i18n.Locale()).SettingsSweet() }
+
+// SettingsSweet says "Sweet"
+// in the language of msgs.
+func (msgs Messages) SettingsSweet() string {
+	return Catalog.Format(msgs.locale, "settingsSweet", nil)
+}
+
+// SettingsSweetNotInstalled says "Not installed"
+// in the language the app shows.
+func SettingsSweetNotInstalled() string { return In(i18n.Locale()).SettingsSweetNotInstalled() }
+
+// SettingsSweetNotInstalled says "Not installed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetNotInstalled() string {
+	return Catalog.Format(msgs.locale, "settingsSweetNotInstalled", nil)
+}
+
+// SettingsSweetNotInstalledLatest says "Not installed · Latest {version}"
+// in the language the app shows.
+func SettingsSweetNotInstalledLatest(version string) string {
+	return In(i18n.Locale()).SettingsSweetNotInstalledLatest(version)
+}
+
+// SettingsSweetNotInstalledLatest says "Not installed · Latest {version}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetNotInstalledLatest(version string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetNotInstalledLatest", map[string]any{"version": version})
+}
+
+// SettingsSweetVersion says "Version {version}"
+// in the language the app shows.
+func SettingsSweetVersion(version string) string {
+	return In(i18n.Locale()).SettingsSweetVersion(version)
+}
+
+// SettingsSweetVersion says "Version {version}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetVersion(version string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetVersion", map[string]any{"version": version})
+}
+
+// SettingsSweetAvailable says "Version {current} → {latest}"
+// in the language the app shows.
+func SettingsSweetAvailable(current string, latest string) string {
+	return In(i18n.Locale()).SettingsSweetAvailable(current, latest)
+}
+
+// SettingsSweetAvailable says "Version {current} → {latest}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetAvailable(current string, latest string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetAvailable", map[string]any{"current": current, "latest": latest})
+}
+
+// SettingsSweetUpToDate says "Version {version} · Up to date"
+// in the language the app shows.
+func SettingsSweetUpToDate(version string) string {
+	return In(i18n.Locale()).SettingsSweetUpToDate(version)
+}
+
+// SettingsSweetUpToDate says "Version {version} · Up to date"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetUpToDate(version string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetUpToDate", map[string]any{"version": version})
+}
+
+// SettingsSweetInstall says "Install"
+// in the language the app shows.
+func SettingsSweetInstall() string { return In(i18n.Locale()).SettingsSweetInstall() }
+
+// SettingsSweetInstall says "Install"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetInstall() string {
+	return Catalog.Format(msgs.locale, "settingsSweetInstall", nil)
+}
+
+// SettingsSweetUpdate says "Update"
+// in the language the app shows.
+func SettingsSweetUpdate() string { return In(i18n.Locale()).SettingsSweetUpdate() }
+
+// SettingsSweetUpdate says "Update"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetUpdate() string {
+	return Catalog.Format(msgs.locale, "settingsSweetUpdate", nil)
+}
+
+// SettingsSweetCheckAgain says "Check again"
+// in the language the app shows.
+func SettingsSweetCheckAgain() string { return In(i18n.Locale()).SettingsSweetCheckAgain() }
+
+// SettingsSweetCheckAgain says "Check again"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetCheckAgain() string {
+	return Catalog.Format(msgs.locale, "settingsSweetCheckAgain", nil)
+}
+
+// SettingsSweetChecking says "Checking…"
+// in the language the app shows.
+func SettingsSweetChecking() string { return In(i18n.Locale()).SettingsSweetChecking() }
+
+// SettingsSweetChecking says "Checking…"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetChecking() string {
+	return Catalog.Format(msgs.locale, "settingsSweetChecking", nil)
+}
+
+// SettingsSweetDownloading says "Downloading…"
+// in the language the app shows.
+func SettingsSweetDownloading() string { return In(i18n.Locale()).SettingsSweetDownloading() }
+
+// SettingsSweetDownloading says "Downloading…"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetDownloading() string {
+	return Catalog.Format(msgs.locale, "settingsSweetDownloading", nil)
+}
+
+// SettingsSweetInstalling says "Installing…"
+// in the language the app shows.
+func SettingsSweetInstalling() string { return In(i18n.Locale()).SettingsSweetInstalling() }
+
+// SettingsSweetInstalling says "Installing…"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetInstalling() string {
+	return Catalog.Format(msgs.locale, "settingsSweetInstalling", nil)
+}
+
+// SettingsSweetCheckFailed says "Could not check for updates: {error}"
+// in the language the app shows.
+func SettingsSweetCheckFailed(error string) string {
+	return In(i18n.Locale()).SettingsSweetCheckFailed(error)
+}
+
+// SettingsSweetCheckFailed says "Could not check for updates: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetCheckFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetCheckFailed", map[string]any{"error": error})
+}
+
+// SettingsSweetInstallFailed says "Could not install Sweet: {error}"
+// in the language the app shows.
+func SettingsSweetInstallFailed(error string) string {
+	return In(i18n.Locale()).SettingsSweetInstallFailed(error)
+}
+
+// SettingsSweetInstallFailed says "Could not install Sweet: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetInstallFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetInstallFailed", map[string]any{"error": error})
+}
+
+// SettingsSweetUpdateFailed says "Could not update Sweet: {error}"
+// in the language the app shows.
+func SettingsSweetUpdateFailed(error string) string {
+	return In(i18n.Locale()).SettingsSweetUpdateFailed(error)
+}
+
+// SettingsSweetUpdateFailed says "Could not update Sweet: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetUpdateFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetUpdateFailed", map[string]any{"error": error})
+}
+
+// SettingsSweetNoticeInstalled says "Installed Sweet {version}."
+// in the language the app shows.
+func SettingsSweetNoticeInstalled(version string) string {
+	return In(i18n.Locale()).SettingsSweetNoticeInstalled(version)
+}
+
+// SettingsSweetNoticeInstalled says "Installed Sweet {version}."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetNoticeInstalled(version string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetNoticeInstalled", map[string]any{"version": version})
+}
+
+// SettingsSweetNoticeUpdated says "Updated Sweet to {version}. Restart open Sweet panes to use it."
+// in the language the app shows.
+func SettingsSweetNoticeUpdated(version string) string {
+	return In(i18n.Locale()).SettingsSweetNoticeUpdated(version)
+}
+
+// SettingsSweetNoticeUpdated says "Updated Sweet to {version}. Restart open Sweet panes to use it."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetNoticeUpdated(version string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetNoticeUpdated", map[string]any{"version": version})
+}
+
 // SettingsGeneralSessions says "Sessions"
 // in the language the app shows.
 func SettingsGeneralSessions() string { return In(i18n.Locale()).SettingsGeneralSessions() }

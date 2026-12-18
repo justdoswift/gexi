@@ -253,6 +253,7 @@ func (s appSettings) islandMoney() bool {
 const (
 	settingsGeneral = iota
 	settingsUsage
+	settingsAgents
 	settingsThemes
 	settingsNotifications
 	settingsRemote
@@ -269,6 +270,7 @@ var settingsTabs = []struct {
 }{
 	{"setting", locales.SettingsGeneral},
 	{"chart", locales.SettingsUsage},
+	{"leaf", locales.SettingsAgent},
 	{"themes", locales.SettingsThemes},
 	{"bell", locales.SettingsNotifications},
 	{"monitor", locales.SettingsRemote},
@@ -284,6 +286,11 @@ func (w *workspace) openSettings() {
 	// The checkouts on disk change outside this window, so each open reads
 	// them again rather than trusting the last visit.
 	w.worktreesScanned = false
+	// Sweet's releases and install can change while the window is closed, so
+	// opening on the Agent page reads them again too.
+	if w.settingsTab == settingsAgents {
+		w.refreshSweet()
+	}
 	if w.settingsWin != nil {
 		w.settingsWin.Show()
 		w.settingsWin.Focus()
@@ -439,6 +446,9 @@ func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
 			return
 		}
 		w.settingsTab = i
+		if i == settingsAgents {
+			w.refreshSweet()
+		}
 		w.invalidateSettings()
 	}
 	row.OnClick(pick).Children(func() {
@@ -471,6 +481,8 @@ func (w *workspace) settingsPage(c *ui.Context, tk tokens) {
 	switch w.settingsTab {
 	case settingsUsage:
 		w.usagePage(c, tk)
+	case settingsAgents:
+		w.agentsPage(c, tk)
 	case settingsThemes:
 		w.themesPage(c, tk)
 	case settingsNotifications:
@@ -1717,9 +1729,14 @@ func (w *workspace) settingRowView(c *ui.Context, tk tokens, row settingRow) {
 // title/detail pair, no switch to hold.
 func (w *workspace) settingActionView(c *ui.Context, tk tokens, title, detail, label string, action func()) {
 	w.settingActionRow(c, tk, title, detail, func() {
-		settingControlSlot(c, title, "action", func() {
-			outlineButton(c, tk, label, action)
-		})
+		settingActionSlot(c, tk, title, label, action)
+	})
+}
+
+// settingActionSlot is the button form of a setting row's control.
+func settingActionSlot(c *ui.Context, tk tokens, id, label string, action func()) {
+	settingControlSlot(c, id, "action", func() {
+		outlineButton(c, tk, label, action)
 	})
 }
 
@@ -1728,12 +1745,18 @@ func (w *workspace) settingActionView(c *ui.Context, tk tokens, title, detail, l
 // a while says where it is instead of looking stuck.
 func (w *workspace) settingProgressView(c *ui.Context, tk tokens, title, detail, progress string) {
 	w.settingActionRow(c, tk, title, detail, func() {
-		settingControlSlot(c, title, "progress", func() {
-			ui.Row(c).Height(28).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
-				worktreeSpinner(c, tk, progress)
-				ui.Text(c, progress).FontSize(12).TextColor(tk.MutedForeground).
-					SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
-			})
+		settingProgressSlot(c, tk, title, progress)
+	})
+}
+
+// settingProgressSlot is the spinner-and-step form of a setting row's
+// control while its action runs.
+func settingProgressSlot(c *ui.Context, tk tokens, id, progress string) {
+	settingControlSlot(c, id, "progress", func() {
+		ui.Row(c).Height(28).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			worktreeSpinner(c, tk, progress)
+			ui.Text(c, progress).FontSize(12).TextColor(tk.MutedForeground).
+				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})
 }

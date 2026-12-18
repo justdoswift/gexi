@@ -210,7 +210,8 @@ func resolvePi(raw string, command []string) resolvedCommand {
 // sweetExecutable finds the separately installed Sweet: SWEET_BIN when set,
 // the managed install under ~/.local/share/sweet (or SWEET_INSTALL_ROOT),
 // then ~/.local/bin, and finally the sweet on PATH. Gexi does not bundle
-// Sweet; Sweet updates itself from its own release channel.
+// Sweet; Settings › Agent installs and updates it from its own release
+// channel.
 func sweetExecutable() string {
 	if path := strings.TrimSpace(os.Getenv("SWEET_BIN")); path != "" {
 		return path

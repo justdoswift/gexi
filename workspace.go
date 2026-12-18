@@ -187,6 +187,17 @@ type workspace struct {
 	settingsShown bool
 	// settingsTab is the page the settings window shows.
 	settingsTab int
+	// The Agent page's Sweet state: the installed and newest release
+	// versions, whether a check or an install is running, the step the
+	// install is on, and the last error or confirmation the row shows.
+	sweetInstalled  string
+	sweetLatest     string
+	sweetChecking   bool
+	sweetInstalling bool
+	sweetProgress   string
+	sweetCheckErr   string
+	sweetActionErr  string
+	sweetNotice     string
 	// themeQuery filters the Themes page; themeScroll keeps where each
 	// appearance's carousel is, and themeQuerySeen notices a new query so
 	// both start from the beginning.
