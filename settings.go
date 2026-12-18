@@ -1742,6 +1742,14 @@ func settingActionSlot(c *ui.Context, tk tokens, id, label string, action func()
 	})
 }
 
+// settingIconActionSlot is the icon-only form of a setting row's control.
+// The label becomes its tooltip and accessible name.
+func settingIconActionSlot(c *ui.Context, tk tokens, id, icon, label string, action func()) {
+	settingControlSlot(c, id, "action", func() {
+		outlineIconButton(c, tk, icon, label, action)
+	})
+}
+
 // settingProgressView is settingActionView while its action runs: the button
 // gives way to a spinner and the progress it has made, so a batch that takes
 // a while says where it is instead of looking stuck.
@@ -1797,6 +1805,30 @@ func outlineButton(c *ui.Context, tk tokens, label string, action func()) {
 	el.OnClick(action).Children(func() {
 		ui.Text(c, label).FontSize(12.5).FontWeight(400).
 			TextColor(tk.Foreground).SingleLine().OnClick(action)
+	})
+}
+
+// outlineIconButton is outlineButton with a glyph instead of a label. hint is
+// both its tooltip and its accessible name, since nothing else names it.
+func outlineIconButton(c *ui.Context, tk tokens, icon, hint string, action func()) {
+	el := ui.Row(c).Width(24).Height(24).Shrink(0).Center().Radius(6).
+		Border(1, tk.Foreground.Alpha(0.10)).Cursor(ui.CursorPointer).
+		Shadow(0, 1, 1, 0, ui.RGB(0, 0, 0).Alpha(0.06))
+	fill := tk.Raised
+	if tk.Dark {
+		fill = tk.Control
+	}
+	bg := fill
+	if el.Hovered() {
+		bg = fill.MixOklab(tk.Foreground, 0.06)
+	}
+	el = el.Background(el.AnimateColor("outlineFill", bg,
+		ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}))
+	el = el.OnClick(action).Focusable().Role(ui.RoleButton).Tooltip(hint).Label(hint)
+	el.Children(func() {
+		if src := iconSource(icon, colorHex(tk.Foreground)); src != nil {
+			ui.Image(c, src).Width(13).Height(13).OnClick(action)
+		}
 	})
 }
 

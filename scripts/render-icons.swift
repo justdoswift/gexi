@@ -25,6 +25,7 @@ let symbols: [(String, String)] = [
     ("photo", "file-image"),
     ("lock", "file-lock"),
     ("arrow.down.to.line", "update"),
+    ("arrow.clockwise", "refresh"),
     ("leaf", "leaf"),
 ]
 

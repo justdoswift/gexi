@@ -103,22 +103,62 @@ func TestAgentPageSweetStates(t *testing.T) {
 	tester = render()
 	wantTexts(tester, locales.SettingsSweetNotInstalledLatest("0.0.4"), locales.SettingsSweetInstall())
 
+	visibleText := func(tester *ui.Tester, text string) bool {
+		for _, a := range tester.AccessAll() {
+			if a.Role == ui.RoleText && a.Name == text {
+				return true
+			}
+		}
+		return false
+	}
+
 	w.sweetInstalled = "0.0.3"
 	tester = render()
-	wantTexts(tester, locales.SettingsSweetAvailable("0.0.3", "0.0.4"), locales.SettingsSweetUpdate())
+	wantTexts(tester, locales.SettingsSweetAvailable("0.0.3", "0.0.4"))
+	if visibleText(tester, locales.SettingsSweetUpdate()) {
+		t.Fatalf("the update action should be icon-only; page shows visible text %q", locales.SettingsSweetUpdate())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleButton, locales.SettingsSweetUpdate()); !ok {
+		t.Fatalf("the update icon button is missing; accessible nodes: %+v", tester.AccessAll())
+	}
 
 	w.sweetInstalled = "0.0.4"
 	tester = render()
-	wantTexts(tester, locales.SettingsSweetUpToDate("0.0.4"), locales.SettingsSweetCheckAgain())
+	wantTexts(tester, locales.SettingsSweetUpToDate("0.0.4"))
+	if visibleText(tester, locales.SettingsSweetCheckAgain()) {
+		t.Fatalf("the check-again action should be icon-only; page shows visible text %q", locales.SettingsSweetCheckAgain())
+	}
+	if _, ok := tester.AccessByRole(ui.RoleButton, locales.SettingsSweetCheckAgain()); !ok {
+		t.Fatalf("the check-again icon button is missing; accessible nodes: %+v", tester.AccessAll())
+	}
+	if iconSource("refresh", "#000000") == nil {
+		t.Fatal("the refresh icon asset is missing")
+	}
 
 	w.sweetChecking = true
 	tester = render()
-	wantTexts(tester, locales.SettingsSweetChecking())
+	if visibleText(tester, locales.SettingsSweetChecking()) {
+		t.Fatalf("checking should show a loading mark without text")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleProgress, locales.SettingsSweetChecking()); !ok {
+		t.Fatalf("the checking loading mark is missing; accessible nodes: %+v", tester.AccessAll())
+	}
 	w.sweetChecking = false
 
-	w.sweetInstalling, w.sweetProgress = true, locales.SettingsSweetDownloadingPercent("42")
+	w.sweetInstalling, w.sweetStage, w.sweetPercent = true, sweetStageDownloading, 42
 	tester = render()
-	wantTexts(tester, locales.SettingsSweetDownloadingPercent("42"))
+	wantTexts(tester, "42%")
+	if visibleText(tester, locales.SettingsSweetDownloadingPercent("42")) {
+		t.Fatalf("downloading should show only the percentage, not the downloading sentence")
+	}
+	w.sweetStage = sweetStageInstalling
+	tester = render()
+	if visibleText(tester, locales.SettingsSweetInstalling()) {
+		t.Fatalf("installing should show a loading mark without text")
+	}
+	if _, ok := tester.AccessByRole(ui.RoleProgress, locales.SettingsSweetInstalling()); !ok {
+		t.Fatalf("the installing loading mark is missing; accessible nodes: %+v", tester.AccessAll())
+	}
 	w.sweetInstalling = false
 
 	w.sweetNotice = locales.SettingsSweetNoticeUpdated("0.0.4")
@@ -202,8 +242,16 @@ func TestSweetInstallAndUpdate(t *testing.T) {
 	tester := ui.NewTester(w.settingsView, 880, 700)
 	tester.Frame()
 	tester.Frame()
-	if !tester.HasText(locales.SettingsSweetAvailable("0.0.4", "0.0.5")) || !tester.HasText(locales.SettingsSweetUpdate()) {
+	if !tester.HasText(locales.SettingsSweetAvailable("0.0.4", "0.0.5")) {
 		t.Fatalf("the page does not offer the update: %q", tester.Texts())
+	}
+	for _, a := range tester.AccessAll() {
+		if a.Role == ui.RoleText && a.Name == locales.SettingsSweetUpdate() {
+			t.Fatalf("the update action should be icon-only, but visible text %q is drawn", a.Name)
+		}
+	}
+	if _, ok := tester.AccessByRole(ui.RoleButton, locales.SettingsSweetUpdate()); !ok {
+		t.Fatalf("the update icon button is missing: %+v", tester.AccessAll())
 	}
 
 	if !w.beginSweetInstall() {
@@ -387,7 +435,18 @@ func TestSweetInstallDoesNotBlockTheMainThread(t *testing.T) {
 	tester := ui.NewTester(w.settingsView, 880, 700)
 	tester.Frame()
 	tester.Frame()
-	if !tester.HasText(locales.SettingsSweet()) || !tester.HasText(locales.SettingsSweetChecking()) {
+	if !tester.HasText(locales.SettingsSweet()) {
 		t.Fatalf("the row is gone while it installs: %q", tester.Texts())
+	}
+	for _, a := range tester.AccessAll() {
+		if a.Role == ui.RoleText && a.Name == locales.SettingsSweetChecking() {
+			t.Fatalf("checking should show a loading mark without text, but %q is drawn", a.Name)
+		}
+	}
+	if w.sweetStage != sweetStageChecking {
+		t.Fatalf("install stage = %v, want checking", w.sweetStage)
+	}
+	if _, ok := tester.AccessByRole(ui.RoleProgress, locales.SettingsSweetChecking()); !ok {
+		t.Fatalf("the checking loading mark is missing: %+v", tester.AccessAll())
 	}
 }

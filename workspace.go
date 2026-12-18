@@ -194,7 +194,8 @@ type workspace struct {
 	sweetLatest     string
 	sweetChecking   bool
 	sweetInstalling bool
-	sweetProgress   string
+	sweetStage      sweetStage
+	sweetPercent    int
 	sweetCheckErr   string
 	sweetActionErr  string
 	sweetNotice     string

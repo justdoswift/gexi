@@ -45,6 +45,17 @@ type sweetRelease struct {
 // spinning forever.
 var sweetHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 
+// sweetStage is the step an install or update is on. Checking and unpacking
+// show an indeterminate loading mark; downloading shows the measured
+// percentage alone.
+type sweetStage uint8
+
+const (
+	sweetStageChecking sweetStage = iota
+	sweetStageDownloading
+	sweetStageInstalling
+)
+
 // sweetManifestURL is where Sweet publishes the newest release's manifest.
 // SWEET_UPDATE_MANIFEST overrides it, as it does for Sweet's own updater, so
 // tests never reach the network.
@@ -394,17 +405,18 @@ func (w *workspace) sweetAgentDetail() string {
 	}
 }
 
-// sweetAgentAction is the button beside Sweet: install it when it is
+// sweetAgentAction is the control beside Sweet: install it when it is
 // missing, update it when the manifest has a newer release, and otherwise
-// check again.
-func (w *workspace) sweetAgentAction() (string, func()) {
+// check again. Update and check again are icon buttons named by their label;
+// install stays a labelled button.
+func (w *workspace) sweetAgentAction() (label, icon string, action func()) {
 	if w.sweetInstalled == "" {
-		return locales.SettingsSweetInstall(), w.installSweet
+		return locales.SettingsSweetInstall(), "", w.installSweet
 	}
 	if w.sweetLatest != "" && versionNewer(w.sweetLatest, w.sweetInstalled) {
-		return locales.SettingsSweetUpdate(), w.installSweet
+		return locales.SettingsSweetUpdate(), "update", w.installSweet
 	}
-	return locales.SettingsSweetCheckAgain(), w.checkSweetUpdates
+	return locales.SettingsSweetCheckAgain(), "refresh", w.checkSweetUpdates
 }
 
 // sweetAgentStatus is the note under the row: an install or check that
@@ -482,7 +494,8 @@ func (w *workspace) beginSweetInstall() bool {
 		return false
 	}
 	w.sweetInstalling = true
-	w.sweetProgress = locales.SettingsSweetChecking()
+	w.sweetStage = sweetStageChecking
+	w.sweetPercent = 0
 	w.sweetActionErr = ""
 	w.sweetNotice = ""
 	w.sweetCheckErr = ""
@@ -514,7 +527,8 @@ func (w *workspace) runSweetInstall() {
 			return
 		}
 		w.agentOnMain(func() {
-			w.sweetProgress = locales.SettingsSweetDownloadingPercent("0")
+			w.sweetStage = sweetStageDownloading
+			w.sweetPercent = 0
 			w.invalidateSettings()
 		})
 		work, e := os.MkdirTemp("", "gexi-sweet-*")
@@ -526,7 +540,8 @@ func (w *workspace) runSweetInstall() {
 		archive := filepath.Join(work, "sweet.tar.gz")
 		if e := downloadSweetRelease(release, manifestURL, archive, func(percent int) {
 			w.agentOnMain(func() {
-				w.sweetProgress = locales.SettingsSweetDownloadingPercent(strconv.Itoa(percent))
+				w.sweetStage = sweetStageDownloading
+				w.sweetPercent = percent
 				w.invalidateSettings()
 			})
 		}); e != nil {
@@ -534,7 +549,7 @@ func (w *workspace) runSweetInstall() {
 			return
 		}
 		w.agentOnMain(func() {
-			w.sweetProgress = locales.SettingsSweetInstalling()
+			w.sweetStage = sweetStageInstalling
 			w.invalidateSettings()
 		})
 		root, e := sweetInstallRoot()
@@ -622,24 +637,45 @@ func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
 		ui.Spacer(c)
 		switch {
 		case w.sweetInstalling:
-			settingStatusSlot(c, tk, title, w.sweetProgress)
+			switch w.sweetStage {
+			case sweetStageDownloading:
+				settingPercentSlot(c, tk, title, w.sweetPercent)
+			case sweetStageInstalling:
+				settingLoadingSlot(c, tk, title, locales.SettingsSweetInstalling())
+			default:
+				settingLoadingSlot(c, tk, title, locales.SettingsSweetChecking())
+			}
 		case w.sweetChecking:
-			settingStatusSlot(c, tk, title, locales.SettingsSweetChecking())
+			settingLoadingSlot(c, tk, title, locales.SettingsSweetChecking())
 		default:
-			label, action := w.sweetAgentAction()
-			settingActionSlot(c, tk, title, label, action)
+			label, icon, action := w.sweetAgentAction()
+			if icon != "" {
+				settingIconActionSlot(c, tk, title, icon, label, action)
+			} else {
+				settingActionSlot(c, tk, title, label, action)
+			}
 		}
 	})
 }
 
-// settingStatusSlot is the Agent row's working state: the step or download
-// percentage as text, without the spinner settingProgressSlot draws. An
-// update that reports measured progress should not also look like an
-// indefinite loading mark.
-func settingStatusSlot(c *ui.Context, tk tokens, id, status string) {
+// settingLoadingSlot is the Agent row's indeterminate working state: a
+// loading mark where the button was, with no visible status text. label
+// names the operation for assistive technology.
+func settingLoadingSlot(c *ui.Context, tk tokens, id, label string) {
+	settingControlSlot(c, id, "progress", func() {
+		ui.Row(c).Height(28).Width(24).Shrink(0).Center().Children(func() {
+			worktreeSpinner(c, tk, label)
+		})
+	})
+}
+
+// settingPercentSlot is a measured download: just the percentage, with no
+// words, so the row stays quiet while it counts up.
+func settingPercentSlot(c *ui.Context, tk tokens, id string, percent int) {
+	percent = max(0, min(percent, 100))
 	settingControlSlot(c, id, "progress", func() {
 		ui.Row(c).Height(28).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, status).FontSize(12).TextColor(tk.MutedForeground).
+			ui.Text(c, strconv.Itoa(percent)+"%").FontSize(12).TextColor(tk.MutedForeground).
 				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})
