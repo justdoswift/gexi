@@ -173,6 +173,9 @@ func loadSweetStats() sweetStats {
 			if op.Count <= 0 {
 				continue
 			}
+			if kind == "task" {
+				continue
+			}
 			k := kind + "\x00" + name
 			agg := ops[k]
 			if agg == nil {
@@ -282,17 +285,36 @@ func (w *workspace) refreshSweetStats() {
 	w.sweetStatsReady = true
 }
 
-const sweetStatsLimit = 6
+const (
+	sweetSlowLimit    = 4
+	sweetFailureLimit = 3
+	sweetTaskLimit    = 4
+)
+
+func sweetStatsHeading(c *ui.Context, tk tokens, title, meta string) {
+	ui.Row(c).FillWidth().Padding(2, 2, 0, 2).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, title).FontSize(12).FontWeight(500).TextColor(tk.MutedForeground)
+		ui.Spacer(c)
+		if meta != "" {
+			ui.Text(c, meta).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		}
+	})
+}
 
 // sweetStatsSection draws Settings › Agent's review of Sweet's history:
-// overall totals, where time is going, where failures concentrate, and the
-// longest tasks (the user's multi-step chains) with their total durations.
+// overview metrics, visual comparisons for slow operations and failure
+// hotspots, and the longest tasks with their raw trace entry points.
 func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 	if !w.sweetStatsReady {
 		w.refreshSweetStats()
 	}
 	st := w.sweetStats
-	sectionLabel(c, tk, locales.SettingsSweetStats())
+	meta := ""
+	if st.Sessions > 0 {
+		meta = locales.SettingsSweetStatsSessionsCount(strconv.Itoa(st.Sessions))
+	}
+	sweetStatsHeading(c, tk, locales.SettingsSweetStats(), meta)
+
 	settingsCard(c, tk, func() {
 		if st.Err != "" {
 			sweetStatsNote(c, tk, locales.SettingsSweetStatsReadFailed(st.Err), true)
@@ -301,100 +323,297 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 		if st.Sessions == 0 {
 			sweetStatsNote(c, tk, locales.SettingsSweetStatsNoSessions(), false)
 		} else {
-			sweetStatsValueRow(c, tk, locales.SettingsSweetStatsSessions(), strconv.Itoa(st.Sessions))
-			cardDivider(c, tk)
-			sweetStatsRow(c, tk, locales.SettingsSweetStatsCalls(),
-				locales.SettingsSweetStatsCallsValue(
-					strconv.Itoa(st.Calls),
-					strconv.Itoa(st.Failures),
-					formatSweetRate(st.Failures, st.Calls),
-					formatSweetDuration(st.OpTimeMs),
-				), false)
-			cardDivider(c, tk)
-			sweetStatsRow(c, tk, locales.SettingsSweetStatsTasks(),
-				locales.SettingsSweetStatsTasksValue(
-					strconv.Itoa(st.Tasks),
-					strconv.Itoa(st.TaskFailures),
-					formatSweetDuration(st.TaskTimeMs),
-				), st.TaskFailures > 0)
+			ui.Row(c).FillWidth().Padding(14, 16, 10, 16).Gap(14).Children(func() {
+				rateColor := tk.Foreground
+				if st.Failures > 0 {
+					rateColor = tk.Danger
+				}
+				sweetMetric(c, tk, locales.SettingsSweetStatsCalls(), strconv.Itoa(st.Calls),
+					locales.SettingsSweetStatsOpsMeta(formatSweetDuration(st.OpTimeMs)), tk.Foreground)
+				sweetMetric(c, tk, locales.SettingsSweetStatsFailureRate(), formatSweetRate(st.Failures, st.Calls),
+					locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(st.Failures), strconv.Itoa(st.Calls)), rateColor)
+				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks),
+					locales.SettingsSweetStatsTasksMeta(strconv.Itoa(st.Tasks), strconv.Itoa(st.TaskFailures)), tk.Foreground)
+				avgTask := int64(0)
+				if st.Tasks > 0 {
+					avgTask = st.TaskTimeMs / int64(st.Tasks)
+				}
+				sweetMetric(c, tk, locales.SettingsSweetStatsTaskTime(), formatSweetDuration(st.TaskTimeMs),
+					locales.SettingsSweetStatsTaskAvg(formatSweetDuration(avgTask)), tk.Foreground)
+			})
+			if st.Calls > 0 {
+				sweetStatsComposition(c, tk, st.Calls, st.Failures)
+			}
 		}
 		cardDivider(c, tk)
-		ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, locales.SettingsSweetStatsTraceLogs()).FontSize(13).TextColor(tk.Foreground)
-				path := st.TraceDir
-				if path == "" {
-					path = "—"
-				} else {
-					path = abbreviate(path)
-				}
-				ui.Text(c, path).FontSize(11).TextColor(tk.MutedForeground).SingleLine().Selectable()
-			})
-			ui.Spacer(c)
-			ui.Row(c).Gap(6).Children(func() {
-				outlineButton(c, tk, locales.SettingsSweetStatsRefresh(), func() {
-					w.refreshSweetStats()
-					w.invalidateSettings()
-				})
-				if st.TraceDir != "" {
-					dir := st.TraceDir
-					outlineButton(c, tk, locales.SettingsSweetStatsOpenLogs(), func() { openPath(dir) })
-				}
-			})
-		})
+		sweetStatsLogsRow(c, tk, w, st)
 	})
 
 	if len(st.Slowest) > 0 {
-		sectionLabel(c, tk, locales.SettingsSweetStatsSlowest())
+		shown := sweetTopOps(st.Slowest, sweetSlowLimit)
+		meta := ""
+		if len(st.Slowest) > len(shown) {
+			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.Slowest)))
+		}
+		sweetStatsHeading(c, tk, locales.SettingsSweetStatsSlowest(), meta)
 		settingsCard(c, tk, func() {
-			for i, op := range sweetTopOps(st.Slowest, sweetStatsLimit) {
+			maxMs := st.Slowest[0].MaxMs
+			for i, op := range shown {
 				if i > 0 {
 					cardDivider(c, tk)
 				}
-				sweetOpRow(c, tk, op, false)
+				sweetOpBarRow(c, tk, op, maxMs, i == 0, false)
 			}
 		})
 	}
 	if st.Sessions > 0 {
-		sectionLabel(c, tk, locales.SettingsSweetStatsFailures())
+		shown := sweetTopOps(st.FailureOps, sweetFailureLimit)
+		meta := ""
+		if len(st.FailureOps) > len(shown) {
+			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.FailureOps)))
+		}
+		sweetStatsHeading(c, tk, locales.SettingsSweetStatsFailures(), meta)
 		settingsCard(c, tk, func() {
-			if len(st.FailureOps) == 0 {
+			if len(shown) == 0 {
 				sweetStatsNote(c, tk, locales.SettingsSweetStatsNoFailures(), false)
 				return
 			}
-			for i, op := range sweetTopOps(st.FailureOps, sweetStatsLimit) {
+			for i, op := range shown {
 				if i > 0 {
 					cardDivider(c, tk)
 				}
-				sweetOpRow(c, tk, op, true)
+				sweetOpBarRow(c, tk, op, 0, i == 0, true)
 			}
 		})
 	}
 	if len(st.TaskList) > 0 {
-		sectionLabel(c, tk, locales.SettingsSweetStatsLongestTasks())
+		shown := sweetTopTasks(st.TaskList, sweetTaskLimit)
+		meta := ""
+		if len(st.TaskList) > len(shown) {
+			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.TaskList)))
+		}
+		sweetStatsHeading(c, tk, locales.SettingsSweetStatsLongestTasks(), meta)
 		settingsCard(c, tk, func() {
-			for i, task := range sweetTopTasks(st.TaskList, sweetStatsLimit) {
+			maxMs := st.TaskList[0].DurationMs
+			for i, task := range shown {
 				if i > 0 {
 					cardDivider(c, tk)
 				}
-				prompt := strings.TrimSpace(task.Prompt)
-				if prompt == "" {
-					prompt = locales.SettingsSweetStatsNoPrompt()
+				sweetTaskBarRow(c, tk, st.TraceDir, task, maxMs, i == 0)
+			}
+		})
+	}
+}
+
+func sweetMetric(c *ui.Context, tk tokens, label, value, sub string, valueColor ui.Color) {
+	ui.Column(c).Grow(1).Gap(2).Children(func() {
+		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tk.MutedForeground).SingleLine()
+		ui.Text(c, value).FontSize(21).FontWeight(600).TextColor(valueColor).SingleLine()
+		if sub != "" {
+			ui.Text(c, sub).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		}
+	})
+}
+
+func sweetStatsComposition(c *ui.Context, tk tokens, calls, failures int) {
+	if calls <= 0 {
+		return
+	}
+	ok := calls - failures
+	if ok < 0 {
+		ok = 0
+	}
+	ui.Row(c).FillWidth().Padding(0, 16, 12, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Grow(1).Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.W <= 0 {
+				return
+			}
+			p.Fill(r, tk.Foreground.Alpha(0.06), 3)
+			okW := r.W * float32(ok) / float32(calls)
+			if ok > 0 && okW < 3 {
+				okW = 3
+			}
+			if okW > r.W {
+				okW = r.W
+			}
+			if failures <= 0 {
+				p.Fill(r, tk.Working, 3)
+				return
+			}
+			if okW > 3 {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: okW - 1, H: r.H}, tk.Working, 3)
+			}
+			failX := r.X + okW
+			failW := r.W - okW
+			if failW < 2 {
+				failW = 2
+			}
+			if failX+failW > r.X+r.W {
+				failX = r.X + r.W - failW
+			}
+			p.Fill(ui.Rect{X: failX, Y: r.Y, W: failW, H: r.H}, tk.Danger, 3)
+		})
+		ui.Text(c, locales.SettingsSweetStatsHealthSummary(strconv.Itoa(ok), strconv.Itoa(failures))).
+			FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+	})
+}
+
+func sweetStatsLogsRow(c *ui.Context, tk tokens, w *workspace, st sweetStats) {
+	ui.Row(c).FillWidth().Padding(9, 16, 9, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Gap(1).Children(func() {
+			ui.Text(c, locales.SettingsSweetStatsTraceLogs()).FontSize(12).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+			path := "—"
+			if st.TraceDir != "" {
+				path = abbreviate(st.TraceDir)
+			}
+			ui.Text(c, path).FontSize(11).TextColor(tk.MutedForeground).SingleLine().Selectable()
+		})
+		ui.Row(c).Shrink(0).Gap(6).Children(func() {
+			outlineButton(c, tk, locales.SettingsSweetStatsRefresh(), func() {
+				w.refreshSweetStats()
+				w.invalidateSettings()
+			})
+			if st.TraceDir != "" {
+				dir := st.TraceDir
+				outlineButton(c, tk, locales.SettingsSweetStatsOpenLogs(), func() { openPath(dir) })
+			}
+		})
+	})
+}
+
+func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, highlight, failureMode bool) {
+	avg := int64(0)
+	if op.Count > 0 {
+		avg = op.TotalMs / int64(op.Count)
+	}
+	ratio := 0.0
+	if failureMode {
+		if op.Count > 0 {
+			ratio = float64(op.Failures) / float64(op.Count)
+		}
+	} else if maxMs > 0 {
+		ratio = float64(op.MaxMs) / float64(maxMs)
+	}
+	ui.Row(c).FillWidth().Padding(11, 16, 11, 16).Gap(10).Children(func() {
+		ui.Column(c).Grow(1).Gap(5).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, clipSweetText(op.Name, 30)).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+				ui.Text(c, op.Kind).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				ui.Spacer(c)
+				if failureMode {
+					ui.Text(c, formatSweetRate(op.Failures, op.Count)).FontSize(13).FontWeight(600).TextColor(tk.Danger).SingleLine()
+				} else {
+					ui.Text(c, locales.SettingsSweetStatsOpMax(formatSweetDuration(op.MaxMs))).FontSize(13).FontWeight(600).TextColor(tk.Foreground).SingleLine()
 				}
-				status := locales.SettingsSweetStatsTaskOk()
+			})
+			ui.Box(c).FillWidth().Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
+				if r.W <= 0 {
+					return
+				}
+				p.Fill(r, tk.Foreground.Alpha(0.06), 3)
+				if ratio <= 0 {
+					return
+				}
+				width := r.W * float32(ratio)
+				if width < 3 {
+					width = 3
+				}
+				if width > r.W {
+					width = r.W
+				}
+				color := tk.MutedForeground.Alpha(0.55)
+				if failureMode {
+					color = tk.Danger
+				} else if highlight {
+					color = tk.SystemAccent
+				}
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: width, H: r.H}, color, 3)
+			})
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				if failureMode {
+					ui.Text(c, locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.Failures), strconv.Itoa(op.Count))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+					ui.Spacer(c)
+					ui.Text(c, locales.SettingsSweetStatsAvg(formatSweetDuration(avg))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				} else {
+					ui.Text(c, locales.SettingsSweetStatsOpMeta(strconv.Itoa(op.Count), formatSweetDuration(avg))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+					ui.Spacer(c)
+					if op.Failures > 0 {
+						ui.Text(c, locales.SettingsSweetStatsOpFailed(strconv.Itoa(op.Failures), formatSweetRate(op.Failures, op.Count))).FontSize(11).TextColor(tk.Danger).SingleLine()
+					}
+				}
+			})
+		})
+	})
+}
+
+func sweetTaskBarRow(c *ui.Context, tk tokens, traceDir string, task sweetTaskEntry, maxMs int64, highlight bool) {
+	prompt := strings.TrimSpace(task.Prompt)
+	if prompt == "" {
+		prompt = locales.SettingsSweetStatsNoPrompt()
+	}
+	ratio := 0.0
+	if maxMs > 0 {
+		ratio = float64(task.DurationMs) / float64(maxMs)
+	}
+	clickable := traceDir != "" && task.TraceFile != ""
+	row := ui.Row(c).FillWidth().Padding(11, 16, 11, 16).Gap(10)
+	if clickable {
+		path := filepath.Join(traceDir, task.TraceFile)
+		row = row.Cursor(ui.CursorPointer).OnClick(func() { openPath(path) })
+	}
+	row.Children(func() {
+		ui.Column(c).Grow(1).Gap(5).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				glyph, glyphColor := "✓", tk.Working
 				if !task.Success {
-					status = locales.SettingsSweetStatsTaskFailed()
+					glyph, glyphColor = "✕", tk.Danger
+				}
+				ui.Text(c, glyph).FontSize(12).FontWeight(600).TextColor(glyphColor).SingleLine()
+				ui.Text(c, clipSweetText(prompt, 36)).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+				ui.Spacer(c)
+				ui.Text(c, formatSweetDuration(task.DurationMs)).FontSize(13).FontWeight(600).TextColor(tk.Foreground).SingleLine()
+			})
+			ui.Box(c).FillWidth().Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
+				if r.W <= 0 {
+					return
+				}
+				p.Fill(r, tk.Foreground.Alpha(0.06), 3)
+				if ratio <= 0 {
+					return
+				}
+				width := r.W * float32(ratio)
+				if width < 3 {
+					width = 3
+				}
+				if width > r.W {
+					width = r.W
+				}
+				color := tk.MutedForeground.Alpha(0.55)
+				if highlight {
+					color = tk.SystemAccent
+				}
+				if !task.Success {
+					color = tk.Danger
+				}
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: width, H: r.H}, color, 3)
+			})
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				status, color := locales.SettingsSweetStatsTaskOk(), tk.MutedForeground
+				if !task.Success {
+					status, color = locales.SettingsSweetStatsTaskFailed(), tk.Danger
 				}
 				when := "—"
 				if !task.StartedAt.IsZero() {
 					when = task.StartedAt.Local().Format("01-02 15:04")
 				}
-				sweetTaskRow(c, tk, st.TraceDir, task,
-					clipSweetText(prompt, 52),
-					locales.SettingsSweetStatsTaskDetail(status, formatSweetDuration(task.DurationMs), when))
-			}
+				ui.Text(c, locales.SettingsSweetStatsTaskMeta(status, when)).FontSize(11).TextColor(color).SingleLine()
+				ui.Spacer(c)
+				if clickable {
+					ui.Text(c, locales.SettingsSweetStatsOpenTrace()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				}
+			})
 		})
-	}
+	})
 }
 
 func sweetTopOps(ops []sweetOpAggregate, limit int) []sweetOpAggregate {
@@ -411,43 +630,6 @@ func sweetTopTasks(tasks []sweetTaskEntry, limit int) []sweetTaskEntry {
 	return tasks
 }
 
-func sweetOpRow(c *ui.Context, tk tokens, op sweetOpAggregate, warn bool) {
-	avg := int64(0)
-	if op.Count > 0 {
-		avg = op.TotalMs / int64(op.Count)
-	}
-	detail := locales.SettingsSweetStatsOpDetail(
-		strconv.Itoa(op.Count),
-		formatSweetDuration(avg),
-		formatSweetDuration(op.MaxMs),
-		strconv.Itoa(op.Failures),
-		formatSweetRate(op.Failures, op.Count),
-	)
-	sweetStatsRow(c, tk, clipSweetText(op.Kind+" · "+op.Name, 52), detail, warn && op.Failures > 0)
-}
-
-func sweetStatsValueRow(c *ui.Context, tk tokens, label, value string) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		ui.Text(c, value).FontSize(12).TextColor(tk.MutedForeground)
-	})
-}
-
-func sweetStatsRow(c *ui.Context, tk tokens, title, detail string, warn bool) {
-	color := tk.MutedForeground
-	if warn {
-		color = tk.Waiting
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(13).TextColor(tk.Foreground).SingleLine()
-			ui.Text(c, detail).FontSize(11).TextColor(color)
-		})
-		ui.Spacer(c)
-	})
-}
-
 func sweetStatsNote(c *ui.Context, tk tokens, msg string, warn bool) {
 	color := tk.MutedForeground
 	if warn {
@@ -455,27 +637,6 @@ func sweetStatsNote(c *ui.Context, tk tokens, msg string, warn bool) {
 	}
 	ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
 		ui.Text(c, msg).FontSize(11).TextColor(color).Selectable()
-	})
-}
-
-// sweetTaskRow is one recorded task; when its session's raw trace is known,
-// clicking the row opens that trace in the default handler.
-func sweetTaskRow(c *ui.Context, tk tokens, traceDir string, task sweetTaskEntry, title, detail string) {
-	color := tk.MutedForeground
-	if !task.Success {
-		color = tk.Waiting
-	}
-	row := ui.Row(c).Padding(10, 16, 10, 16).Gap(12)
-	if traceDir != "" && task.TraceFile != "" {
-		path := filepath.Join(traceDir, task.TraceFile)
-		row = row.Cursor(ui.CursorPointer).OnClick(func() { openPath(path) })
-	}
-	row.Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(13).TextColor(tk.Foreground).SingleLine()
-			ui.Text(c, detail).FontSize(11).TextColor(color)
-		})
-		ui.Spacer(c)
 	})
 }
 
