@@ -273,6 +273,37 @@ func TestSweetInstallRejectsBadChecksum(t *testing.T) {
 	}
 }
 
+// TestSweetArchiveSkipsMacOSMetadata: archives created on macOS can carry
+// AppleDouble resource-fork entries such as bin/._sweet and __MACOSX. They are
+// ignored instead of failing the install, and never extracted.
+func TestSweetArchiveSkipsMacOSMetadata(t *testing.T) {
+	root, binDir := t.TempDir(), t.TempDir()
+	archive := filepath.Join(t.TempDir(), "sweet.tar.gz")
+	body := sweetTestArchiveFiles(t, map[string]string{
+		"bin/sweet":            "#!/bin/sh\necho sweet 0.0.4\n",
+		"bin/pi":               "#!/bin/sh\nexit 0\n",
+		"bin/._sweet":          "appledouble",
+		"bin/._pi":             "appledouble",
+		".DS_Store":            "finder",
+		"__MACOSX/bin/._sweet": "appledouble",
+	})
+	if err := os.WriteFile(archive, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installSweetRelease(archive, "0.0.4", root, binDir); err != nil {
+		t.Fatalf("installSweetRelease rejected macOS metadata: %v", err)
+	}
+	for _, metadata := range []string{"bin/._sweet", "bin/._pi", ".DS_Store", "__MACOSX"} {
+		if _, err := os.Stat(filepath.Join(root, "versions", "0.0.4", metadata)); !os.IsNotExist(err) {
+			t.Errorf("metadata entry %q was extracted", metadata)
+		}
+	}
+	out, err := exec.Command(filepath.Join(binDir, "sweet"), "--version").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "sweet 0.0.4" {
+		t.Fatalf("installed launcher says %q, err %v", out, err)
+	}
+}
+
 // TestSweetArchiveRejectsUnexpectedEntry: Sweet's archive carries only the
 // two binaries, and anything else is refused before current flips.
 func TestSweetArchiveRejectsUnexpectedEntry(t *testing.T) {

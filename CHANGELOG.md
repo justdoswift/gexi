@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.207
+
+- 修复设置 › Agent 更新 Sweet 时提示「unexpected entry」并失败的问题。
+
 ## 0.0.206
 
 - 设置新增「Agent」页：可直接安装和更新 Sweet，并显示已安装版本、最新版本及检查、下载、安装进度。

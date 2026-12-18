@@ -265,6 +265,18 @@ func installSweetRelease(archive, version, root, binDir string) (string, error) 
 	return filepath.Join(final, "bin", "sweet"), nil
 }
 
+// isSweetArchiveMetadata reports entries macOS's tar adds for Finder metadata
+// and extended attributes: AppleDouble files (bin/._sweet, bin/._pi), a
+// .DS_Store, or the __MACOSX folder. They hold no program data and must not
+// fail an otherwise valid release archive.
+func isSweetArchiveMetadata(name string) bool {
+	if name == "__MACOSX" || strings.HasPrefix(name, "__MACOSX/") {
+		return true
+	}
+	base := path.Base(name)
+	return base == ".DS_Store" || strings.HasPrefix(base, "._")
+}
+
 // extractSweetArchive unpacks the two binaries Sweet's release carries and
 // refuses anything else, so a malformed archive cannot write outside its
 // version folder.
@@ -291,6 +303,9 @@ func extractSweetArchive(archive, dest string) error {
 		}
 		name := path.Clean(hdr.Name)
 		if hdr.Typeflag == tar.TypeDir {
+			continue
+		}
+		if isSweetArchiveMetadata(name) {
 			continue
 		}
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
