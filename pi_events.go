@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 )
 
 // Pi has no hook settings file the way Claude Code does. Its lifecycle
@@ -188,6 +190,90 @@ func piLaunchCommand() string {
 
 // piResumeCommand brings back the newest conversation in the directory, with
 // the same extension so it keeps reporting.
-func piResumeCommand() string {
+//
+// It names the conversation's file rather than passing --continue. Pi
+// restores a continued conversation before its editor takes input, and the
+// first message typed in that window is dropped before Pi's input event
+// fires: the message runs in the terminal, but gexi never hears the turn and
+// the sidebar shows no loader. A session named by file starts fully ready,
+// so the first message reports like any other. When no file is found the
+// fallback is the old --continue, which is no worse than before.
+func piResumeCommand(dir string) string {
+	if session := newestPiSession(dir); session != "" {
+		return piLaunchCommand() + " --session " + shellQuote(session)
+	}
 	return piLaunchCommand() + " --continue"
+}
+
+// piSessionsDir is where Pi keeps one folder per working directory, named
+// after the path with its separators turned into dashes.
+func piSessionsDir(dir, agentDir string) string {
+	dir = filepath.Clean(dirOrHome(dir))
+	safe := "--" + strings.NewReplacer("/", "-", ":", "-").Replace(strings.TrimLeft(dir, "/")) + "--"
+	return filepath.Join(agentDir, "sessions", safe)
+}
+
+// newestPiSession is the conversation file Pi's --continue would pick in
+// dir: the most recently written session file there, or "" when the folder
+// has none.
+func newestPiSession(dir string) string {
+	sessionsDir := piSessionsDir(dir, piAgentDir())
+	entries, err := os.ReadDir(sessionsDir)
+	if err != nil {
+		return ""
+	}
+	var newest string
+	var newestTime time.Time
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().After(newestTime) {
+			newest, newestTime = e.Name(), info.ModTime()
+		}
+	}
+	if newest == "" {
+		return ""
+	}
+	return filepath.Join(sessionsDir, newest)
+}
+
+func dirOrHome(dir string) string {
+	if dir != "" {
+		return dir
+	}
+	return homeDir()
+}
+
+// rawPiCommand is a command line's raw text when it runs Pi. A pane that
+// restores with --continue runs it as its first command too, so the rename
+// keeps both in step.
+func rawPiCommand(command []string) string {
+	raw, ok := rawCommand(command)
+	if !ok || firstToken(raw) != "pi" {
+		return ""
+	}
+	return raw
+}
+
+// renamePiRestore names a Pi pane's conversation by file in both the restore
+// command and, when it is the same line, the launch command.
+func renamePiRestore(resolved resolvedCommand, dir string) resolvedCommand {
+	raw := rawPiCommand(resolved.restore)
+	if raw == "" {
+		return resolved
+	}
+	fixed, ok := replacePiContinue(raw, dir)
+	if !ok {
+		return resolved
+	}
+	resolved.restore = replaceRaw(fixed, resolved.restore)
+	if launchRaw, ok := rawCommand(resolved.launch); ok && launchRaw == raw {
+		resolved.launch = replaceRaw(fixed, resolved.launch)
+	}
+	return resolved
 }

@@ -475,6 +475,10 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 		dir, _ = os.UserHomeDir()
 	}
 	resolved := resolveAgentCommand(command)
+	// A Pi conversation restored by --continue drops the first message's
+	// input event (see piResumeCommand); the folder is known only now, so
+	// the restore command is renamed after the conversation's file here.
+	resolved = renamePiRestore(resolved, dir)
 	// A pane whose own program is an agent keeps a shell behind it: when the
 	// agent exits, the shell takes the pane over instead of the pane closing
 	// with the process. p.command stays the agent's, so agent detection,
@@ -1074,6 +1078,7 @@ func (w *workspace) wakePane(p *pane) {
 	}
 	p.dormant = false
 	resolved := resolveAgentCommand(p.command)
+	resolved = renamePiRestore(resolved, p.initialDir)
 	launch := resolved.launch
 	if paneRunsAgent(resolved.launch) {
 		launch = withShellFallback(resolved.launch)

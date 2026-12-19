@@ -185,26 +185,64 @@ func resolveCodex(raw string, command []string) resolvedCommand {
 	return resolvedCommand{command, replaceRaw("codex resume --last", command)}
 }
 
-// resolvePi starts Pi with gexi's event extension, and restores it with
-// --continue on top of the same flags. The extension is additive (-e can be
-// repeated), so the user's own extensions stay loaded.
+// resolvePi starts Pi with gexi's event extension, and restores it from the
+// conversation's own file on top of the same flags. The extension is
+// additive (-e can be repeated), so the user's own extensions stay loaded.
+//
+// A continued conversation is restored before Pi's editor takes input, and
+// the first message typed in that window never raises Pi's input event: the
+// message runs, but gexi hears no turn and the sidebar shows no loader. A
+// conversation named by file starts ready, so --continue is replaced by
+// --session when the file is known.
 func resolvePi(raw string, command []string) resolvedCommand {
+	continues := piContinues(raw)
 	launch := raw
 	if path, err := installPiEvents(); err == nil {
 		launch = strings.TrimSpace(raw + " -e " + shellQuote(path))
 	}
 	restore := launch
-	already := false
-	for _, token := range strings.Fields(raw) {
-		if token == "--continue" || token == "-c" {
-			already = true
-			break
-		}
-	}
-	if !already {
+	if !continues {
 		restore = strings.TrimSpace(launch + " --continue")
 	}
 	return resolvedCommand{replaceRaw(launch, command), replaceRaw(restore, command)}
+}
+
+// replacePiContinue names Pi's conversation by its file instead of letting
+// --continue restore it, for a command resolved before the pane's folder was
+// known. It reports whether it changed anything.
+func replacePiContinue(raw, dir string) (string, bool) {
+	if !piContinues(raw) || dir == "" || strings.Contains(raw, "--session") {
+		return raw, false
+	}
+	session := newestPiSession(dir)
+	if session == "" {
+		return raw, false
+	}
+	return replacePiFlags(raw, "--session "+shellQuote(session)), true
+}
+
+// piContinues reports whether a Pi command line restores a conversation with
+// --continue or its short form.
+func piContinues(raw string) bool {
+	for _, token := range strings.Fields(raw) {
+		if token == "--continue" || token == "-c" {
+			return true
+		}
+	}
+	return false
+}
+
+// replacePiFlags rewrites a Pi command line: every --continue/-c drops out
+// and flags take their place.
+func replacePiFlags(raw, flags string) string {
+	var kept []string
+	for _, token := range strings.Fields(raw) {
+		if token == "--continue" || token == "-c" {
+			continue
+		}
+		kept = append(kept, token)
+	}
+	return strings.Join(append(kept, flags), " ")
 }
 
 // sweetExecutable finds the separately installed Sweet: SWEET_BIN when set,
@@ -401,6 +439,18 @@ func resolveDroid(raw string, command []string) resolvedCommand {
 	}
 	restore := strings.TrimSpace(raw + " --resume --last")
 	return resolvedCommand{replaceRaw(raw, command), replaceRaw(restore, command)}
+}
+
+// droidRestoreCommand is the command a pane saves for Droid: the newest
+// conversation in the pane's directory, carried by the same hooks overlay the
+// launch used. Droid reports nothing without --settings, so a restore that
+// dropped it came back with no events and no sidebar loader.
+func droidRestoreCommand() string {
+	raw := "droid"
+	if hooks, err := installDroidHooks(); err == nil {
+		raw = withLeadingFlag(raw, "--settings "+shellQuote(hooks))
+	}
+	return raw + " --resume --last"
 }
 
 // droidContinues reports whether the command already resumes a conversation,
@@ -655,16 +705,20 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 		case agentGrok:
 			return &agentDetection{Kind: agentGrok, Resume: shellCommand("grok --continue")}
 		case agentDroid:
-			return &agentDetection{Kind: agentDroid, Resume: shellCommand("droid --resume --last")}
+			// A restored droid runs from a command the pane saved, not from
+			// resolveDroid, so the hooks overlay has to be put back here:
+			// without --settings a resumed droid reports no events at all.
+			return &agentDetection{Kind: agentDroid, Resume: shellCommand(droidRestoreCommand())}
 		case agentPerch:
 			// Perch keeps one conversation per directory, keyed by the working
 			// directory itself, so the bare command resumes it: no session id
 			// to carry, and none to go stale.
 			return &agentDetection{Kind: agentPerch, Resume: shellCommand("perch")}
 		case agentPi:
-			// Pi also keys sessions by directory, and --continue picks the
-			// newest one there.
-			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand())}
+			// Pi keys sessions by directory. It is named by file rather than
+			// --continue so a restored conversation takes its first message
+			// with its input events intact (see piResumeCommand).
+			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand(fallbackCWD))}
 		case agentSweet:
 			// Already handled above, ahead of the Pi child it runs.
 			continue

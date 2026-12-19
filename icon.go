@@ -85,19 +85,48 @@ const claudeBrand = "#d97757"
 // perchBrand is the green of Perch's own mark.
 const perchBrand = "#3f7a5a"
 
-// agentLogoSource picks an agent's mark and its colour.
+// agentLogoSource picks an agent's mark and its colour, fitted to the box it
+// is drawn in. Vendors pad their marks by different amounts in their own
+// viewBoxes, so the mark is centred on its ink and scaled to one target: a
+// full-bleed square and a thin glyph then read as the same size in a row.
 func agentLogoSource(kind agentKind, tk tokens) ui.ImageSource {
-	switch kind {
-	case agentClaude:
-		return logoSource(string(kind), claudeBrand)
-	case agentPerch:
-		return logoSource(string(kind), perchBrand)
-	case agentSweet:
+	if kind == agentSweet {
 		// Sweet's mark is SF Symbols' leaf, rendered as a template glyph
 		// like the chrome's icons, so it takes the pane's text colour.
 		return iconSource("leaf", colorHex(tk.Foreground))
 	}
-	return logoSource(string(kind), colorHex(tk.Foreground))
+	color := colorHex(tk.Foreground)
+	switch kind {
+	case agentClaude:
+		color = claudeBrand
+	case agentPerch:
+		color = perchBrand
+	}
+	return fittedLogoSource(kind, color)
+}
+
+// fittedLogoSource is logoSource with fitLogoMark's ink fitting applied. It is
+// cached under its own key so the plain logoSource stays as it was for the
+// provider chips, which carry their own sizes.
+func fittedLogoSource(kind agentKind, color string) ui.ImageSource {
+	key := "fitted-logo:" + string(kind) + "|" + color
+	if v, ok := iconCache.Load(key); ok {
+		return v.(ui.ImageSource)
+	}
+	mark, ok := logoMarks[string(kind)]
+	if !ok {
+		return nil
+	}
+	svg := fmt.Sprintf(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="%s" fill="%s">%s</svg>`,
+		mark.viewBox, color, fittedLogoMark(kind, mark, 0.92),
+	)
+	src, err := ui.DecodeImage([]byte(svg))
+	if err != nil {
+		return nil
+	}
+	iconCache.Store(key, src)
+	return src
 }
 
 // menuIconCache keeps the menu's images, which mygo makes once and shares
@@ -155,8 +184,15 @@ func agentMenuIcon(kind agentKind) *mygo.MenuIcon {
 // viewBoxes, so a full-bleed app icon and a thin glyph would otherwise read
 // as different sizes beside one another.
 func fitLogoMark(kind agentKind, mark logoMark) string {
+	return fittedLogoMark(kind, mark, 14.0/16.0) // of the menu icon's box
+}
+
+// fittedLogoMark centres a logo's ink and scales it so its longest side fills
+// target of the box. The menu asks for 14/16 of its box; a sidebar row's mark
+// is small enough that a mark padded like Droid's would otherwise read one
+// size smaller than the glyph beside it.
+func fittedLogoMark(kind agentKind, mark logoMark, target float64) string {
 	const pixels = 64
-	const target = 14.0 / 16.0 // of the menu icon's box
 	vw, vh := logoViewBox(mark.viewBox)
 	base := ui.MustParseSVG([]byte(fmt.Sprintf(
 		`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="%s" fill="#000000">%s</svg>`,
