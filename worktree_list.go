@@ -3,9 +3,11 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -38,7 +40,7 @@ func scanWorktrees() []worktreeScanEntry {
 	if err != nil {
 		return nil
 	}
-	var out []worktreeScanEntry
+	var paths []string
 	for _, repo := range repos {
 		if !repo.IsDir() {
 			continue
@@ -48,26 +50,50 @@ func scanWorktrees() []worktreeScanEntry {
 			continue
 		}
 		for _, name := range names {
-			if !name.IsDir() {
-				continue
+			if name.IsDir() {
+				paths = append(paths, filepath.Join(rootDir, repo.Name(), name.Name()))
 			}
-			path := filepath.Join(rootDir, repo.Name(), name.Name())
-			branch, repoRoot := worktreeCheckoutInfo(path)
-			if branch == "" {
-				// Git deletes a worktree's metadata before the folder, so a
-				// folder it failed to delete has no HEAD left to read. The
-				// folder still belongs to gexi, and the page is the only
-				// place it can be found.
-				out = append(out, worktreeScanEntry{
-					Path: path, Root: repoRoot, Branch: name.Name(), Broken: true,
-				})
-				continue
-			}
-			out = append(out, worktreeScanEntry{Path: path, Root: repoRoot, Branch: branch})
 		}
+	}
+	out := make([]worktreeScanEntry, len(paths))
+	if len(paths) < 16 {
+		for i, path := range paths {
+			out[i] = inspectWorktree(path)
+		}
+	} else {
+		workers := min(runtime.GOMAXPROCS(0), len(paths))
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			from := w * len(paths) / workers
+			to := (w + 1) * len(paths) / workers
+			wg.Add(1)
+			go func(from, to int) {
+				defer wg.Done()
+				for i := from; i < to; i++ {
+					out[i] = inspectWorktree(paths[i])
+				}
+			}(from, to)
+		}
+		wg.Wait()
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
+}
+
+// inspectWorktree reads one checkout's branch and repository root. Each
+// checkout touches its own files, so the scan can inspect many at once.
+func inspectWorktree(path string) worktreeScanEntry {
+	branch, repoRoot := worktreeCheckoutInfo(path)
+	if branch == "" {
+		// Git deletes a worktree's metadata before the folder, so a
+		// folder it failed to delete has no HEAD left to read. The
+		// folder still belongs to gexi, and the page is the only
+		// place it can be found.
+		return worktreeScanEntry{
+			Path: path, Root: repoRoot, Branch: filepath.Base(path), Broken: true,
+		}
+	}
+	return worktreeScanEntry{Path: path, Root: repoRoot, Branch: branch}
 }
 
 // worktreeCheckoutInfo reads the branch and the repository root of a checkout

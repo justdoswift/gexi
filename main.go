@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -22,7 +23,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.211"
+const Version = "0.0.212"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -84,31 +85,7 @@ func main() {
 	// Restored panes carry the --settings path saved last run; make sure the
 	// file is there before any of them try to launch. The user's own settings
 	// take the same hooks, so a claude started by hand in a pane reports too.
-	_, _ = installClaudeHooks()
-	// Droid takes the hooks as a per-launch settings overlay. Writing it at
-	// startup means a restored droid command finds its file; hand-started
-	// droids do not carry the flag, so they report nothing.
-	_, _ = installDroidHooks()
-	// Amp reads plugins from the user's config dir. This one is inert outside
-	// a gexi pane, so a hand-started amp reports without needing a flag.
-	if _, err := installAmpEvents(); err != nil {
-		log.Printf("amp plugin: %v", err)
-	}
-	// The user's global settings belong to the installed app: a test build's
-	// binary goes away with its worktree, and the hooks left behind would
-	// point at nothing. Test panes still report through their own settings
-	// file, whose path the app passes to each agent it starts.
-	if !testBuild() {
-		if err := installGlobalClaudeHooks(); err != nil {
-			log.Printf("claude hooks: %v", err)
-		}
-		// Pi auto-discovers extensions in its own config dir. This one is
-		// inert outside a gexi pane, so a pi typed into a shell pane reports
-		// its turns too, without gexi having passed -e to it.
-		if _, err := installGlobalPiEvents(); err != nil {
-			log.Printf("pi extension: %v", err)
-		}
-	}
+	hooksReady := installStartupHooks()
 
 	var win *mygo.Window
 
@@ -169,6 +146,9 @@ func main() {
 		})
 
 		mygo.App.SetMenu(mainMenu(w))
+		// Hook files must exist before a restored pane launches an agent,
+		// but installing them does not have to delay building the window.
+		hooksReady()
 		w.restoreOrCreate()
 		if w.settings.Island {
 			w.startUsage()
@@ -210,6 +190,52 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// installStartupHooks writes every agent's hook files in parallel. They are
+// independent files and restored panes only need them by the time they launch,
+// so doing them together keeps startup off a chain of five disk round trips.
+func installStartupHooks() func() {
+	var wg sync.WaitGroup
+	run := func(fn func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fn()
+		}()
+	}
+	run(func() { _, _ = installClaudeHooks() })
+	// Droid takes the hooks as a per-launch settings overlay. Writing it at
+	// startup means a restored droid command finds its file; hand-started
+	// droids do not carry the flag, so they report nothing.
+	run(func() { _, _ = installDroidHooks() })
+	// Amp reads plugins from the user's config dir. This one is inert outside
+	// a gexi pane, so a hand-started amp reports without needing a flag.
+	run(func() {
+		if _, err := installAmpEvents(); err != nil {
+			log.Printf("amp plugin: %v", err)
+		}
+	})
+	// The user's global settings belong to the installed app: a test build's
+	// binary goes away with its worktree, and the hooks left behind would
+	// point at nothing. Test panes still report through their own settings
+	// file, whose path the app passes to each agent it starts.
+	if !testBuild() {
+		run(func() {
+			if err := installGlobalClaudeHooks(); err != nil {
+				log.Printf("claude hooks: %v", err)
+			}
+		})
+		// Pi auto-discovers extensions in its own config dir. This one is
+		// inert outside a gexi pane, so a pi typed into a shell pane reports
+		// its turns too, without gexi having passed -e to it.
+		run(func() {
+			if _, err := installGlobalPiEvents(); err != nil {
+				log.Printf("pi extension: %v", err)
+			}
+		})
+	}
+	return wg.Wait
 }
 
 // mainMenu adds the app shortcuts: new project, new session, split, close

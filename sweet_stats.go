@@ -1,16 +1,18 @@
 package main
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -156,6 +158,71 @@ func sweetLogsDir() string {
 	return filepath.Join(root, "logs")
 }
 
+// splitSweetSummaryLines returns summary.jsonl's non-empty trimmed lines,
+// newest first. Each line is a subslice of data, so no line is copied.
+func splitSweetSummaryLines(data []byte) [][]byte {
+	lines := make([][]byte, 0, len(data)/512+1)
+	for end := len(data); end > 0; {
+		start := bytes.LastIndexByte(data[:end], '\n') + 1
+		if line := bytes.TrimSpace(data[start:end]); len(line) > 0 {
+			lines = append(lines, line)
+		}
+		end = start - 1
+	}
+	return lines
+}
+
+// parseSweetSummaries decodes the valid session summaries across workers.
+// Each worker keeps its lines in file order, so reading the returned blocks
+// in order gives the same newest-first sequence as a serial scan.
+func parseSweetSummaries(lines [][]byte, workers int) [][]sweetSessionSummary {
+	if len(lines) == 0 {
+		return nil
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(lines) {
+		workers = len(lines)
+	}
+	if workers == 1 || len(lines) < 48 {
+		block := make([]sweetSessionSummary, 0, len(lines))
+		for _, line := range lines {
+			var s sweetSessionSummary
+			if json.Unmarshal(line, &s) != nil || s.Type != "session_summary" || s.StartedAt == "" {
+				continue
+			}
+			block = append(block, s)
+		}
+		return [][]sweetSessionSummary{block}
+	}
+	blocks := make([][]sweetSessionSummary, workers)
+	var wg sync.WaitGroup
+	per := (len(lines) + workers - 1) / workers
+	for w := 0; w < workers; w++ {
+		from := w * per
+		if from >= len(lines) {
+			break
+		}
+		to := min(from+per, len(lines))
+		wg.Add(1)
+		go func(slot int, chunk [][]byte) {
+			defer wg.Done()
+			out := make([]sweetSessionSummary, 0, len(chunk))
+			for _, line := range chunk {
+				var s sweetSessionSummary
+				if json.Unmarshal(line, &s) != nil || s.Type != "session_summary" || s.StartedAt == "" {
+					continue
+				}
+				out = append(out, s)
+			}
+			blocks[slot] = out
+		}(w, lines[from:to])
+	}
+	wg.Wait()
+	return blocks
+}
+
 // loadSweetStats reads summary.jsonl from the Sweet logs directory and folds
 // all sessions into one view. A missing file is an empty history, not an
 // error; a malformed line is skipped so one bad write cannot hide the rest.
@@ -164,7 +231,7 @@ func loadSweetStats() sweetStats {
 	if st.TraceDir == "" {
 		return st
 	}
-	f, err := os.Open(filepath.Join(st.TraceDir, "summary.jsonl"))
+	data, err := os.ReadFile(filepath.Join(st.TraceDir, "summary.jsonl"))
 	if errors.Is(err, os.ErrNotExist) {
 		return st
 	}
@@ -172,152 +239,138 @@ func loadSweetStats() sweetStats {
 		st.Err = err.Error()
 		return st
 	}
-	defer f.Close()
 
 	ops := map[string]*sweetOpAggregate{}
 	versions := map[string]*sweetVersionStats{}
 	seen := map[string]bool{}
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	var rawLines []string
-	for scanner.Scan() {
-		rawLines = append(rawLines, scanner.Text())
-	}
-	if err := scanner.Err(); err != nil {
-		st.Err = err.Error()
-	}
 	// Sweet appends updated snapshots while a task runs and again on close.
 	// Walk newest first so the latest valid snapshot wins for each trace file.
-	for i := len(rawLines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(rawLines[i])
-		if line == "" {
-			continue
-		}
-		var session sweetSessionSummary
-		if err := json.Unmarshal([]byte(line), &session); err != nil {
-			continue
-		}
-		if session.Type != "session_summary" || session.StartedAt == "" {
-			continue
-		}
-		// The same session can only have one summary; polish snapshots for a
-		// trace are appended over time and the latest one is authoritative.
-		if session.TraceFile != "" {
-			if seen[session.TraceFile] {
+	// Reading the file once and slicing its lines backwards avoids copying
+	// every line into a string and unmarshalling it a second time. Decoding
+	// runs across all cores; folding stays in file order below so which
+	// snapshot wins (and which LastError is kept) is deterministic.
+	blocks := parseSweetSummaries(splitSweetSummaryLines(data), runtime.GOMAXPROCS(0))
+	for _, block := range blocks {
+		for i := range block {
+			session := &block[i]
+			// The same session can only have one summary; polish snapshots for a
+			// trace are appended over time and the latest one is authoritative.
+			if session.TraceFile != "" {
+				if seen[session.TraceFile] {
+					continue
+				}
+				seen[session.TraceFile] = true
+			}
+			// Old versions wrote a summary for even empty short-lived sessions;
+			// closed sessions without tasks would dilute the stats. Keep live
+			// snapshots even before their first task settles.
+			if !session.Open && session.TaskCalls == 0 && len(session.Tasks) == 0 {
 				continue
 			}
-			seen[session.TraceFile] = true
-		}
-		// Old versions wrote a summary for even empty short-lived sessions;
-		// closed sessions without tasks would dilute the stats. Keep live
-		// snapshots even before their first task settles.
-		if !session.Open && session.TaskCalls == 0 && len(session.Tasks) == 0 {
-			continue
-		}
-		st.Sessions++
+			st.Sessions++
 
-		ver := session.Version
-		if ver == "" {
-			ver = "unknown"
-		}
-		vs := versions[ver]
-		if vs == nil {
-			vs = &sweetVersionStats{Version: ver}
-			versions[ver] = vs
-		}
-		vs.Sessions++
+			ver := session.Version
+			if ver == "" {
+				ver = "unknown"
+			}
+			vs := versions[ver]
+			if vs == nil {
+				vs = &sweetVersionStats{Version: ver}
+				versions[ver] = vs
+			}
+			vs.Sessions++
 
-		for key, op := range session.Operations {
-			kind, name := op.Kind, op.Name
-			if kind == "" || name == "" {
-				if i := strings.IndexByte(key, '/'); i >= 0 {
-					if kind == "" {
-						kind = key[:i]
+			for key, op := range session.Operations {
+				kind, name := op.Kind, op.Name
+				if kind == "" || name == "" {
+					if i := strings.IndexByte(key, '/'); i >= 0 {
+						if kind == "" {
+							kind = key[:i]
+						}
+						if name == "" {
+							name = key[i+1:]
+						}
 					}
-					if name == "" {
-						name = key[i+1:]
+				}
+				if kind == "" {
+					kind = "operation"
+				}
+				if name == "" {
+					name = key
+				}
+				if op.Count <= 0 {
+					continue
+				}
+				if kind == "task" {
+					continue
+				}
+				k := kind + "\x00" + name
+				agg := ops[k]
+				if agg == nil {
+					agg = &sweetOpAggregate{Kind: kind, Name: name}
+					ops[k] = agg
+				}
+				agg.Count += op.Count
+				agg.Failures += op.Failures
+				agg.Setup += op.Setup
+				agg.TotalMs += op.TotalMs
+				if op.MaxMs > agg.MaxMs {
+					agg.MaxMs = op.MaxMs
+				}
+				vs.Calls += op.Count
+				vs.Failures += op.Failures
+				if op.LastError != "" {
+					agg.LastError = op.LastError
+				}
+			}
+
+			taskCalls, taskFailures, taskTime := session.TaskCalls, session.TaskFailures, session.TaskTimeMs
+			if taskCalls == 0 && len(session.Tasks) > 0 {
+				taskCalls = len(session.Tasks)
+				for _, t := range session.Tasks {
+					taskTime += t.DurationMs
+					if !t.Success {
+						taskFailures++
 					}
 				}
 			}
-			if kind == "" {
-				kind = "operation"
-			}
-			if name == "" {
-				name = key
-			}
-			if op.Count <= 0 {
-				continue
-			}
-			if kind == "task" {
-				continue
-			}
-			k := kind + "\x00" + name
-			agg := ops[k]
-			if agg == nil {
-				agg = &sweetOpAggregate{Kind: kind, Name: name}
-				ops[k] = agg
-			}
-			agg.Count += op.Count
-			agg.Failures += op.Failures
-			agg.Setup += op.Setup
-			agg.TotalMs += op.TotalMs
-			if op.MaxMs > agg.MaxMs {
-				agg.MaxMs = op.MaxMs
-			}
-			vs.Calls += op.Count
-			vs.Failures += op.Failures
-			if op.LastError != "" {
-				agg.LastError = op.LastError
-			}
-		}
+			st.Tasks += taskCalls
+			st.TaskFailures += taskFailures
+			st.TaskTimeMs += taskTime
+			st.Requests += session.Requests
+			st.InputTokens += session.InputTokens
+			st.OutputTokens += session.OutputTokens
+			st.CacheRead += session.CacheRead
+			st.CacheWrite += session.CacheWrite
+			st.ReasoningTokens += session.ReasoningTokens
+			st.CostUSD += session.CostUSD
+			vs.Tasks += taskCalls
+			vs.TaskTimeMs += taskTime
+			vs.Requests += session.Requests
+			vs.InputTokens += session.InputTokens
+			vs.OutputTokens += session.OutputTokens
+			vs.CostUSD += session.CostUSD
 
-		taskCalls, taskFailures, taskTime := session.TaskCalls, session.TaskFailures, session.TaskTimeMs
-		if taskCalls == 0 && len(session.Tasks) > 0 {
-			taskCalls = len(session.Tasks)
+			var startedAt time.Time
+			if len(session.Tasks) > 0 {
+				startedAt, _ = time.Parse(time.RFC3339Nano, session.StartedAt)
+			}
 			for _, t := range session.Tasks {
-				taskTime += t.DurationMs
-				if !t.Success {
-					taskFailures++
+				entry := sweetTaskEntry{
+					DurationMs: t.DurationMs, Success: t.Success, Prompt: t.Prompt,
+					TraceFile: session.TraceFile, Error: t.Error,
+					InputTokens: t.InputTokens, OutputTokens: t.OutputTokens,
+					CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
+					ReasoningTokens: t.ReasoningTokens, CostUSD: t.CostUSD,
+					Requests: t.Requests,
 				}
+				if !startedAt.IsZero() {
+					entry.StartedAt = startedAt.Add(time.Duration(t.StartMs) * time.Millisecond)
+				}
+				st.TaskList = append(st.TaskList, entry)
 			}
 		}
-		st.Tasks += taskCalls
-		st.TaskFailures += taskFailures
-		st.TaskTimeMs += taskTime
-		st.Requests += session.Requests
-		st.InputTokens += session.InputTokens
-		st.OutputTokens += session.OutputTokens
-		st.CacheRead += session.CacheRead
-		st.CacheWrite += session.CacheWrite
-		st.ReasoningTokens += session.ReasoningTokens
-		st.CostUSD += session.CostUSD
-		vs.Tasks += taskCalls
-		vs.TaskTimeMs += taskTime
-		vs.Requests += session.Requests
-		vs.InputTokens += session.InputTokens
-		vs.OutputTokens += session.OutputTokens
-		vs.CostUSD += session.CostUSD
-
-		startedAt, _ := time.Parse(time.RFC3339Nano, session.StartedAt)
-		for _, t := range session.Tasks {
-			entry := sweetTaskEntry{
-				DurationMs: t.DurationMs, Success: t.Success, Prompt: t.Prompt,
-				TraceFile: session.TraceFile, Error: t.Error,
-				InputTokens: t.InputTokens, OutputTokens: t.OutputTokens,
-				CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
-				ReasoningTokens: t.ReasoningTokens, CostUSD: t.CostUSD,
-				Requests: t.Requests,
-			}
-			if !startedAt.IsZero() {
-				entry.StartedAt = startedAt.Add(time.Duration(t.StartMs) * time.Millisecond)
-			}
-			st.TaskList = append(st.TaskList, entry)
-		}
 	}
-	if err := scanner.Err(); err != nil {
-		st.Err = err.Error()
-	}
-
 	for _, v := range versions {
 		st.Versions = append(st.Versions, *v)
 	}
