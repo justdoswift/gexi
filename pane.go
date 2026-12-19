@@ -600,6 +600,7 @@ func (p *pane) start(argv []string, dir string) error {
 		"GEXI_SOCKET="+socketPath(),
 		"GEXI_HOME="+supportDir(),
 	)
+	cmd.Env = append(cmd.Env, p.ws.agentThemeEnv()...)
 
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 100, Rows: 30})
 	if err != nil {
