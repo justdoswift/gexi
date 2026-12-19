@@ -138,6 +138,9 @@ type workspace struct {
 	// agentThemeFile is set only by the real app, so child processes can
 	// follow theme changes without tests touching the user's support dir.
 	agentThemeFile string
+	// sweetSettingsFile is set only by the real app, so the Agent page edits
+	// Sweet's own settings.json without tests touching the user's folder.
+	sweetSettingsFile string
 	// sidebarPos is how much of the sidebar shows while it slides.
 	sidebarPos sidebarSlide
 	// stageRailShown tells that the off-stage panes' rail has drawn once since
@@ -202,6 +205,11 @@ type workspace struct {
 	sweetCheckErr   string
 	sweetActionErr  string
 	sweetNotice     string
+	// The Agent page's threshold picker; the value lives in Sweet's
+	// settings.json, with the same Seen pair as the other pickers.
+	sweetAutoCompactChoice string
+	sweetAutoCompactSeen   string
+	sweetAutoCompactLoaded bool
 	// The Agent page's Sweet activity: the aggregate of the session summaries
 	// Sweet writes under its log directory, and whether it was read yet.
 	sweetStats       sweetStats

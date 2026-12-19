@@ -776,6 +776,38 @@ func (msgs Messages) SettingsSweet() string {
 	return Catalog.Format(msgs.locale, "settingsSweet", nil)
 }
 
+// SettingsSweetAutoCompact says "Auto-compact context"
+// in the language the app shows.
+func SettingsSweetAutoCompact() string { return In(i18n.Locale()).SettingsSweetAutoCompact() }
+
+// SettingsSweetAutoCompact says "Auto-compact context"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetAutoCompact() string {
+	return Catalog.Format(msgs.locale, "settingsSweetAutoCompact", nil)
+}
+
+// SettingsSweetAutoCompactDetail says "Compact Sweet automatically when context usage reaches the threshold."
+// in the language the app shows.
+func SettingsSweetAutoCompactDetail() string {
+	return In(i18n.Locale()).SettingsSweetAutoCompactDetail()
+}
+
+// SettingsSweetAutoCompactDetail says "Compact Sweet automatically when context usage reaches the threshold."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetAutoCompactDetail() string {
+	return Catalog.Format(msgs.locale, "settingsSweetAutoCompactDetail", nil)
+}
+
+// SettingsSweetAutoCompactOff says "Off"
+// in the language the app shows.
+func SettingsSweetAutoCompactOff() string { return In(i18n.Locale()).SettingsSweetAutoCompactOff() }
+
+// SettingsSweetAutoCompactOff says "Off"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetAutoCompactOff() string {
+	return Catalog.Format(msgs.locale, "settingsSweetAutoCompactOff", nil)
+}
+
 // SettingsSweetNotInstalled says "Not installed"
 // in the language the app shows.
 func SettingsSweetNotInstalled() string { return In(i18n.Locale()).SettingsSweetNotInstalled() }

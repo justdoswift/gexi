@@ -79,6 +79,16 @@ func sweetInstallRoot() (string, error) {
 	return filepath.Join(home, ".local", "share", "sweet"), nil
 }
 
+// sweetSettingsFilePath is the settings.json Sweet reads under its install
+// root, the same file its /autocompact command writes.
+func sweetSettingsFilePath() string {
+	root, err := sweetInstallRoot()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(root, "settings.json")
+}
+
 // sweetBinDir is where the sweet launcher symlink lives. SWEET_BIN_DIR
 // overrides it, as it does for Sweet's own installer.
 func sweetBinDir() (string, error) {
@@ -603,6 +613,135 @@ func (w *workspace) agentOnMain(fn func()) {
 	w.onMain(fn)
 }
 
+// sweetAutoCompactPercents are the thresholds offered in Settings › Agent.
+var sweetAutoCompactPercents = []int{50, 60, 70, 80, 90}
+
+func sweetAutoCompactLabel(percent int) string {
+	if percent < 1 || percent > 99 {
+		return locales.SettingsSweetAutoCompactOff()
+	}
+	return strconv.Itoa(percent) + "%"
+}
+
+func readSweetAutoCompact(path string) int {
+	if path == "" {
+		return 0
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var prefs struct {
+		AutoCompactPercent int `json:"autoCompactPercent"`
+	}
+	if json.Unmarshal(data, &prefs) != nil || prefs.AutoCompactPercent < 1 || prefs.AutoCompactPercent > 99 {
+		return 0
+	}
+	return prefs.AutoCompactPercent
+}
+
+// writeSweetAutoCompact updates only autoCompactPercent in Sweet's settings
+// file, preserving other preferences such as showTools, and replaces the file
+// atomically so a running Sweet never reads a partial write.
+func writeSweetAutoCompact(path string, percent int) error {
+	if path == "" {
+		return nil
+	}
+	if percent < 1 || percent > 99 {
+		percent = 0
+	}
+	fields := map[string]json.RawMessage{}
+	data, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		if len(strings.TrimSpace(string(data))) > 0 {
+			if err := json.Unmarshal(data, &fields); err != nil {
+				return fmt.Errorf("reading Sweet settings: %w", err)
+			}
+		}
+	case os.IsNotExist(err):
+	default:
+		return fmt.Errorf("reading Sweet settings: %w", err)
+	}
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	if _, ok := fields["showTools"]; !ok {
+		fields["showTools"] = json.RawMessage("false")
+	}
+	if percent == 0 {
+		delete(fields, "autoCompactPercent")
+	} else {
+		value, _ := json.Marshal(percent)
+		fields["autoCompactPercent"] = value
+	}
+	data, err = json.MarshalIndent(fields, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
+
+func (w *workspace) loadSweetAutoCompact() {
+	w.sweetAutoCompactLoaded = true
+	w.sweetAutoCompactChoice = sweetAutoCompactLabel(readSweetAutoCompact(w.sweetSettingsFile))
+	w.sweetAutoCompactSeen = w.sweetAutoCompactChoice
+}
+
+func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
+	if !w.sweetAutoCompactLoaded {
+		w.loadSweetAutoCompact()
+	}
+	off := locales.SettingsSweetAutoCompactOff()
+	options := []string{off}
+	for _, percent := range sweetAutoCompactPercents {
+		options = append(options, strconv.Itoa(percent)+"%")
+	}
+	if w.sweetAutoCompactChoice != off {
+		found := false
+		for _, option := range options {
+			if option == w.sweetAutoCompactChoice {
+				found = true
+				break
+			}
+		}
+		if !found {
+			options = append(options, w.sweetAutoCompactChoice)
+		}
+	}
+	w.settingActionRow(c, tk,
+		locales.SettingsSweetAutoCompact(),
+		locales.SettingsSweetAutoCompactDetail(), func() {
+			settingSelect(c, tk, &w.sweetAutoCompactChoice, options)
+		})
+	if w.sweetAutoCompactChoice == w.sweetAutoCompactSeen {
+		return
+	}
+	percent := 0
+	if w.sweetAutoCompactChoice != off {
+		if n, err := strconv.Atoi(strings.TrimSuffix(w.sweetAutoCompactChoice, "%")); err == nil && n >= 1 && n <= 99 {
+			percent = n
+		}
+	}
+	if err := writeSweetAutoCompact(w.sweetSettingsFile, percent); err != nil {
+		w.loadSweetAutoCompact()
+		return
+	}
+	w.sweetAutoCompactSeen = w.sweetAutoCompactChoice
+}
+
 // agentsPage is Settings › Agent: the agents Gexi launches and the one
 // control each needs here. Today that is Sweet, which ships from its own
 // release channel, so this page installs it and keeps it current.
@@ -620,6 +759,8 @@ func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
 				ui.Text(c, msg).FontSize(11).TextColor(color).Selectable()
 			})
 		}
+		cardDivider(c, tk)
+		w.sweetAutoCompactRow(c, tk)
 	})
 	w.sweetStatsSection(c, tk)
 }

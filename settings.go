@@ -291,6 +291,7 @@ func (w *workspace) openSettings() {
 	if w.settingsTab == settingsAgents {
 		w.refreshSweet()
 		w.refreshSweetStats()
+		w.loadSweetAutoCompact()
 	}
 	if w.settingsWin != nil {
 		w.settingsWin.Show()
@@ -450,6 +451,7 @@ func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
 		if i == settingsAgents {
 			w.refreshSweet()
 			w.refreshSweetStats()
+			w.loadSweetAutoCompact()
 		}
 		w.invalidateSettings()
 	}

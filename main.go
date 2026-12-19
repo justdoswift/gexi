@@ -64,6 +64,7 @@ func main() {
 
 	w := newWorkspace()
 	w.agentThemeFile = agentThemeFilePath()
+	w.sweetSettingsFile = sweetSettingsFilePath()
 	w.syncAgentThemeFile()
 
 	// The check for updates runs on its own; when it finds a version, the
