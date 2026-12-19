@@ -5613,3 +5613,45 @@ func IslandUnpin() string { return In(i18n.Locale()).IslandUnpin() }
 func (msgs Messages) IslandUnpin() string {
 	return Catalog.Format(msgs.locale, "islandUnpin", nil)
 }
+
+// SettingsSweetStatsRequests says "Model requests"
+// in the language the app shows.
+func SettingsSweetStatsRequests() string { return In(i18n.Locale()).SettingsSweetStatsRequests() }
+
+// SettingsSweetStatsRequests says "Model requests"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsRequests() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsRequests", nil)
+}
+
+// SettingsSweetStatsTokens says "Tokens"
+// in the language the app shows.
+func SettingsSweetStatsTokens() string { return In(i18n.Locale()).SettingsSweetStatsTokens() }
+
+// SettingsSweetStatsTokens says "Tokens"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTokens() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTokens", nil)
+}
+
+// SettingsSweetStatsTokensMeta says "{input} in · {output} out"
+// in the language the app shows.
+func SettingsSweetStatsTokensMeta(input string, output string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTokensMeta(input, output)
+}
+
+// SettingsSweetStatsTokensMeta says "{input} in · {output} out"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTokensMeta(input string, output string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTokensMeta", map[string]any{"input": input, "output": output})
+}
+
+// SettingsSweetStatsCost says "Cost"
+// in the language the app shows.
+func SettingsSweetStatsCost() string { return In(i18n.Locale()).SettingsSweetStatsCost() }
+
+// SettingsSweetStatsCost says "Cost"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsCost() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsCost", nil)
+}

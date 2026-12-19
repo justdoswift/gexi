@@ -27,71 +27,105 @@ import (
 
 // sweetOpSummary is one operation group in a session summary.
 type sweetOpSummary struct {
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
-	Count    int    `json:"count"`
-	Failures int    `json:"failures"`
-	Setup    int    `json:"setup,omitempty"`
-	TotalMs  int64  `json:"total_ms"`
-	MaxMs    int64  `json:"max_ms"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	Count     int    `json:"count"`
+	Failures  int    `json:"failures"`
+	Setup     int    `json:"setup,omitempty"`
+	TotalMs   int64  `json:"total_ms"`
+	MaxMs     int64  `json:"max_ms"`
+	LastError string `json:"last_error,omitempty"`
 }
 
 type sweetSummaryTask struct {
-	StartMs    int64  `json:"start_ms"`
-	DurationMs int64  `json:"duration_ms"`
-	Success    bool   `json:"success"`
-	Prompt     string `json:"prompt"`
+	StartMs         int64   `json:"start_ms"`
+	DurationMs      int64   `json:"duration_ms"`
+	Success         bool    `json:"success"`
+	Prompt          string  `json:"prompt"`
+	Error           string  `json:"error"`
+	InputTokens     int     `json:"input_tokens"`
+	OutputTokens    int     `json:"output_tokens"`
+	CacheRead       int     `json:"cache_read"`
+	CacheWrite      int     `json:"cache_write"`
+	ReasoningTokens int     `json:"reasoning_tokens"`
+	CostUSD         float64 `json:"cost_usd"`
+	Requests        int     `json:"requests"`
 }
 
 type sweetSessionSummary struct {
-	Type         string                    `json:"type"`
-	TraceFile    string                    `json:"trace_file"`
-	Mode         string                    `json:"mode"`
-	Version      string                    `json:"version"`
-	StartedAt    string                    `json:"started_at"`
-	ElapsedMs    int64                     `json:"elapsed_ms"`
-	TaskCalls    int                       `json:"task_calls"`
-	TaskFailures int                       `json:"task_failures"`
-	TaskTimeMs   int64                     `json:"task_time_ms"`
-	Operations   map[string]sweetOpSummary `json:"operations"`
-	Tasks        []sweetSummaryTask        `json:"tasks"`
+	Type            string                    `json:"type"`
+	TraceFile       string                    `json:"trace_file"`
+	Mode            string                    `json:"mode"`
+	Version         string                    `json:"version"`
+	StartedAt       string                    `json:"started_at"`
+	ElapsedMs       int64                     `json:"elapsed_ms"`
+	Open            bool                      `json:"open,omitempty"`
+	TaskCalls       int                       `json:"task_calls"`
+	TaskFailures    int                       `json:"task_failures"`
+	TaskTimeMs      int64                     `json:"task_time_ms"`
+	Requests        int                       `json:"requests"`
+	InputTokens     int                       `json:"input_tokens"`
+	OutputTokens    int                       `json:"output_tokens"`
+	CacheRead       int                       `json:"cache_read"`
+	CacheWrite      int                       `json:"cache_write"`
+	ReasoningTokens int                       `json:"reasoning_tokens"`
+	CostUSD         float64                   `json:"cost_usd"`
+	RequestP95Ms    int64                     `json:"request_p95_ms"`
+	Operations      map[string]sweetOpSummary `json:"operations"`
+	Tasks           []sweetSummaryTask        `json:"tasks"`
 }
 
 // sweetOpAggregate is one operation group across all recorded sessions.
 type sweetOpAggregate struct {
-	Kind     string
-	Name     string
-	Count    int
-	Failures int
-	Setup    int
-	TotalMs  int64
-	MaxMs    int64
+	Kind      string
+	Name      string
+	Count     int
+	Failures  int
+	Setup     int
+	TotalMs   int64
+	MaxMs     int64
+	LastError string
 }
 
 // sweetTaskEntry is one user task across the history. StartedAt is resolved
 // from the session's start time and the task's offset in it.
 type sweetTaskEntry struct {
-	StartedAt  time.Time
-	DurationMs int64
-	Success    bool
-	Prompt     string
-	TraceFile  string
+	StartedAt       time.Time
+	DurationMs      int64
+	Success         bool
+	Prompt          string
+	TraceFile       string
+	Error           string
+	InputTokens     int
+	OutputTokens    int
+	CacheRead       int
+	CacheWrite      int
+	ReasoningTokens int
+	CostUSD         float64
+	Requests        int
 }
 
 // sweetStats is the Agent page's aggregated view of Sweet's history.
 type sweetStats struct {
-	Sessions     int
-	Calls        int
-	Failures     int
-	OpTimeMs     int64
-	Tasks        int
-	TaskFailures int
-	TaskTimeMs   int64
-	Slowest      []sweetOpAggregate
-	FailureOps   []sweetOpAggregate
-	TaskList     []sweetTaskEntry
-	TraceDir     string
-	Err          string
+	Sessions        int
+	Calls           int
+	Failures        int
+	OpTimeMs        int64
+	Tasks           int
+	TaskFailures    int
+	TaskTimeMs      int64
+	Requests        int
+	InputTokens     int
+	OutputTokens    int
+	CacheRead       int
+	CacheWrite      int
+	ReasoningTokens int
+	CostUSD         float64
+	Slowest         []sweetOpAggregate
+	FailureOps      []sweetOpAggregate
+	TaskList        []sweetTaskEntry
+	TraceDir        string
+	Err             string
 }
 
 // sweetLogsDir is where Sweet writes its trace logs and summary.jsonl:
@@ -130,8 +164,17 @@ func loadSweetStats() sweetStats {
 	seen := map[string]bool{}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	var rawLines []string
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+		rawLines = append(rawLines, scanner.Text())
+	}
+	if err := scanner.Err(); err != nil {
+		st.Err = err.Error()
+	}
+	// Sweet appends updated snapshots while a task runs and again on close.
+	// Walk newest first so the latest valid snapshot wins for each trace file.
+	for i := len(rawLines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(rawLines[i])
 		if line == "" {
 			continue
 		}
@@ -139,16 +182,22 @@ func loadSweetStats() sweetStats {
 		if err := json.Unmarshal([]byte(line), &session); err != nil {
 			continue
 		}
-		if session.Type != "session_summary" {
+		if session.Type != "session_summary" || session.StartedAt == "" {
 			continue
 		}
-		// The same session can only have one summary; tolerate a file that
-		// was appended to twice without counting its work twice.
+		// The same session can only have one summary; polish snapshots for a
+		// trace are appended over time and the latest one is authoritative.
 		if session.TraceFile != "" {
 			if seen[session.TraceFile] {
 				continue
 			}
 			seen[session.TraceFile] = true
+		}
+		// Old versions wrote a summary for even empty short-lived sessions;
+		// closed sessions without tasks would dilute the stats. Keep live
+		// snapshots even before their first task settles.
+		if !session.Open && session.TaskCalls == 0 && len(session.Tasks) == 0 {
+			continue
 		}
 		st.Sessions++
 
@@ -189,6 +238,9 @@ func loadSweetStats() sweetStats {
 			if op.MaxMs > agg.MaxMs {
 				agg.MaxMs = op.MaxMs
 			}
+			if op.LastError != "" {
+				agg.LastError = op.LastError
+			}
 		}
 
 		taskCalls, taskFailures, taskTime := session.TaskCalls, session.TaskFailures, session.TaskTimeMs
@@ -204,14 +256,23 @@ func loadSweetStats() sweetStats {
 		st.Tasks += taskCalls
 		st.TaskFailures += taskFailures
 		st.TaskTimeMs += taskTime
+		st.Requests += session.Requests
+		st.InputTokens += session.InputTokens
+		st.OutputTokens += session.OutputTokens
+		st.CacheRead += session.CacheRead
+		st.CacheWrite += session.CacheWrite
+		st.ReasoningTokens += session.ReasoningTokens
+		st.CostUSD += session.CostUSD
 
 		startedAt, _ := time.Parse(time.RFC3339Nano, session.StartedAt)
 		for _, t := range session.Tasks {
 			entry := sweetTaskEntry{
-				DurationMs: t.DurationMs,
-				Success:    t.Success,
-				Prompt:     t.Prompt,
-				TraceFile:  session.TraceFile,
+				DurationMs: t.DurationMs, Success: t.Success, Prompt: t.Prompt,
+				TraceFile: session.TraceFile, Error: t.Error,
+				InputTokens: t.InputTokens, OutputTokens: t.OutputTokens,
+				CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
+				ReasoningTokens: t.ReasoningTokens, CostUSD: t.CostUSD,
+				Requests: t.Requests,
 			}
 			if !startedAt.IsZero() {
 				entry.StartedAt = startedAt.Add(time.Duration(t.StartMs) * time.Millisecond)
@@ -341,6 +402,14 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				sweetMetric(c, tk, locales.SettingsSweetStatsTaskTime(), formatSweetDuration(st.TaskTimeMs),
 					locales.SettingsSweetStatsTaskAvg(formatSweetDuration(avgTask)), tk.Foreground)
 			})
+			if st.Requests > 0 || st.InputTokens+st.OutputTokens > 0 || st.CostUSD > 0 {
+				ui.Row(c).FillWidth().Padding(0, 16, 12, 16).Gap(14).Children(func() {
+					sweetMetric(c, tk, locales.SettingsSweetStatsRequests(), strconv.Itoa(st.Requests), "", tk.Foreground)
+					sweetMetric(c, tk, locales.SettingsSweetStatsTokens(), formatSweetTokenCount(st.InputTokens+st.OutputTokens),
+						locales.SettingsSweetStatsTokensMeta(strconv.Itoa(st.InputTokens), strconv.Itoa(st.OutputTokens)), tk.Foreground)
+					sweetMetric(c, tk, locales.SettingsSweetStatsCost(), "$"+strconv.FormatFloat(st.CostUSD, 'f', 4, 64), "", tk.Foreground)
+				})
+			}
 			if st.Calls > 0 {
 				sweetStatsComposition(c, tk, st.Calls, st.Failures)
 			}
@@ -529,6 +598,9 @@ func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, h
 				}
 				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: width, H: r.H}, color, 3)
 			})
+			if failureMode && op.LastError != "" {
+				ui.Text(c, clipSweetText(op.LastError, 88)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+			}
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				if failureMode {
 					ui.Text(c, locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.Failures), strconv.Itoa(op.Count))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
@@ -638,6 +710,16 @@ func sweetStatsNote(c *ui.Context, tk tokens, msg string, warn bool) {
 	ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
 		ui.Text(c, msg).FontSize(11).TextColor(color).Selectable()
 	})
+}
+
+func formatSweetTokenCount(n int) string {
+	if n >= 1_000_000 {
+		return strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64) + "M"
+	}
+	if n >= 1_000 {
+		return strconv.FormatFloat(float64(n)/1_000, 'f', 1, 64) + "K"
+	}
+	return strconv.Itoa(n)
 }
 
 func clipSweetText(s string, max int) string {

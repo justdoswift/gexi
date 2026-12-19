@@ -554,5 +554,9 @@
   "settingsRemoteFallbackShow": "Show",
   "settingsRemoteFallbackHide": "Hide",
   "islandPin": "Pin to the resting island",
-  "islandUnpin": "Unpin"
+  "islandUnpin": "Unpin",
+  "settingsSweetStatsRequests": "Model requests",
+  "settingsSweetStatsTokens": "Tokens",
+  "settingsSweetStatsTokensMeta": "{input} in · {output} out",
+  "settingsSweetStatsCost": "Cost"
 }

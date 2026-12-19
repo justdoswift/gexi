@@ -545,5 +545,9 @@
   "settingsRemoteFallbackShow": "显示",
   "settingsRemoteFallbackHide": "隐藏",
   "islandPin": "置顶到静态显示",
-  "islandUnpin": "取消置顶"
+  "islandUnpin": "取消置顶",
+  "settingsSweetStatsRequests": "模型请求",
+  "settingsSweetStatsTokens": "Token",
+  "settingsSweetStatsTokensMeta": "{input} 输入 · {output} 输出",
+  "settingsSweetStatsCost": "成本"
 }
