@@ -5655,3 +5655,25 @@ func SettingsSweetStatsCost() string { return In(i18n.Locale()).SettingsSweetSta
 func (msgs Messages) SettingsSweetStatsCost() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsCost", nil)
 }
+
+// SettingsSweetStatsVersions says "By Sweet version"
+// in the language the app shows.
+func SettingsSweetStatsVersions() string { return In(i18n.Locale()).SettingsSweetStatsVersions() }
+
+// SettingsSweetStatsVersions says "By Sweet version"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsVersions() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsVersions", nil)
+}
+
+// SettingsSweetStatsVersionMeta says "{calls} ops · {tasks} tasks · {time} · {tokens} tokens · {cost}"
+// in the language the app shows.
+func SettingsSweetStatsVersionMeta(calls string, tasks string, time_ string, tokens string, cost string) string {
+	return In(i18n.Locale()).SettingsSweetStatsVersionMeta(calls, tasks, time_, tokens, cost)
+}
+
+// SettingsSweetStatsVersionMeta says "{calls} ops · {tasks} tasks · {time} · {tokens} tokens · {cost}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsVersionMeta(calls string, tasks string, time_ string, tokens string, cost string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsVersionMeta", map[string]any{"calls": calls, "tasks": tasks, "time": time_, "tokens": tokens, "cost": cost})
+}

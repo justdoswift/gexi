@@ -549,5 +549,7 @@
   "settingsSweetStatsRequests": "模型请求",
   "settingsSweetStatsTokens": "Token",
   "settingsSweetStatsTokensMeta": "{input} 输入 · {output} 输出",
-  "settingsSweetStatsCost": "成本"
+  "settingsSweetStatsCost": "成本",
+  "settingsSweetStatsVersions": "按 Sweet 版本",
+  "settingsSweetStatsVersionMeta": "{calls} 次操作 · {tasks} 个任务 · {time} · {tokens} Token · {cost}"
 }

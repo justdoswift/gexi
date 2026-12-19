@@ -558,5 +558,7 @@
   "settingsSweetStatsRequests": "Model requests",
   "settingsSweetStatsTokens": "Tokens",
   "settingsSweetStatsTokensMeta": "{input} in · {output} out",
-  "settingsSweetStatsCost": "Cost"
+  "settingsSweetStatsCost": "Cost",
+  "settingsSweetStatsVersions": "By Sweet version",
+  "settingsSweetStatsVersionMeta": "{calls} ops · {tasks} tasks · {time} · {tokens} tokens · {cost}"
 }

@@ -106,10 +106,24 @@ type sweetTaskEntry struct {
 }
 
 // sweetStats is the Agent page's aggregated view of Sweet's history.
+type sweetVersionStats struct {
+	Version      string
+	Sessions     int
+	Calls        int
+	Failures     int
+	Tasks        int
+	TaskTimeMs   int64
+	Requests     int
+	InputTokens  int
+	OutputTokens int
+	CostUSD      float64
+}
+
 type sweetStats struct {
 	Sessions        int
 	Calls           int
 	Failures        int
+	Versions        []sweetVersionStats
 	OpTimeMs        int64
 	Tasks           int
 	TaskFailures    int
@@ -161,6 +175,7 @@ func loadSweetStats() sweetStats {
 	defer f.Close()
 
 	ops := map[string]*sweetOpAggregate{}
+	versions := map[string]*sweetVersionStats{}
 	seen := map[string]bool{}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -201,6 +216,17 @@ func loadSweetStats() sweetStats {
 		}
 		st.Sessions++
 
+		ver := session.Version
+		if ver == "" {
+			ver = "unknown"
+		}
+		vs := versions[ver]
+		if vs == nil {
+			vs = &sweetVersionStats{Version: ver}
+			versions[ver] = vs
+		}
+		vs.Sessions++
+
 		for key, op := range session.Operations {
 			kind, name := op.Kind, op.Name
 			if kind == "" || name == "" {
@@ -238,6 +264,8 @@ func loadSweetStats() sweetStats {
 			if op.MaxMs > agg.MaxMs {
 				agg.MaxMs = op.MaxMs
 			}
+			vs.Calls += op.Count
+			vs.Failures += op.Failures
 			if op.LastError != "" {
 				agg.LastError = op.LastError
 			}
@@ -263,6 +291,12 @@ func loadSweetStats() sweetStats {
 		st.CacheWrite += session.CacheWrite
 		st.ReasoningTokens += session.ReasoningTokens
 		st.CostUSD += session.CostUSD
+		vs.Tasks += taskCalls
+		vs.TaskTimeMs += taskTime
+		vs.Requests += session.Requests
+		vs.InputTokens += session.InputTokens
+		vs.OutputTokens += session.OutputTokens
+		vs.CostUSD += session.CostUSD
 
 		startedAt, _ := time.Parse(time.RFC3339Nano, session.StartedAt)
 		for _, t := range session.Tasks {
@@ -283,6 +317,11 @@ func loadSweetStats() sweetStats {
 	if err := scanner.Err(); err != nil {
 		st.Err = err.Error()
 	}
+
+	for _, v := range versions {
+		st.Versions = append(st.Versions, *v)
+	}
+	sort.Slice(st.Versions, func(i, j int) bool { return st.Versions[i].Version > st.Versions[j].Version })
 
 	all := make([]sweetOpAggregate, 0, len(ops))
 	for _, op := range ops {
@@ -417,6 +456,33 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 		cardDivider(c, tk)
 		sweetStatsLogsRow(c, tk, w, st)
 	})
+
+	if len(st.Versions) > 0 {
+		shown := st.Versions
+		if len(shown) > 6 {
+			shown = shown[:6]
+		}
+		sweetStatsHeading(c, tk, locales.SettingsSweetStatsVersions(), "")
+		settingsCard(c, tk, func() {
+			for i, v := range shown {
+				if i > 0 {
+					cardDivider(c, tk)
+				}
+				ui.Row(c).FillWidth().Padding(11, 16, 11, 16).Gap(10).Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "Sweet "+v.Version).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+							ui.Spacer(c)
+							ui.Text(c, locales.SettingsSweetStatsSessionsCount(strconv.Itoa(v.Sessions))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+						})
+						tokens := formatSweetTokenCount(v.InputTokens + v.OutputTokens)
+						cost := "$" + strconv.FormatFloat(v.CostUSD, 'f', 4, 64)
+						ui.Text(c, locales.SettingsSweetStatsVersionMeta(strconv.Itoa(v.Calls), strconv.Itoa(v.Tasks), formatSweetDuration(v.TaskTimeMs), tokens, cost)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+					})
+				})
+			}
+		})
+	}
 
 	if len(st.Slowest) > 0 {
 		shown := sweetTopOps(st.Slowest, sweetSlowLimit)
