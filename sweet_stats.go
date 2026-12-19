@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -438,6 +439,77 @@ func (w *workspace) refreshSweetStats() {
 	w.sweetStatsReady = true
 }
 
+// clearSweetLogs removes Sweet's JSONL trace logs and summary from dir. Only
+// regular .jsonl files are removed; directories and unrelated files stay.
+func clearSweetLogs(dir string) (int, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return 0, errors.New("Sweet logs directory is unavailable")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	removed := 0
+	var firstErr error
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".jsonl") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		removed++
+	}
+	return removed, firstErr
+}
+
+func (w *workspace) clearSweetStatsLogs(dir string) {
+	if _, err := clearSweetLogs(dir); err != nil {
+		w.sweetStatsError = locales.SettingsSweetStatsClearLogsFailed(err.Error())
+		w.sweetStatsNotice = ""
+		w.invalidateSettings()
+		return
+	}
+	w.refreshSweetStats()
+	w.sweetStatsError = ""
+	w.sweetStatsNotice = locales.SettingsSweetStatsClearLogsDone()
+	w.invalidateSettings()
+}
+
+// confirmClearSweetLogs asks before deleting Sweet's logs, then refreshes
+// the stats card so the cleared history is reflected immediately.
+func (w *workspace) confirmClearSweetLogs(dir string) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return
+	}
+	w.sweetStatsNotice = ""
+	w.sweetStatsError = ""
+	w.askConfirm(nativeAsk{
+		kind:        mygo.MessageWarning,
+		title:       locales.SettingsSweetStatsClearLogsTitle(),
+		message:     locales.SettingsSweetStatsClearLogsBody(),
+		buttons:     []string{locales.SettingsSweetStatsClearLogs(), locales.Cancel()},
+		def:         1,
+		cancel:      1,
+		destructive: 0,
+	}, func(button int) {
+		if button == 0 {
+			w.clearSweetStatsLogs(dir)
+		}
+	})
+}
+
 const (
 	sweetSlowLimit    = 4
 	sweetFailureLimit = 3
@@ -508,6 +580,13 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 		}
 		cardDivider(c, tk)
 		sweetStatsLogsRow(c, tk, w, st)
+		if w.sweetStatsError != "" {
+			cardDivider(c, tk)
+			sweetStatsNote(c, tk, w.sweetStatsError, true)
+		} else if w.sweetStatsNotice != "" {
+			cardDivider(c, tk)
+			sweetStatsNote(c, tk, w.sweetStatsNotice, false)
+		}
 	})
 
 	if len(st.Versions) > 0 {
@@ -658,12 +737,15 @@ func sweetStatsLogsRow(c *ui.Context, tk tokens, w *workspace, st sweetStats) {
 		})
 		ui.Row(c).Shrink(0).Gap(6).Children(func() {
 			outlineButton(c, tk, locales.SettingsSweetStatsRefresh(), func() {
+				w.sweetStatsNotice = ""
+				w.sweetStatsError = ""
 				w.refreshSweetStats()
 				w.invalidateSettings()
 			})
 			if st.TraceDir != "" {
 				dir := st.TraceDir
 				outlineButton(c, tk, locales.SettingsSweetStatsOpenLogs(), func() { openPath(dir) })
+				outlineButton(c, tk, locales.SettingsSweetStatsClearLogs(), func() { w.confirmClearSweetLogs(dir) })
 			}
 		})
 	})

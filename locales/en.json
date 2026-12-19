@@ -560,5 +560,10 @@
   "settingsSweetStatsTokensMeta": "{input} in · {output} out",
   "settingsSweetStatsCost": "Cost",
   "settingsSweetStatsVersions": "By Sweet version",
-  "settingsSweetStatsVersionMeta": "{calls} ops · {tasks} tasks · {time} · {tokens} tokens · {cost}"
+  "settingsSweetStatsVersionMeta": "{calls} ops · {tasks} tasks · {time} · {tokens} tokens · {cost}",
+  "settingsSweetStatsClearLogs": "Clear logs",
+  "settingsSweetStatsClearLogsTitle": "Clear Sweet logs?",
+  "settingsSweetStatsClearLogsBody": "This deletes every Sweet .jsonl trace log and summary. It cannot be undone. Running Sweet sessions may write new logs afterwards.",
+  "settingsSweetStatsClearLogsDone": "Sweet logs cleared",
+  "settingsSweetStatsClearLogsFailed": "Could not clear Sweet logs: {error}"
 }

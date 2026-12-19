@@ -5677,3 +5677,61 @@ func SettingsSweetStatsVersionMeta(calls string, tasks string, time_ string, tok
 func (msgs Messages) SettingsSweetStatsVersionMeta(calls string, tasks string, time_ string, tokens string, cost string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsVersionMeta", map[string]any{"calls": calls, "tasks": tasks, "time": time_, "tokens": tokens, "cost": cost})
 }
+
+// SettingsSweetStatsClearLogs says "Clear logs"
+// in the language the app shows.
+func SettingsSweetStatsClearLogs() string { return In(i18n.Locale()).SettingsSweetStatsClearLogs() }
+
+// SettingsSweetStatsClearLogs says "Clear logs"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsClearLogs() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogs", nil)
+}
+
+// SettingsSweetStatsClearLogsTitle says "Clear Sweet logs?"
+// in the language the app shows.
+func SettingsSweetStatsClearLogsTitle() string {
+	return In(i18n.Locale()).SettingsSweetStatsClearLogsTitle()
+}
+
+// SettingsSweetStatsClearLogsTitle says "Clear Sweet logs?"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsClearLogsTitle() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsTitle", nil)
+}
+
+// SettingsSweetStatsClearLogsBody says "This deletes every Sweet .jsonl trace log and summary. It cannot be undone. Running Sweet sessions may write new logs…"
+// in the language the app shows.
+func SettingsSweetStatsClearLogsBody() string {
+	return In(i18n.Locale()).SettingsSweetStatsClearLogsBody()
+}
+
+// SettingsSweetStatsClearLogsBody says "This deletes every Sweet .jsonl trace log and summary. It cannot be undone. Running Sweet sessions may write new logs…"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsClearLogsBody() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsBody", nil)
+}
+
+// SettingsSweetStatsClearLogsDone says "Sweet logs cleared"
+// in the language the app shows.
+func SettingsSweetStatsClearLogsDone() string {
+	return In(i18n.Locale()).SettingsSweetStatsClearLogsDone()
+}
+
+// SettingsSweetStatsClearLogsDone says "Sweet logs cleared"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsClearLogsDone() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsDone", nil)
+}
+
+// SettingsSweetStatsClearLogsFailed says "Could not clear Sweet logs: {error}"
+// in the language the app shows.
+func SettingsSweetStatsClearLogsFailed(error string) string {
+	return In(i18n.Locale()).SettingsSweetStatsClearLogsFailed(error)
+}
+
+// SettingsSweetStatsClearLogsFailed says "Could not clear Sweet logs: {error}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsClearLogsFailed(error string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsFailed", map[string]any{"error": error})
+}
