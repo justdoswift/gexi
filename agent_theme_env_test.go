@@ -1,6 +1,9 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,6 +47,39 @@ func TestAgentThemeEnvUsesTrackedAppearanceWithoutAppLoop(t *testing.T) {
 		}
 	}
 	t.Fatalf("agentThemeEnv = %v, want tracked dark accent #a9c7ad", entries)
+}
+
+func TestAgentThemeSnapshotFollowsThemeAndIncludesFileEnv(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "agent-theme.json")
+	w := &workspace{agentThemeFile: path, settings: appSettings{ThemeDark: "Juniper Smoke"}}
+	w.appear.set = true
+	w.appear.seen = w.appearanceTokens(true)
+	if err := writeAgentThemeFile(path, w.appear.seen); err != nil {
+		t.Fatalf("writeAgentThemeFile: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap agentThemeSnapshot
+	if err := json.Unmarshal(data, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Accent != "#a9c7ad" || snap.Success != "#99bd9b" || snap.Warning != "#d3bb8b" || snap.Danger != "#d59090" {
+		t.Fatalf("snapshot = %+v, want Juniper Smoke palette", snap)
+	}
+	found := false
+	for _, kv := range w.agentThemeEnv() {
+		if kv == themeEnvFile+"="+path {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("agentThemeEnv = %v, missing %s", w.agentThemeEnv(), themeEnvFile)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("temporary snapshot left behind: %v", err)
+	}
 }
 
 func TestThemeEnvUsesDefaultThemeWhenNoRexPick(t *testing.T) {

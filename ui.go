@@ -84,9 +84,15 @@ func (w *workspace) trackAppearance(c *ui.Context, tk tokens) {
 	a := &w.appear
 	if !a.set {
 		a.seen, a.glass, a.set = tk, glassChrome(), true
+		if w.agentThemeFile != "" {
+			_ = writeAgentThemeFile(w.agentThemeFile, tk)
+		}
 		return
 	}
 	if tk != a.seen || glassChrome() != a.glass {
+		if tk != a.seen && w.agentThemeFile != "" {
+			_ = writeAgentThemeFile(w.agentThemeFile, tk)
+		}
 		if !a.fade {
 			a.from = a.seen.Background
 			a.at = time.Now()

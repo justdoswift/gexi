@@ -1034,6 +1034,7 @@ func (w *workspace) setAppearance(value string) {
 	w.settings.Appearance = value
 	w.settings.save()
 	mygo.Theme.SetSource(appearanceSource(value))
+	w.syncAgentThemeFile()
 	// The agents' own themes are a preference, not a path into this build, so
 	// a dev build hands the switch on too.
 	syncAgentThemes()

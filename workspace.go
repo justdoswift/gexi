@@ -135,6 +135,9 @@ type workspace struct {
 	// appear is the look the window was last drawn in, and the dissolve of
 	// an appearance change running from it.
 	appear appearanceFade
+	// agentThemeFile is set only by the real app, so child processes can
+	// follow theme changes without tests touching the user's support dir.
+	agentThemeFile string
 	// sidebarPos is how much of the sidebar shows while it slides.
 	sidebarPos sidebarSlide
 	// stageRailShown tells that the off-stage panes' rail has drawn once since

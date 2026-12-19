@@ -30,14 +30,17 @@ import (
 
 // sweetOpSummary is one operation group in a session summary.
 type sweetOpSummary struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Count     int    `json:"count"`
-	Failures  int    `json:"failures"`
-	Setup     int    `json:"setup,omitempty"`
-	TotalMs   int64  `json:"total_ms"`
-	MaxMs     int64  `json:"max_ms"`
-	LastError string `json:"last_error,omitempty"`
+	Kind          string         `json:"kind"`
+	Name          string         `json:"name"`
+	Count         int            `json:"count"`
+	Failures      int            `json:"failures"`
+	Interruptions int            `json:"interruptions,omitempty"`
+	Setup         int            `json:"setup,omitempty"`
+	TotalMs       int64          `json:"total_ms"`
+	MaxMs         int64          `json:"max_ms"`
+	LastError     string         `json:"last_error,omitempty"`
+	FailureKinds  map[string]int `json:"failure_kinds,omitempty"`
+	RootTools     map[string]int `json:"root_tools,omitempty"`
 }
 
 type sweetSummaryTask struct {
@@ -53,6 +56,7 @@ type sweetSummaryTask struct {
 	ReasoningTokens int     `json:"reasoning_tokens"`
 	CostUSD         float64 `json:"cost_usd"`
 	Requests        int     `json:"requests"`
+	FailureKind     string  `json:"failure_kind,omitempty"`
 }
 
 type sweetSessionSummary struct {
@@ -74,20 +78,41 @@ type sweetSessionSummary struct {
 	ReasoningTokens int                       `json:"reasoning_tokens"`
 	CostUSD         float64                   `json:"cost_usd"`
 	RequestP95Ms    int64                     `json:"request_p95_ms"`
+	Interruptions   int                       `json:"interruptions,omitempty"`
 	Operations      map[string]sweetOpSummary `json:"operations"`
 	Tasks           []sweetSummaryTask        `json:"tasks"`
 }
 
 // sweetOpAggregate is one operation group across all recorded sessions.
 type sweetOpAggregate struct {
-	Kind      string
-	Name      string
-	Count     int
-	Failures  int
-	Setup     int
-	TotalMs   int64
-	MaxMs     int64
-	LastError string
+	Kind          string
+	Name          string
+	Count         int
+	Failures      int
+	Interruptions int
+	Setup         int
+	TotalMs       int64
+	MaxMs         int64
+	LastError     string
+	FailureKinds  map[string]int
+	RootTools     map[string]int
+}
+
+func isInterruptionError(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "aborted") || strings.Contains(lower, "cancelled") || strings.Contains(lower, "canceled") || strings.Contains(lower, "trace closed before settle")
+}
+
+func mergeCountMaps(dst *map[string]int, src map[string]int) {
+	if len(src) == 0 {
+		return
+	}
+	if *dst == nil {
+		*dst = map[string]int{}
+	}
+	for k, v := range src {
+		(*dst)[k] += v
+	}
 }
 
 // sweetTaskEntry is one user task across the history. StartedAt is resolved
@@ -126,6 +151,7 @@ type sweetStats struct {
 	Sessions        int
 	Calls           int
 	Failures        int
+	Interruptions   int
 	Versions        []sweetVersionStats
 	OpTimeMs        int64
 	Tasks           int
@@ -311,15 +337,25 @@ func loadSweetStats() sweetStats {
 					agg = &sweetOpAggregate{Kind: kind, Name: name}
 					ops[k] = agg
 				}
+				failures := op.Failures
+				interruptions := op.Interruptions
+				if failures > 0 && interruptions == 0 && len(op.FailureKinds) == 0 &&
+					(op.Kind == "task" || op.Kind == "request" || op.Kind == "turn") && isInterruptionError(op.LastError) {
+					interruptions = failures
+					failures = 0
+				}
 				agg.Count += op.Count
-				agg.Failures += op.Failures
+				agg.Failures += failures
+				agg.Interruptions += interruptions
 				agg.Setup += op.Setup
+				mergeCountMaps(&agg.FailureKinds, op.FailureKinds)
+				mergeCountMaps(&agg.RootTools, op.RootTools)
 				agg.TotalMs += op.TotalMs
 				if op.MaxMs > agg.MaxMs {
 					agg.MaxMs = op.MaxMs
 				}
 				vs.Calls += op.Count
-				vs.Failures += op.Failures
+				vs.Failures += failures
 				if op.LastError != "" {
 					agg.LastError = op.LastError
 				}
@@ -330,12 +366,26 @@ func loadSweetStats() sweetStats {
 				taskCalls = len(session.Tasks)
 				for _, t := range session.Tasks {
 					taskTime += t.DurationMs
-					if !t.Success {
+					if !t.Success && !isInterruptionError(t.Error) && t.FailureKind != "user_aborted" && t.FailureKind != "unsettled" {
 						taskFailures++
 					}
 				}
 			}
+			// Old summaries counted aborted or unsettled tasks as failures.
+			if taskFailures > 0 && len(session.Tasks) > 0 {
+				interruptedTasks := 0
+				for _, t := range session.Tasks {
+					if !t.Success && (isInterruptionError(t.Error) || t.FailureKind == "user_aborted" || t.FailureKind == "unsettled") {
+						interruptedTasks++
+					}
+				}
+				if interruptedTasks > taskFailures {
+					interruptedTasks = taskFailures
+				}
+				taskFailures -= interruptedTasks
+			}
 			st.Tasks += taskCalls
+			st.Interruptions += session.Interruptions
 			st.TaskFailures += taskFailures
 			st.TaskTimeMs += taskTime
 			st.Requests += session.Requests
