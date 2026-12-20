@@ -1972,7 +1972,10 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 		// after the terminal so the glow sits over the last rows, as the
 		// library's does, instead of under the terminal's opaque background.
 		if p.working() {
-			still := c.Preferences().ReduceMotion
+			// Reduced motion holds the light still, and so does a background
+			// app: nobody sees a moving border there, and the frames it asks
+			// for would keep the window presenting while the user is away.
+			still := c.Preferences().ReduceMotion || !w.appActive.Load()
 			start := p.beamStart
 			// A title's mark is work only while it moves. Ask for a build
 			// once its window is up, so a spinner that has stopped takes

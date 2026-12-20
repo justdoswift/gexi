@@ -16,6 +16,10 @@ import (
 const (
 	// beamCycle is how long one beam takes to go round the card.
 	beamCycle = 6000 * time.Millisecond
+	// beamFrameRate is how many paint frames a second the beam asks for.
+	// Half the display's rate is past what the eye reads in a thin border
+	// light, and costs half the Metal presents of 60 while an agent works.
+	beamFrameRate = 30
 )
 
 // beamShader paints the beams on the card's border. Each pixel works out how
@@ -149,7 +153,7 @@ func paintPaneBeam(p *ui.Painter, r ui.Rect, tk tokens, card bool, now time.Time
 	if !still {
 		// The beams move in frames that only paint, so a working pane does
 		// not build its view again for every step of the light.
-		p.AnimationFrameRate(60)
+		p.AnimationFrameRate(beamFrameRate)
 		// The light eases in as the work starts, as the demo's does.
 		if !start.IsZero() {
 			fade = beamSmooth(float32(now.Sub(start)) / float32(600*time.Millisecond))

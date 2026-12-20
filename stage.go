@@ -28,7 +28,7 @@ const (
 	stageRailMinW    float32 = 520
 	stageCardRadius  float32 = 12
 	stageCardHeaderH float32 = 26
-	stageMirrorFPS           = 12
+	stageMirrorFPS           = 8
 	// stageHoldFor is how long the rail's previews stand still after the
 	// stage moves, covering the longest of the two moves (a pane growing
 	// out of its card, the one it replaces shrinking back).
@@ -319,10 +319,11 @@ func (sm *stageMirror) pump() {
 		case <-sm.stop:
 			return
 		case <-ticker.C:
-			// While the stage moves, a preview's frame would have its card
-			// paint the whole terminal grid on that frame, which the motion
-			// cannot afford: the preview stands still and catches up after.
-			if sm.w != nil && sm.w.stagePreviewsHeld() {
+			// While the stage moves, or the app is in the background, a
+			// preview's frame would have its card paint the whole terminal
+			// grid on that frame: the preview stands still and catches up
+			// on the first tick after the stage is shown again.
+			if sm.w != nil && (!sm.w.appActive.Load() || sm.w.stagePreviewsHeld()) {
 				sm.held = true
 				continue
 			}

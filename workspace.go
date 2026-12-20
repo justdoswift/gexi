@@ -1725,12 +1725,12 @@ func socketPath() string {
 	return filepath.Join(supportDir(), "control.sock")
 }
 
-// startAgentMonitor re-checks every pane's foreground group every couple of
+// startAgentMonitor re-checks every pane's foreground group every few
 // seconds. Process inspection is slow, so it runs off the UI thread; only the
 // result is applied there.
 func (w *workspace) startAgentMonitor() {
 	go func() {
-		ticker := time.NewTicker(2 * time.Second)
+		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
 			type job struct {

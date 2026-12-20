@@ -122,10 +122,15 @@ const (
 	// made the band flick back to the warning between every burst.
 	islandActiveFor = 2 * time.Minute
 	// islandUsageEvery is how often the plans are read while gexi runs. Five
-	// seconds read a provider into HTTP 429; half a minute is quick enough
-	// for a window measured in tens of seconds, and leaves each endpoint
-	// two requests a minute.
-	islandUsageEvery = 30 * time.Second
+	// seconds read a provider into HTTP 429; a minute is quick enough for a
+	// window measured in tens of seconds, and leaves each endpoint one
+	// request a minute.
+	islandUsageEvery = 60 * time.Second
+	// islandPointerPoll is how often the notch window asks where the pointer
+	// is. It cannot receive mouse moves while collapsed and click-through, so
+	// it polls; 80ms is quick enough for the hover to feel immediate without
+	// waking the main thread 25 times a second for a mostly idle notch.
+	islandPointerPoll = 80 * time.Millisecond
 	// islandMaxProviders is how many rows the window is tall enough for. The
 	// window never resizes: the shape grows inside it, so the surface never
 	// has to stretch a frame to new bounds.
@@ -326,7 +331,7 @@ func (i *island) place() {
 // through: without mouse events, the tracking area cannot tell that the
 // pointer came back to the notch.
 func (i *island) watchPointer() {
-	ticker := time.NewTicker(40 * time.Millisecond)
+	ticker := time.NewTicker(islandPointerPoll)
 	defer ticker.Stop()
 	for {
 		select {

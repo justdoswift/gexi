@@ -647,10 +647,9 @@ func (w *workspace) refreshGitDir(dir string) {
 			if changed || showing || recolored {
 				w.invalidate()
 			}
-			if changed && showing && d.scope == drawerScopeBranch {
-				w.refreshBranch()
-			}
-			if showing && d.scope == drawerScopeBranch && d.branchDir != dir {
+			// One branch read covers both reasons to refresh it: the tree
+			// changed, or the drawer is now looking at another checkout.
+			if showing && d.scope == drawerScopeBranch && (changed || d.branchDir != dir) {
 				w.refreshBranch()
 			}
 		})
@@ -747,15 +746,26 @@ func (w *workspace) startGitMonitor() {
 				continue
 			}
 			tick++
+			n := tick
+			active := w.appActive.Load()
 			// Nobody is looking at a background app, and a git read is a
 			// process of its own: one every ten seconds keeps the pill
 			// close enough, and appBecameActive reads it the moment the
 			// app comes forward, so it is never stale when it matters.
-			if !w.appActive.Load() && tick%5 != 0 {
+			if !active && n%5 != 0 {
 				continue
 			}
 			w.onMainQuiet(func() {
-				w.reloadDrawerFile()
+				// With the drawer closed only the branch pill reads the
+				// tree, and its 2-second poll is finer than the pill can
+				// show: take every other tick. An open drawer keeps the
+				// full pace so a running build's files land promptly.
+				if active && !w.drawer.open && n%2 != 0 {
+					return
+				}
+				if w.drawer.open {
+					w.reloadDrawerFile()
+				}
 				w.refreshGit()
 			})
 		}

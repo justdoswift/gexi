@@ -2360,7 +2360,7 @@ func dirWithin(dir, path string) bool {
 // thread, and only when a pane's folder changed.
 func (w *workspace) startWorktreeMonitor() {
 	go func() {
-		ticker := time.NewTicker(1500 * time.Millisecond)
+		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
 			type probe struct {
