@@ -306,6 +306,7 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		// system, which is the number a memory reading sees.
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
+		coldCount, coldBytes := w.coldHistoryStats()
 		return map[string]any{
 			"heapAllocMB":  roundMB(m.HeapAlloc),
 			"heapInuseMB":  roundMB(m.HeapInuse),
@@ -320,6 +321,14 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 			"livePanes":    len(w.livePanes()),
 			"mirrors":      w.stageMirrorCount(),
 			"sessions":     w.sessionCount(),
+			"caches": map[string]any{
+				"drawerTabs":         len(w.drawer.tabs),
+				"drawerTabBytes":     w.drawerTabBytes(),
+				"gitInfoEntries":     len(w.gitInfo),
+				"prHostEntries":      len(w.prHosts),
+				"coldHistoryEntries": coldCount,
+				"coldHistoryBytes":   coldBytes,
+			},
 		}, nil
 
 	case "host.info":

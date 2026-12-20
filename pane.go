@@ -311,6 +311,13 @@ type pane struct {
 	// stageMirror is the live preview a stage rail card shows while this
 	// pane is off stage: a sink terminal fed by a Mirror of this pane's.
 	stageMirror *stageMirror
+	// coldHistoryPath is the compressed snapshot of a hidden pane's history,
+	// written when its scrollback is released; coldHistoryOutput is the
+	// conn's output count then, so a pane that wrote meanwhile keeps its live
+	// screen, and coldHistoryBytes is the archive's size.
+	coldHistoryPath   string
+	coldHistoryOutput int64
+	coldHistoryBytes  int64
 	// viewW and viewH are the terminal view's last layout size, which the
 	// mirror is laid out at before it is scaled into its card.
 	viewW, viewH float32
