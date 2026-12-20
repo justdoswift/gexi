@@ -48,6 +48,18 @@ func writeSweetSummary(t *testing.T, logs string, lines ...string) {
 // TestLoadSweetStatsAggregatesHistory checks that summaries from several
 // sessions are folded into one view: operation totals, failure ratios, the
 // slowest operations and the longest tasks (with durations and prompts).
+func TestLoadSweetStatsOpTimeExcludesParentTurn(t *testing.T) {
+	logs := isolateSweetStats(t)
+	writeSweetSummary(t, logs, `{"type":"session_summary","trace_file":"turn.jsonl","mode":"tui","version":"0.0.6","started_at":"2026-12-18T12:00:00+08:00","elapsed_ms":90000,"task_calls":1,"task_failures":0,"task_time_ms":60000,"operations":{"turn/turn":{"kind":"turn","name":"turn","count":1,"failures":0,"total_ms":60000,"max_ms":60000},"request/model-x":{"kind":"request","name":"model-x","count":1,"failures":0,"total_ms":10000,"max_ms":10000},"tool/bash":{"kind":"tool","name":"bash","count":1,"failures":0,"total_ms":50000,"max_ms":50000}},"tasks":[]}`)
+	st := loadSweetStats()
+	if st.Calls != 3 {
+		t.Fatalf("Calls = %d, want 3 (request + tool + turn)", st.Calls)
+	}
+	if st.OpTimeMs != 60000 {
+		t.Fatalf("OpTimeMs = %d, want 60000 (leaf request + tool, not parent turn too)", st.OpTimeMs)
+	}
+}
+
 func TestLoadSweetStatsAggregatesHistory(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs,

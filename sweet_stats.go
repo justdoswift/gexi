@@ -560,7 +560,12 @@ func loadSweetStats() sweetStats {
 		st.AttentionFailures += op.AttentionFailures
 		st.TrialFailures += op.TrialFailures
 		st.OpInterruptions += op.Interruptions
-		st.OpTimeMs += op.TotalMs
+		// A turn spans its requests and tool calls. Adding both the parent
+		// turn and its children double-counts the same wall time, so the
+		// operations total is the sum of the leaf (non-turn) operations.
+		if op.Kind != "turn" {
+			st.OpTimeMs += op.TotalMs
+		}
 	}
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i], all[j]
