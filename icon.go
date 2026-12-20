@@ -511,7 +511,7 @@ func iconMenuButtonSized(c *ui.Context, tk tokens, name string, size, glyph floa
 	return el
 }
 
-func iconButtonSized(c *ui.Context, tk tokens, name string, size, glyph float32, place iconGlass, action func(), hint ...string) {
+func iconButtonSized(c *ui.Context, tk tokens, name string, size, glyph float32, place iconGlass, action func(), hint ...string) ui.Element {
 	el := ui.Row(c).Width(size).Height(size).Radius(chromeRadius).
 		Center().Cursor(ui.CursorPointer)
 	if place != iconOnMaterial {
@@ -537,4 +537,5 @@ func iconButtonSized(c *ui.Context, tk tokens, name string, size, glyph float32,
 			ui.Image(c, src).Width(glyph).Height(glyph).OnClick(action)
 		}
 	})
+	return el
 }

@@ -583,5 +583,15 @@
   "settingsSweetStatsClearLogsTitle": "Clear Sweet logs?",
   "settingsSweetStatsClearLogsBody": "This deletes every Sweet .jsonl trace log and summary. It cannot be undone. Running Sweet sessions may write new logs afterwards.",
   "settingsSweetStatsClearLogsDone": "Sweet logs cleared",
-  "settingsSweetStatsClearLogsFailed": "Could not clear Sweet logs: {error}"
+  "settingsSweetStatsClearLogsFailed": "Could not clear Sweet logs: {error}",
+  "resourceUsage": "Resource usage",
+  "resourceLive": "Live · 1s",
+  "resourceSampling": "Sampling…",
+  "resourceMemory": "Memory",
+  "resourceCPU": "CPU",
+  "resourceTerminals": "Terminals",
+  "resourceNoTerminals": "No running terminals",
+  "resourceTotal": "Total",
+  "resourceFailed": "Could not read process usage",
+  "resourceNote": "Memory is resident (RSS); CPU 100% means one core is fully busy."
 }

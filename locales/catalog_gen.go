@@ -5935,3 +5935,103 @@ func SettingsSweetStatsClearLogsFailed(error string) string {
 func (msgs Messages) SettingsSweetStatsClearLogsFailed(error string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsFailed", map[string]any{"error": error})
 }
+
+// ResourceUsage says "Resource usage"
+// in the language the app shows.
+func ResourceUsage() string { return In(i18n.Locale()).ResourceUsage() }
+
+// ResourceUsage says "Resource usage"
+// in the language of msgs.
+func (msgs Messages) ResourceUsage() string {
+	return Catalog.Format(msgs.locale, "resourceUsage", nil)
+}
+
+// ResourceLive says "Live · 1s"
+// in the language the app shows.
+func ResourceLive() string { return In(i18n.Locale()).ResourceLive() }
+
+// ResourceLive says "Live · 1s"
+// in the language of msgs.
+func (msgs Messages) ResourceLive() string {
+	return Catalog.Format(msgs.locale, "resourceLive", nil)
+}
+
+// ResourceSampling says "Sampling…"
+// in the language the app shows.
+func ResourceSampling() string { return In(i18n.Locale()).ResourceSampling() }
+
+// ResourceSampling says "Sampling…"
+// in the language of msgs.
+func (msgs Messages) ResourceSampling() string {
+	return Catalog.Format(msgs.locale, "resourceSampling", nil)
+}
+
+// ResourceMemory says "Memory"
+// in the language the app shows.
+func ResourceMemory() string { return In(i18n.Locale()).ResourceMemory() }
+
+// ResourceMemory says "Memory"
+// in the language of msgs.
+func (msgs Messages) ResourceMemory() string {
+	return Catalog.Format(msgs.locale, "resourceMemory", nil)
+}
+
+// ResourceCPU says "CPU"
+// in the language the app shows.
+func ResourceCPU() string { return In(i18n.Locale()).ResourceCPU() }
+
+// ResourceCPU says "CPU"
+// in the language of msgs.
+func (msgs Messages) ResourceCPU() string {
+	return Catalog.Format(msgs.locale, "resourceCPU", nil)
+}
+
+// ResourceTerminals says "Terminals"
+// in the language the app shows.
+func ResourceTerminals() string { return In(i18n.Locale()).ResourceTerminals() }
+
+// ResourceTerminals says "Terminals"
+// in the language of msgs.
+func (msgs Messages) ResourceTerminals() string {
+	return Catalog.Format(msgs.locale, "resourceTerminals", nil)
+}
+
+// ResourceNoTerminals says "No running terminals"
+// in the language the app shows.
+func ResourceNoTerminals() string { return In(i18n.Locale()).ResourceNoTerminals() }
+
+// ResourceNoTerminals says "No running terminals"
+// in the language of msgs.
+func (msgs Messages) ResourceNoTerminals() string {
+	return Catalog.Format(msgs.locale, "resourceNoTerminals", nil)
+}
+
+// ResourceTotal says "Total"
+// in the language the app shows.
+func ResourceTotal() string { return In(i18n.Locale()).ResourceTotal() }
+
+// ResourceTotal says "Total"
+// in the language of msgs.
+func (msgs Messages) ResourceTotal() string {
+	return Catalog.Format(msgs.locale, "resourceTotal", nil)
+}
+
+// ResourceFailed says "Could not read process usage"
+// in the language the app shows.
+func ResourceFailed() string { return In(i18n.Locale()).ResourceFailed() }
+
+// ResourceFailed says "Could not read process usage"
+// in the language of msgs.
+func (msgs Messages) ResourceFailed() string {
+	return Catalog.Format(msgs.locale, "resourceFailed", nil)
+}
+
+// ResourceNote says "Memory is resident (RSS); CPU 100% means one core is fully busy."
+// in the language the app shows.
+func ResourceNote() string { return In(i18n.Locale()).ResourceNote() }
+
+// ResourceNote says "Memory is resident (RSS); CPU 100% means one core is fully busy."
+// in the language of msgs.
+func (msgs Messages) ResourceNote() string {
+	return Catalog.Format(msgs.locale, "resourceNote", nil)
+}

@@ -565,6 +565,9 @@ func (w *workspace) sidebarHeader(c *ui.Context, tk tokens) {
 		DragWindow().Children(func() {
 		ui.Row(c).FillWidth().Height(iconSize).AlignItems(ui.Center).Gap(6).Children(func() {
 			w.dragArea(c, tk)
+			usage := iconButtonSized(c, tk, "gauge", iconSize, 16, iconOnMaterial, w.toggleResourceMeter,
+				locales.ResourceUsage())
+			w.resourcePopover(c, tk, usage)
 			iconButtonSized(c, tk, "search", iconSize, 16, iconOnMaterial, w.toggleSearch,
 				locales.SearchProjects())
 			iconButtonSized(c, tk, "plus", iconSize, 16, iconOnMaterial, func() { w.pickProject() },
