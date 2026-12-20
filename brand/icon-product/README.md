@@ -1,5 +1,7 @@
 # gexi — 从产品出发的图标方向
 
+> 历史方案：2026-12-20 起 app 图标改用 `brand/icon-prism-grid/` 的 Prism Grid，本目录保留为上一版设计记录。
+
 方法沿用 [design-playful-app-icons](https://github.com/chunkithwang/design-playful-app-icons)：
 先写 `物体 + 动作 + 情绪`，选一条视觉路线，出三个真正不同的方向，评分后再生产。
 这一轮不预设蛇（上一轮 `brand/playful/` 的蛇方案已作废），只从产品本身推导。

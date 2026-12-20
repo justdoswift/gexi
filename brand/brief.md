@@ -39,7 +39,11 @@ Intersection: a coiled snake that is settled, not threatening.
 
 Picked three, most different: **Coiled G**, **Snake badge**, **Nest**.
 
-## 选定（2026-11-06）
+## 选定（2026-12-20）· Prism Grid
+
+新 app 图标选用 **Prism Grid / 棱镜窗格**：在 Prism 墨黑虹彩底板上保留 Gexi 的三窗格布局，三块窗格使用暖瓷、薄荷青、紫到洋红的釉面渐变，右下聚焦窗格保留品牌紫 `#AC46EA`。资产在 `brand/icon-prism-grid/`；`AppIcon.icon`、`resources/icon.*`、`resources/icon-update.png` 和官网 `docs/assets/gexi-icon-*` 已随之更新。
+
+## 选定（2026-11-06，历史版本）
 
 蛇的约束作废（用户：「不一定非要蛇，从产品角度出发」）。改从产品动作推导，
 方向记录在 `icon-product/README.md`，三个候选：窗格 / 分叉 / 嵌套。

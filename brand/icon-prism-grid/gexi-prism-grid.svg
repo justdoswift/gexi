@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <title>Gexi Prism Grid on prism</title>
+  <g id="background">
+    <defs>
+      <radialGradient id="background-dome" cx="0.5" cy="0.16" r="0.86">
+        <stop offset="0" stop-color="#2A2A2F" />
+        <stop offset="0.48" stop-color="#141417" />
+        <stop offset="0.84" stop-color="#09090B" />
+        <stop offset="1" stop-color="#050506" />
+      </radialGradient>
+      <radialGradient id="background-topBloom" cx="0.5" cy="0.02" r="0.55">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.12" />
+        <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.02" />
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="background-prismRim" gradientUnits="userSpaceOnUse" x1="256" y1="0" x2="0" y2="256">
+        <stop offset="0" stop-color="#A8F5E3" />
+        <stop offset="0.30" stop-color="#FAF2CC" />
+        <stop offset="0.60" stop-color="#FAB8D6" />
+        <stop offset="0.84" stop-color="#A3C7FF" />
+        <stop offset="1" stop-color="#94ABFC" />
+      </linearGradient>
+      <linearGradient id="background-foreground-ink" gradientUnits="userSpaceOnUse" x1="208" y1="48" x2="48" y2="208">
+        <stop offset="0" stop-color="#A8F5E3" />
+        <stop offset="0.30" stop-color="#FAF2CC" />
+        <stop offset="0.60" stop-color="#FAB8D6" />
+        <stop offset="0.84" stop-color="#A3C7FF" />
+        <stop offset="1" stop-color="#94ABFC" />
+      </linearGradient>
+    </defs>
+    <rect width="256" height="256" fill="#060608" />
+    <rect width="256" height="256" fill="url(#background-dome)" />
+    <rect width="256" height="256" fill="url(#background-topBloom)" />
+    <path d="M0 91.68C0 59.59 0 43.54 6.25 31.29C11.74 20.5 20.5 11.74 31.29 6.25C43.54 0 59.59 0 91.68 0H164.32C196.41 0 212.46 0 224.71 6.25C235.5 11.74 244.26 20.5 249.75 31.29C256 43.54 256 59.59 256 91.68V164.32C256 196.41 256 212.46 249.75 224.71C244.26 235.5 235.5 244.26 224.71 249.75C212.46 256 196.41 256 164.32 256H91.68C59.59 256 43.54 256 31.29 249.75C20.5 244.26 11.74 235.5 6.25 224.71C0 212.46 0 196.41 0 164.32V91.68Z M12.00 95.09C12.00 66.00 12.00 51.46 17.66 40.36C22.64 30.58 30.58 22.64 40.36 17.66C51.46 12.00 66.00 12.00 95.09 12.00H160.91C190.00 12.00 204.54 12.00 215.64 17.66C225.42 22.64 233.36 30.58 238.34 40.36C244.00 51.46 244.00 66.00 244.00 95.09V160.91C244.00 190.00 244.00 204.54 238.34 215.64C233.36 225.42 225.42 233.36 215.64 238.34C204.54 244.00 190.00 244.00 160.91 244.00H95.09C66.00 244.00 51.46 244.00 40.36 238.34C30.58 233.36 22.64 225.42 17.66 215.64C12.00 204.54 12.00 190.00 12.00 160.91V95.09Z" fill="url(#background-prismRim)" fill-rule="evenodd" />
+  </g>
+  <g id="foreground">
+    <defs>
+      <linearGradient id="gx-main" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+        <stop offset="0.0" stop-color="#FFFDF4" stop-opacity="1" />
+        <stop offset="0.42" stop-color="#FFEBCB" stop-opacity="1" />
+        <stop offset="0.76" stop-color="#FFD3C9" stop-opacity="1" />
+        <stop offset="1.0" stop-color="#F8C6E2" stop-opacity="1" />
+      </linearGradient>
+      <linearGradient id="gx-mint" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+        <stop offset="0.0" stop-color="#E5FFF4" stop-opacity="1" />
+        <stop offset="0.45" stop-color="#A8F5E3" stop-opacity="1" />
+        <stop offset="1.0" stop-color="#75CFFF" stop-opacity="1" />
+      </linearGradient>
+      <linearGradient id="gx-active" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+        <stop offset="0.0" stop-color="#E2A2FF" stop-opacity="1" />
+        <stop offset="0.34" stop-color="#C46BFF" stop-opacity="1" />
+        <stop offset="0.58" stop-color="#AC46EA" stop-opacity="1" />
+        <stop offset="1.0" stop-color="#FF4FBF" stop-opacity="1" />
+      </linearGradient>
+      <radialGradient id="gx-glow">
+        <stop offset="0" stop-color="#D36BFF" stop-opacity="0.50" />
+        <stop offset="0.55" stop-color="#B247FF" stop-opacity="0.20" />
+        <stop offset="1" stop-color="#B247FF" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="gx-glow-main">
+        <stop offset="0" stop-color="#FFD7E8" stop-opacity="0.22" />
+        <stop offset="1" stop-color="#FFD7E8" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+    <ellipse cx="182" cy="177" rx="48" ry="54" fill="url(#gx-glow)" />
+    <ellipse cx="90" cy="128" rx="76" ry="108" fill="url(#gx-glow-main)" />
+    <rect x="42" y="44" width="98" height="168" rx="30" ry="30" fill="url(#gx-main)" />
+    <rect x="152" y="44" width="62" height="76" rx="22" ry="22" fill="url(#gx-mint)" />
+    <rect x="152" y="130" width="62" height="82" rx="22" ry="22" fill="url(#gx-active)" />
+  </g>
+</svg>

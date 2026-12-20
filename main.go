@@ -15,15 +15,14 @@ import (
 	"github.com/justdoswift/gexi/locales"
 )
 
-// updateIcon is the app's mark without its paper backdrop: the update window
-// draws the icon as a square against the system's own background, where the
-// icon's cream edges would read as a box pasted onto the window.
+// updateIcon is the app's three prism panes without the dark tile: the update
+// window draws the mark against the system's own background.
 //
 //go:embed resources/icon-update.png
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.218"
+const Version = "0.0.219"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
