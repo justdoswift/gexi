@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.222"
+const Version = "0.0.223"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -38,6 +38,10 @@ func main() {
 	// heap; this app allocates in bursts (terminal output), so the extra
 	// scans cost little.
 	debug.SetGCPercent(50)
+	// A soft ceiling for the heap bursts of terminal output cause: below it
+	// the 50% growth target above still governs, above it the runtime
+	// collects more eagerly instead of letting a burst raise the peak.
+	debug.SetMemoryLimit(224 << 20)
 
 	// A bundle can hold a newer version than the process that is running;
 	// start it rather than report and update as the older one.
@@ -157,6 +161,7 @@ func main() {
 		}
 		w.revealPendingNotification()
 		w.refreshGit()
+		w.startHeapReclaimer()
 		w.startAgentMonitor()
 		w.startWorktreeMonitor()
 		w.startGitMonitor()
@@ -181,7 +186,10 @@ func main() {
 	// tree again the moment it comes forward, so the branch pill is never
 	// stale under the hand.
 	mygo.App.OnDidBecomeActive(w.appBecameActive)
-	mygo.App.OnDidResignActive(func() { w.appActive.Store(false) })
+	mygo.App.OnDidResignActive(func() {
+		w.appActive.Store(false)
+		releaseGoHeap()
+	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows && win != nil {
 			win.Show()
@@ -192,6 +200,28 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// releaseGoHeap returns unused Go heap pages to the system after the app
+// stops being the window the user works in (backgrounded, or switched to
+// another session), so the heap a burst of output grew does not sit
+// resident for the rest of the day. It runs on its own goroutine: a forced
+// collection can pause briefly and must not hold up the window.
+func releaseGoHeap() { go debug.FreeOSMemory() }
+
+// startHeapReclaimer releases the Go heap while the app sits in the
+// background: the allocator holds on to spans until asked, so a window
+// nobody is looking at would otherwise keep the peak a busy session reached.
+func (w *workspace) startHeapReclaimer() {
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			if !w.appActive.Load() {
+				releaseGoHeap()
+			}
+		}
+	}()
 }
 
 // installStartupHooks writes every agent's hook files in parallel. They are

@@ -648,6 +648,8 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	s := &session{ID: newID(), Root: leaf(p)}
 	pr.Sessions = append(pr.Sessions, s)
 	w.SelectedSession = s.ID
+	w.trimHiddenScrollback()
+	releaseGoHeap()
 	w.syncStageMirrors()
 	delete(w.collapsed, pr.ID)
 	w.FocusedPane = p.ID
@@ -1233,6 +1235,30 @@ func (w *workspace) setSelectedSession(id string) {
 	w.SelectedSession = id
 	if s := w.sessionByID(id); s != nil {
 		s.unread = false
+	}
+	// Selecting another session is also when the app stops being what the
+	// user is looking at for the session left behind: let go of its hidden
+	// scrollback (their screens and programs stay) and return the Go heap
+	// the switch left unused to the system.
+	w.trimHiddenScrollback()
+	releaseGoHeap()
+}
+
+// trimHiddenScrollback releases the scrollback held by panes in sessions
+// other than the selected one. A hidden pane keeps its screen and its program
+// keeps running; only the history above the screen, up to the per-pane cap,
+// is dropped. Switching back shows the screen and whatever is written from
+// then on.
+func (w *workspace) trimHiddenScrollback() {
+	visible := make(map[string]bool)
+	for _, p := range w.visiblePanes() {
+		visible[p.ID] = true
+	}
+	for _, p := range w.allPanes() {
+		if visible[p.ID] || p.remote != nil || p.term == nil {
+			continue
+		}
+		p.term.ClearScrollback()
 	}
 }
 
