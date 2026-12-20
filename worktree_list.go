@@ -173,18 +173,15 @@ func (w *workspace) worktrees() []worktreeScanEntry {
 // worktreeRow is one line of the page: a checkout, an archived branch, and
 // the pane using it, if any.
 type worktreeRow struct {
-	entry      worktreeScanEntry
-	archived   *archivedWorktree
-	pane       *pane
-	background bool
+	entry    worktreeScanEntry
+	archived *archivedWorktree
+	pane     *pane
 }
 
 func (r worktreeRow) rank() int {
 	switch {
 	case r.archived != nil:
 		return 3
-	case r.background:
-		return 0
 	case r.pane != nil:
 		return 1
 	default:
@@ -239,8 +236,6 @@ func (r worktreeRow) status() string {
 		return locales.WorktreeStatusArchived()
 	case r.entry.Broken:
 		return locales.WorktreeStatusBroken()
-	case r.background:
-		return locales.WorktreeStatusBackground()
 	case r.pane != nil:
 		return locales.WorktreeStatusOpen()
 	default:
@@ -249,40 +244,25 @@ func (r worktreeRow) status() string {
 }
 
 // worktreeRows joins the scan, the archived list, and the panes using a
-// checkout, background first and archived last. Main thread.
+// checkout, open panes first and archived last. Main thread.
 func (w *workspace) worktreeRows() []worktreeRow {
 	archived := map[string]*archivedWorktree{}
 	for i := range w.archived {
 		archived[filepath.Clean(w.archived[i].Path)] = &w.archived[i]
 	}
-	type live struct {
-		p          *pane
-		background bool
-	}
-	byPath := map[string]live{}
-	note := func(p *pane, background bool) {
-		if p.Worktree != nil {
-			byPath[filepath.Clean(p.Worktree.Path)] = live{p, background}
-		}
-	}
+	byPath := map[string]*pane{}
 	for _, p := range w.allPanes() {
-		note(p, false)
-	}
-	for _, p := range w.detached {
-		note(p, true)
-	}
-	inCheckout := func(path string) (live, bool) {
-		for _, p := range w.detached {
-			if dirWithin(p.dir(), path) || dirWithin(p.initialDir, path) {
-				return live{p, true}, true
-			}
+		if p.Worktree != nil {
+			byPath[filepath.Clean(p.Worktree.Path)] = p
 		}
+	}
+	inCheckout := func(path string) (*pane, bool) {
 		for _, p := range w.allPanes() {
 			if dirWithin(p.dir(), path) || dirWithin(p.initialDir, path) {
-				return live{p, false}, true
+				return p, true
 			}
 		}
-		return live{}, false
+		return nil, false
 	}
 	var rows []worktreeRow
 	for _, e := range w.worktrees() {
@@ -302,14 +282,14 @@ func (w *workspace) worktreeRows() []worktreeRow {
 		if archived[key] != nil {
 			continue
 		}
-		l, ok := byPath[key]
+		p, ok := byPath[key]
 		if !ok {
-			l, ok = inCheckout(e.Path)
+			p, ok = inCheckout(e.Path)
 			if ok {
-				byPath[key] = l
+				byPath[key] = p
 			}
 		}
-		rows = append(rows, worktreeRow{entry: e, pane: l.p, background: l.background})
+		rows = append(rows, worktreeRow{entry: e, pane: p})
 	}
 	for i := range w.archived {
 		rows = append(rows, worktreeRow{archived: &w.archived[i]})
@@ -501,9 +481,6 @@ func (w *workspace) worktreeRowView(c *ui.Context, tk tokens, row worktreeRow) {
 			outlineButton(c, tk, locales.ArchiveDelete(), func() {
 				w.confirmDeleteArchived(a)
 			})
-		case row.background:
-			p := row.pane
-			outlineButton(c, tk, locales.WorktreeRestore(), func() { w.reattachPane(p) })
 		case row.pane != nil:
 			p := row.pane
 			outlineButton(c, tk, locales.WorktreeShow(), func() { w.revealPane(p) })

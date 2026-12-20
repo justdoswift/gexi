@@ -126,10 +126,9 @@
       if (!action) return;
       const result = sessionPanel.querySelector('[data-dialog-result]');
       if (!result) return;
-      const keep = action.dataset.dialogAction === 'keep';
-      result.textContent = keep
-        ? t('Moved to the background; restore it in Settings › Worktrees.', '已移到后台；可在设置 › 工作树里找回。')
-        : t('Pane closed.', '窗格已关闭。');
+      result.textContent = action.dataset.dialogAction === 'close'
+        ? t('Pane closed; the agent can be resumed later.', '窗格已关闭；之后可恢复该会话继续。')
+        : t('Cancelled.', '已取消。');
       result.hidden = false;
     });
   }

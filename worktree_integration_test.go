@@ -276,15 +276,11 @@ func TestRestoreArchivedFailures(t *testing.T) {
 }
 
 // TestWorktreeRowsUnifyAllKinds checks the Worktrees page finds every state in
-// one list, in order: background, open, on disk, archived.
+// one list, in order: open, on disk, archived.
 func TestWorktreeRowsUnifyAllKinds(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	root := initRepoTest(t)
 	open, err := createWorktree(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	background, err := createWorktree(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,30 +294,26 @@ func TestWorktreeRowsUnifyAllKinds(t *testing.T) {
 		ID:   "s",
 		Root: leaf(&pane{ID: "open", Worktree: open, initialDir: open.Path}),
 	}}}}
-	w.detached = []*pane{{ID: "bg", Worktree: background, initialDir: background.Path}}
 	w.archived = []archivedWorktree{{
 		ID: "old", ProjectDir: root, Root: root,
 		Path: filepath.Join(t.TempDir(), "old"), Branch: "old",
 	}}
 
 	rows := w.worktreeRows()
-	if len(rows) != 4 {
-		t.Fatalf("rows = %d, want 4: %+v", len(rows), rows)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %d, want 3: %+v", len(rows), rows)
 	}
-	if !rows[0].background || rows[0].entry.Path != background.Path {
-		t.Fatalf("first row = %+v, want the background checkout", rows[0])
+	if rows[0].pane == nil || rows[0].entry.Path != open.Path {
+		t.Fatalf("first row = %+v, want the open checkout", rows[0])
 	}
-	if rows[0].status() != locales.WorktreeStatusBackground() {
+	if rows[0].status() != locales.WorktreeStatusOpen() {
 		t.Fatalf("first status = %q", rows[0].status())
 	}
-	if rows[1].pane == nil || rows[1].background || rows[1].entry.Path != open.Path {
-		t.Fatalf("second row = %+v, want the open checkout", rows[1])
+	if rows[1].pane != nil || rows[1].entry.Path != idle.Path {
+		t.Fatalf("second row = %+v, want the idle checkout", rows[1])
 	}
-	if rows[2].pane != nil || rows[2].entry.Path != idle.Path {
-		t.Fatalf("third row = %+v, want the idle checkout", rows[2])
-	}
-	if rows[3].archived == nil {
-		t.Fatalf("last row = %+v, want the archived entry", rows[3])
+	if rows[2].archived == nil {
+		t.Fatalf("last row = %+v, want the archived entry", rows[2])
 	}
 }
 
@@ -670,8 +662,8 @@ func TestWorktreeCheckoutInfoBranchWithSlash(t *testing.T) {
 }
 
 // TestCleanupKeepsUsedAndDirtyWorktrees checks the page's Clean up touches
-// only checkouts no pane uses, with nothing to lose: a background pane marks
-// its checkout used, and uncommitted work is never removed.
+// only checkouts no pane uses, with nothing to lose: a pane in the layout
+// marks its checkout used, and uncommitted work is never removed.
 func TestCleanupKeepsUsedAndDirtyWorktrees(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	root := initRepoTest(t)
@@ -690,7 +682,8 @@ func TestCleanupKeepsUsedAndDirtyWorktrees(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dirty.Path, "dirty.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	w := &workspace{detached: []*pane{{Worktree: used, initialDir: used.Path}}}
+	usedPane := &pane{ID: "used", Worktree: used, initialDir: used.Path}
+	w := &workspace{Projects: []*project{{ID: "p", Dir: root, Sessions: []*session{{ID: "s", Root: leaf(usedPane)}}}}}
 	w.cleanupOrphanWorktrees()
 	waitForTest(t, 5*time.Second, func() bool {
 		_, err := os.Stat(spare.Path)
@@ -698,7 +691,7 @@ func TestCleanupKeepsUsedAndDirtyWorktrees(t *testing.T) {
 	})
 	time.Sleep(100 * time.Millisecond)
 	if !worktreeCheckoutExists(used) {
-		t.Fatal("a background pane's checkout was removed")
+		t.Fatal("a pane's checkout was removed")
 	}
 	if !worktreeCheckoutExists(dirty) {
 		t.Fatal("a dirty checkout was removed")
@@ -731,39 +724,6 @@ func TestKeepClosedWorktreeLeavesCheckout(t *testing.T) {
 	runGitTest(t, root, "rev-parse", "--verify", "refs/heads/"+wt.Branch)
 }
 
-// TestDetachPaneModel checks closing a pane into the background keeps its
-// process binding, drops only its leaf, and remembers where to put it back.
-func TestDetachPaneModel(t *testing.T) {
-	root := initRepoTest(t)
-	a := &pane{ID: "a", initialDir: root}
-	b := &pane{ID: "b", initialDir: root}
-	pr := &project{ID: "p", Dir: root, Sessions: []*session{{
-		ID: "s", Root: &splitNode{axis: axisHorizontal, ratio: 50, first: leaf(a), second: leaf(b)},
-	}}}
-	w := &workspace{Projects: []*project{pr}, SelectedSession: "s", FocusedPane: "a"}
-	w.detachPane(a)
-	if len(w.detached) != 1 || w.detached[0] != a {
-		t.Fatalf("detached = %+v, want the pane", w.detached)
-	}
-	if w.sessionOf(a) != nil {
-		t.Fatal("the detached pane is still in the layout")
-	}
-	if s := w.sessionOf(b); s == nil || len(s.Root.panes()) != 1 {
-		t.Fatalf("the sibling did not keep its place: %+v", s)
-	}
-	if a.bgProject != pr {
-		t.Fatal("the pane did not remember its project")
-	}
-	if w.FocusedPane != "b" {
-		t.Fatalf("focus = %q, want the sibling", w.FocusedPane)
-	}
-	// Detaching again is a no-op, not a second entry.
-	w.detachPane(a)
-	if len(w.detached) != 1 {
-		t.Fatalf("detached twice = %d entries", len(w.detached))
-	}
-}
-
 // TestWorktreeRowsFindPaneByFolder checks a pane opened in a checkout without
 // worktree metadata still marks that checkout as open on the page.
 func TestWorktreeRowsFindPaneByFolder(t *testing.T) {
@@ -779,7 +739,7 @@ func TestWorktreeRowsFindPaneByFolder(t *testing.T) {
 		Root: leaf(&pane{ID: "plain", initialDir: wt.Path}),
 	}}}}
 	rows := w.worktreeRows()
-	if len(rows) != 1 || rows[0].pane == nil || rows[0].background {
+	if len(rows) != 1 || rows[0].pane == nil {
 		t.Fatalf("rows = %+v, want the checkout marked open", rows)
 	}
 	if rows[0].status() != locales.WorktreeStatusOpen() {
@@ -788,15 +748,11 @@ func TestWorktreeRowsFindPaneByFolder(t *testing.T) {
 }
 
 // TestWorktreesPageDrawsEveryState checks the unified page renders the branch
-// and state of a background, open, on-disk, and archived worktree.
+// and state of an open, on-disk, and archived worktree.
 func TestWorktreesPageDrawsEveryState(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	root := initRepoTest(t)
 	open, err := createWorktree(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	background, err := createWorktree(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +765,6 @@ func TestWorktreesPageDrawsEveryState(t *testing.T) {
 		ID:   "s",
 		Root: leaf(&pane{ID: "open", Worktree: open, initialDir: open.Path}),
 	}}}}
-	w.detached = []*pane{{ID: "bg", Worktree: background, initialDir: background.Path}}
 	w.archived = []archivedWorktree{{
 		ID: "old", ProjectDir: root, Root: root,
 		Path: filepath.Join(t.TempDir(), "old"), Branch: "old-branch",
@@ -825,9 +780,8 @@ func TestWorktreesPageDrawsEveryState(t *testing.T) {
 	tester := ui.NewTester(view, 760, 900)
 	tester.Frame()
 	want := []string{
-		open.Branch, background.Branch, idle.Branch, "old-branch",
-		locales.WorktreeStatusBackground(), locales.WorktreeStatusOpen(),
-		locales.WorktreeStatusOnDisk(), locales.WorktreeStatusArchived(),
+		open.Branch, idle.Branch, "old-branch",
+		locales.WorktreeStatusOpen(), locales.WorktreeStatusOnDisk(), locales.WorktreeStatusArchived(),
 	}
 	for _, text := range want {
 		if _, ok := tester.Find(text); !ok {
@@ -1000,14 +954,16 @@ func TestRequestCloseByUserAsks(t *testing.T) {
 	if o.Title == "" || o.Message == "" {
 		t.Fatalf("the alert has no words: title=%q message=%q", o.Title, o.Message)
 	}
-	// The question is about work that is running, so the answer that throws
-	// it away has to be the one the system draws as destructive, and Return
-	// has to take the one that keeps the agent alive.
+	// The question is about work that is running, so closing has to be the
+	// destructive choice, while Return and Escape both keep the pane.
+	if len(o.Buttons) != 2 || o.Buttons[0] != locales.Cancel() || o.Buttons[1] != locales.MenuClosePane() {
+		t.Fatalf("alert buttons = %v, want Cancel and Close", o.Buttons)
+	}
 	if len(o.DestructiveButtons) != 1 || o.DestructiveButtons[0] != 1 {
 		t.Fatalf("closing is not marked destructive: %v", o.DestructiveButtons)
 	}
-	if o.DefaultButton != 2 {
-		t.Fatalf("Return takes button %d, want the one that keeps the agent running", o.DefaultButton)
+	if o.DefaultButton != 0 {
+		t.Fatalf("Return takes button %d, want Cancel", o.DefaultButton)
 	}
 	if o.CancelButton != 0 {
 		t.Fatalf("Escape takes button %d, want Cancel", o.CancelButton)

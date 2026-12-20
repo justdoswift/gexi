@@ -544,23 +544,23 @@ func (msgs Messages) PaneCloseProjectTitle() string {
 	return Catalog.Format(msgs.locale, "paneCloseProjectTitle", nil)
 }
 
-// PaneCloseAgentRunning says "An agent is running in {title}. Closing the pane ends its session.\n\nKeep Running takes the pane out of the layout and…"
+// PaneCloseAgentRunning says "An agent is running in {title}. Closing the pane ends its session."
 // in the language the app shows.
 func PaneCloseAgentRunning(title string) string {
 	return In(i18n.Locale()).PaneCloseAgentRunning(title)
 }
 
-// PaneCloseAgentRunning says "An agent is running in {title}. Closing the pane ends its session.\n\nKeep Running takes the pane out of the layout and…"
+// PaneCloseAgentRunning says "An agent is running in {title}. Closing the pane ends its session."
 // in the language of msgs.
 func (msgs Messages) PaneCloseAgentRunning(title string) string {
 	return Catalog.Format(msgs.locale, "paneCloseAgentRunning", map[string]any{"title": title})
 }
 
-// PaneCloseAgentOpened says "An agent was opened in {title}. Closing the pane ends the panel.\n\nKeep Running takes the pane out of the layout; brin…"
+// PaneCloseAgentOpened says "An agent was opened in {title}. Closing the pane ends the panel."
 // in the language the app shows.
 func PaneCloseAgentOpened(title string) string { return In(i18n.Locale()).PaneCloseAgentOpened(title) }
 
-// PaneCloseAgentOpened says "An agent was opened in {title}. Closing the pane ends the panel.\n\nKeep Running takes the pane out of the layout; brin…"
+// PaneCloseAgentOpened says "An agent was opened in {title}. Closing the pane ends the panel."
 // in the language of msgs.
 func (msgs Messages) PaneCloseAgentOpened(title string) string {
 	return Catalog.Format(msgs.locale, "paneCloseAgentOpened", map[string]any{"title": title})
@@ -594,36 +594,6 @@ func PaneCloseProjectBodyIdle() string { return In(i18n.Locale()).PaneCloseProje
 // in the language of msgs.
 func (msgs Messages) PaneCloseProjectBodyIdle() string {
 	return Catalog.Format(msgs.locale, "paneCloseProjectBodyIdle", nil)
-}
-
-// PaneCloseBackground says "Keep Running"
-// in the language the app shows.
-func PaneCloseBackground() string { return In(i18n.Locale()).PaneCloseBackground() }
-
-// PaneCloseBackground says "Keep Running"
-// in the language of msgs.
-func (msgs Messages) PaneCloseBackground() string {
-	return Catalog.Format(msgs.locale, "paneCloseBackground", nil)
-}
-
-// PaneDetached says "Moved to the background; restore it in Settings › Worktrees."
-// in the language the app shows.
-func PaneDetached() string { return In(i18n.Locale()).PaneDetached() }
-
-// PaneDetached says "Moved to the background; restore it in Settings › Worktrees."
-// in the language of msgs.
-func (msgs Messages) PaneDetached() string {
-	return Catalog.Format(msgs.locale, "paneDetached", nil)
-}
-
-// PaneBackgroundExited says "Background pane {title} exited."
-// in the language the app shows.
-func PaneBackgroundExited(title string) string { return In(i18n.Locale()).PaneBackgroundExited(title) }
-
-// PaneBackgroundExited says "Background pane {title} exited."
-// in the language of msgs.
-func (msgs Messages) PaneBackgroundExited(title string) string {
-	return Catalog.Format(msgs.locale, "paneBackgroundExited", map[string]any{"title": title})
 }
 
 // SessionIdle says "Idle"
@@ -3136,16 +3106,6 @@ func (msgs Messages) ArchiveSessionDeleted(title string) string {
 	return Catalog.Format(msgs.locale, "archiveSessionDeleted", map[string]any{"title": title})
 }
 
-// WorktreeStatusBackground says "Running in background"
-// in the language the app shows.
-func WorktreeStatusBackground() string { return In(i18n.Locale()).WorktreeStatusBackground() }
-
-// WorktreeStatusBackground says "Running in background"
-// in the language of msgs.
-func (msgs Messages) WorktreeStatusBackground() string {
-	return Catalog.Format(msgs.locale, "worktreeStatusBackground", nil)
-}
-
 // WorktreeStatusOpen says "Open"
 // in the language the app shows.
 func WorktreeStatusOpen() string { return In(i18n.Locale()).WorktreeStatusOpen() }
@@ -3216,16 +3176,6 @@ func WorktreeDeleteBrokenBody(path string) string {
 // in the language of msgs.
 func (msgs Messages) WorktreeDeleteBrokenBody(path string) string {
 	return Catalog.Format(msgs.locale, "worktreeDeleteBrokenBody", map[string]any{"path": path})
-}
-
-// WorktreeRestore says "Restore"
-// in the language the app shows.
-func WorktreeRestore() string { return In(i18n.Locale()).WorktreeRestore() }
-
-// WorktreeRestore says "Restore"
-// in the language of msgs.
-func (msgs Messages) WorktreeRestore() string {
-	return Catalog.Format(msgs.locale, "worktreeRestore", nil)
 }
 
 // WorktreeShow says "Show"

@@ -219,9 +219,6 @@ func (w *workspace) setTheme(dark bool, name string) {
 	for _, p := range w.allPanes() {
 		apply(p)
 	}
-	for _, p := range w.detached {
-		apply(p)
-	}
 	w.syncAgentThemeFile()
 	w.updateChrome()
 	w.invalidate()

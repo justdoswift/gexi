@@ -2300,9 +2300,9 @@ func inWorktree(p *pane, wt *paneWorktree) bool {
 	return false
 }
 
-// panesInWorktree is every pane whose terminal is inside wt, on stage or kept
-// running in the background. Leaving or archiving deletes the checkout, so
-// each of them has to stop before git touches it.
+// panesInWorktree is every pane whose terminal is inside wt. Leaving or
+// archiving deletes the checkout, so each of them has to stop before git
+// touches it.
 func (w *workspace) panesInWorktree(wt *paneWorktree) []*pane {
 	if wt == nil {
 		return nil
@@ -2324,19 +2324,9 @@ func (w *workspace) panesInWorktree(wt *paneWorktree) []*pane {
 	return out
 }
 
-// closeWorktreePane closes a pane in a checkout that is being deleted,
-// whether it is on stage or running in the background.
+// closeWorktreePane closes a pane in a checkout that is being deleted.
 func (w *workspace) closeWorktreePane(p *pane) {
 	if p == nil {
-		return
-	}
-	if i := w.detachIndex(p); i >= 0 {
-		w.detached = append(w.detached[:i], w.detached[i+1:]...)
-		p.close()
-		w.worktreesScanned = false
-		w.invalidate()
-		w.invalidateSettings()
-		w.scheduleSave()
 		return
 	}
 	if w.paneByID(p.ID) != nil {

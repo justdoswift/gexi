@@ -300,11 +300,6 @@ type workspace struct {
 	clearArchivedMsg     string
 	clearArchivedEntries []archivedWorktree
 
-	// detached are panes whose panel was closed while their program kept
-	// running. Settings › Worktrees lists them, and reattachPane brings one
-	// back into the layout with its live process.
-	detached []*pane
-
 	// idleSessions wait in the sidebar's bottom fold and archivedSessions
 	// in Settings › Archive. Neither runs until it is opened.
 	idleSessions     []storedSession
@@ -314,11 +309,6 @@ type workspace struct {
 	// archivedDeleteOpen asks before one archived session is deleted;
 	// archivedDeleteID names it.
 	archivedDeleteID string
-
-	// closeOpen is the alert asking whether a pane whose agent is running
-	// should end or go on in the background; closeTarget is its pane.
-	closeTarget *pane
-	closeMsg    string
 
 	// closeProjectOpen is the alert asking before a project goes;
 	// closeProjectTarget is its project, and closeProjectMsg the
@@ -857,8 +847,8 @@ func (w *workspace) requestClose(p *pane) {
 }
 
 // requestCloseByUser closes p from the window. A pane where an agent has run
-// asks first: a mistyped ⌘W should not end a session, and the alert offers to
-// keep it running in the background instead.
+// asks first: a mistyped ⌘W should not end a session. Closing ends the pane's
+// process; the session's resume command brings the conversation back later.
 func (w *workspace) requestCloseByUser(p *pane) {
 	if p == nil || p.closing {
 		return
@@ -869,62 +859,38 @@ func (w *workspace) requestCloseByUser(p *pane) {
 		return
 	}
 	if p.agent != nil || p.sawAgent || len(p.lastAgentRestore) > 0 {
-		w.closeTarget = p
+		msg := locales.PaneCloseAgentOpened(p.title())
 		if p.agent != nil {
-			w.closeMsg = locales.PaneCloseAgentRunning(p.title())
-		} else {
-			w.closeMsg = locales.PaneCloseAgentOpened(p.title())
+			msg = locales.PaneCloseAgentRunning(p.title())
 		}
-		w.askClosePane(p, w.closeMsg)
+		w.askClosePane(p, msg)
 		return
 	}
 	w.requestClose(p)
 }
 
-// askClosePane asks what closing a pane with an agent in it should do, in the
-// system's own alert.
-//
-// It is an NSAlert rather than a panel drawn in the window: the question is
-// about work that is running, the answer throws some of it away, and macOS
-// already has a shape for that. The system draws the destructive button in
-// system red, the default in the accent colour, and spaces and rounds them as
-// every other alert on the machine; a hand-drawn sheet beside a real one is
-// the thing that reads as someone else's app.
-//
-// The alert blocks, so it runs off the UI thread and comes back.
+// askClosePane asks whether to close a pane with an agent in it, in the
+// system's own alert. Closing ends the pane's process; Cancel is the default
+// so a mistyped shortcut leaves the session alone.
 func (w *workspace) askClosePane(p *pane, msg string) {
 	parent := w.win
 	go func() {
 		res, err := askNative(mygo.MessageOptions{
-			Parent:  parent,
-			Type:    mygo.MessageWarning,
-			Title:   locales.PaneCloseTitle(),
-			Message: msg,
-			Buttons: []string{
-				locales.Cancel(),
-				locales.MenuClosePane(),
-				locales.PaneCloseBackground(),
-			},
-			// Return takes the one that keeps the agent running, Escape
-			// cancels, and closing is the one that costs the session.
-			DefaultButton:      2,
+			Parent:             parent,
+			Type:               mygo.MessageWarning,
+			Title:              locales.PaneCloseTitle(),
+			Message:            msg,
+			Buttons:            []string{locales.Cancel(), locales.MenuClosePane()},
+			DefaultButton:      0,
 			CancelButton:       0,
 			DestructiveButtons: []int{1},
 		})
-		if err != nil || res.Button < 0 {
-			w.onMain(func() { w.closeTarget = nil })
+		if err != nil || res.Button != 1 {
 			return
 		}
 		w.onMain(func() {
-			w.closeTarget = nil
-			if w.paneByID(p.ID) != p {
-				return
-			}
-			switch res.Button {
-			case 1:
+			if w.paneByID(p.ID) == p {
 				w.requestClose(p)
-			case 2:
-				w.detachPane(p)
 			}
 		})
 	}()
@@ -984,65 +950,6 @@ var askNative = func(o mygo.MessageOptions) (mygo.MessageResult, error) {
 	return mygo.Dialog.Message(o)
 }
 
-// detachPane takes p out of the layout without ending its program. The pane
-// keeps reading its PTY, so the agent inside goes on; Settings › Worktrees
-// lists it and reattachPane puts it back.
-func (w *workspace) detachPane(p *pane) {
-	if p == nil || p.closing || w.detachIndex(p) >= 0 {
-		return
-	}
-	// A pane that already left the layout, as one whose program exited while
-	// the alert was open, has nothing to detach.
-	if w.paneByID(p.ID) != p {
-		return
-	}
-	p.bgProject = w.projectOf(w.sessionOf(p))
-	s := w.sessionOf(p)
-	w.stopStageMirror(p)
-	w.removePaneFromLayout(p)
-	w.stayZoomed(s, p)
-	w.detached = append(w.detached, p)
-	w.fixFocusAfterRemoval(p)
-	w.worktreesScanned = false
-	w.flashAction(locales.PaneDetached(), locales.SettingsWorktrees(), func() {
-		w.settingsTab = settingsWorktrees
-		w.openSettings()
-	})
-	w.invalidate()
-	w.scheduleSave()
-}
-
-// reattachPane puts a background pane back in the layout, in a session of its
-// own, and brings it forward.
-func (w *workspace) reattachPane(p *pane) {
-	i := w.detachIndex(p)
-	if i < 0 {
-		return
-	}
-	w.detached = append(w.detached[:i], w.detached[i+1:]...)
-	pr := p.bgProject
-	if pr == nil || !w.hasProject(pr) {
-		pr = w.projectForPane(p)
-	}
-	p.bgProject = nil
-	if pr == nil {
-		w.detached = append(w.detached, p)
-		return
-	}
-	s := &session{ID: newID(), Root: leaf(p)}
-	pr.Sessions = append(pr.Sessions, s)
-	delete(w.collapsed, pr.ID)
-	w.SelectedSession = s.ID
-	w.syncStageMirrors()
-	w.FocusedPane = p.ID
-	w.focusReq = p.ID
-	w.worktreesScanned = false
-	w.dismissSettings()
-	w.invalidate()
-	w.scheduleSave()
-	w.refreshGit()
-}
-
 // projectForPane finds the project a pane belongs to: the repository its
 // worktree came from, or the folder it was opened in. Main thread.
 func (w *workspace) projectForPane(p *pane) *project {
@@ -1061,19 +968,9 @@ func (w *workspace) hasProject(pr *project) bool {
 	return false
 }
 
-func (w *workspace) detachIndex(p *pane) int {
-	for i, d := range w.detached {
-		if d == p {
-			return i
-		}
-	}
-	return -1
-}
-
-// livePanes is every pane with a running program, on stage or in the
-// background.
+// livePanes is every pane with a running program, on stage.
 func (w *workspace) livePanes() []*pane {
-	return append(w.allPanes(), w.detached...)
+	return w.allPanes()
 }
 
 // removePaneFromLayout drops p's leaf, and its session when that was the
@@ -1126,9 +1023,9 @@ func (w *workspace) closePane(p *pane) {
 }
 
 // stayZoomed hands the stage to the next pane after the pane on it left the
-// layout, so closing or detaching a pane inside a zoom narrows the session
-// instead of dropping it back to the whole grid. s is the session the pane
-// was in, read before the removal.
+// layout, so closing a pane inside a zoom narrows the session instead of
+// dropping it back to the whole grid. s is the session the pane was in, read
+// before the removal.
 func (w *workspace) stayZoomed(s *session, gone *pane) {
 	if s == nil || s.zoomedPane != gone.ID {
 		return
@@ -1543,18 +1440,6 @@ func (w *workspace) paneExited(p *pane) {
 		return
 	}
 	w.onMain(func() {
-		// A background pane is not in the layout, so paneByID cannot see it;
-		// when its program ends, its entry goes rather than lingering.
-		if i := w.detachIndex(p); i >= 0 {
-			title := p.title()
-			w.detached = append(w.detached[:i], w.detached[i+1:]...)
-			p.close()
-			w.worktreesScanned = false
-			w.flash(locales.PaneBackgroundExited(title))
-			w.scheduleSave()
-			w.invalidate()
-			return
-		}
 		// A pane moved into a worktree is replaced by a new pane with the
 		// same id; the old process exiting must not close its successor.
 		if w.quitting || w.paneByID(p.ID) != p {

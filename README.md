@@ -101,11 +101,11 @@ the window has nowhere to go, so its title keeps moving the window.
 pane; the inward arrow it turns into, or the same shortcut, brings every pane
 back.
 
-Closing a pane where an agent has run asks first. **Keep Running** takes the
-pane off the stage without ending its program, and **Settings → Worktrees**
-brings it back with its session intact; **Close** ends it. Closing a project
-always asks first, because its sessions go with it; closing a session asks the
-same way when an agent has run in it.
+Closing a pane where an agent has run asks first. **Close** ends its program
+and frees the pane; the conversation can be opened again later with the
+agent's resume command. Closing a project always asks first, because its
+sessions go with it; closing a session asks the same way when an agent has run
+in it.
 
 ### Remote Macs and phones
 

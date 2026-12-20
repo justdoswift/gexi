@@ -1351,9 +1351,6 @@ func (w *workspace) applyTerminalFont() {
 	for _, p := range w.allPanes() {
 		apply(p)
 	}
-	for _, p := range w.detached {
-		apply(p)
-	}
 	w.invalidate()
 	w.invalidateSettings()
 }

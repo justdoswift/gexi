@@ -377,9 +377,6 @@ type pane struct {
 	headerW     float32
 	headerWPrev float32
 	ws          *workspace
-	// bgProject is the project whose session held this pane when it went to
-	// the background, so reattaching lands it in the same place.
-	bgProject *project
 	// remote is set on a pane the window shows from another Mac: its
 	// terminal is fed by that host's stream, and its actions go back over
 	// the link.

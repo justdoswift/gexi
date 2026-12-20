@@ -302,22 +302,20 @@ func TestProjectPaneCount(t *testing.T) {
 	if got := w.projectPaneCount(pr); got != 2 {
 		t.Fatalf("project panes = %d, want 2", got)
 	}
-	w.detached = []*pane{{ID: "d", initialDir: "/repo"}}
-	if got := w.projectPaneCount(pr); got != 3 {
-		t.Fatalf("project panes with background = %d, want 3", got)
-	}
 }
 
-// Leaving a checkout deletes its folder, so a pane kept running in the
-// background must be found along with the panes on stage.
-func TestPanesInWorktreeIncludesBackground(t *testing.T) {
+// panesInWorktree finds every pane whose terminal is inside the checkout.
+func TestPanesInWorktreeFindsPaneByFolder(t *testing.T) {
 	wt := &paneWorktree{Path: "/repo/wt"}
-	onStage := &pane{ID: "a", initialDir: "/repo/wt/sub"}
+	inside := &pane{ID: "a", initialDir: "/repo/wt/sub"}
 	elsewhere := &pane{ID: "b", initialDir: "/repo"}
-	background := &pane{ID: "c", initialDir: "/repo/wt"}
-	root := &splitNode{axis: axisHorizontal, ratio: 50, first: leaf(onStage), second: leaf(elsewhere)}
+	nested := &pane{ID: "c", initialDir: "/repo/wt"}
+	root := &splitNode{
+		axis: axisHorizontal, ratio: 50, first: leaf(inside),
+		second: &splitNode{axis: axisVertical, ratio: 50, first: leaf(elsewhere), second: leaf(nested)},
+	}
 	pr := &project{ID: "pr", Sessions: []*session{{ID: "s", Root: root}}}
-	w := &workspace{Projects: []*project{pr}, detached: []*pane{background}}
+	w := &workspace{Projects: []*project{pr}}
 
 	got := w.panesInWorktree(wt)
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
@@ -327,7 +325,7 @@ func TestPanesInWorktreeIncludesBackground(t *testing.T) {
 
 // A workspace whose last project is closed still has a Worktrees page: the
 // archived branches and the restore commands must survive the relaunch even
-// when no project or background pane remains.
+// when no project remains.
 func TestLoadStateKeepsWorktreeData(t *testing.T) {
 	cases := []struct{ name, body string }{
 		{"archived", `{"version":2,"archivedWorktrees":[{"id":"a","path":"/repo/wt","branch":"kept","kept":true}]}`},
@@ -353,33 +351,6 @@ func TestLoadStateKeepsWorktreeData(t *testing.T) {
 				t.Fatalf("restores = %+v", state.WorktreeRestores)
 			}
 		})
-	}
-}
-
-func TestSavedStateKeepsDetachedPane(t *testing.T) {
-	w := newWorkspace()
-	p := &pane{
-		ID: "p", initialDir: "/repo/wt",
-		command:        []string{"/bin/zsh", "-l"},
-		restoreCommand: []string{"/bin/zsh", "-l"},
-		bgProject:      &project{ID: "pr", Dir: "/repo"},
-	}
-	w.detached = []*pane{p}
-	state := w.savedState()
-	if len(state.Detached) != 1 {
-		t.Fatalf("detached = %+v, want one pane", state.Detached)
-	}
-	got := state.Detached[0]
-	if got.ProjectDir != "/repo" || got.Pane.ID != "p" || got.Pane.WorkingDirectory != "/repo/wt" {
-		t.Fatalf("detached pane = %+v", got)
-	}
-}
-
-func TestRestoreDetachedPaneMissingDir(t *testing.T) {
-	w := newWorkspace()
-	sp := savedDetachedPane{Pane: savedPane{ID: "p", WorkingDirectory: "/does/not/exist"}}
-	if p := sp.restore(w); p != nil {
-		t.Fatalf("restored a pane in a missing folder: %+v", p)
 	}
 }
 
