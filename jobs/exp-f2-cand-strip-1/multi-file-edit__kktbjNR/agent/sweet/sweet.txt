@@ -1,0 +1,9 @@
+⏺ bash find /app -type f -not -path '*/__pycache__/*' | sort && echo '---' && for f in /app/shop/*.py; do e…
+⏺ bash python3 - <<'PY' from pathlib import Path p = Path('/app/shop/pricing.py') p.write_text('''from .mod…
+Implemented tax support across the `shop` package:
+
+- **`shop/pricing.py`**: Added `tax()` helper and updated `total(items, discount_percent=0, tax_rate=0.0)` to validate both rates within `0..100`, apply discount, then tax, and return the discounted/taxed cents total.
+- **`shop/report.py`**: Updated `format_receipt()` to accept `tax_rate`, always print `Tax: <cents>` (including `0`), and compute the total with tax while preserving existing subtotal and conditional discount lines.
+- **`shop/cli.py`**: Passed parsed `--tax` through to `format_receipt()`.
+
+Tests pass: `python3 -m unittest discover -s /app` → **2 tests OK**. Also verified CLI output with discount and tax.

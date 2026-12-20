@@ -1,0 +1,15 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+Checking the runtime first: `/app` is empty and system Python is 3.13. I’ll implement a coordinator that limits active task callables, cancels in-flight jobs on interruption, and awaits their cancellation so `finally` cleanup blocks complete.
+⏺ codemode tools: write
+I’ve added `/app/run.py`. Next I’m validating concurrency limits, exception propagation, and that cancellation triggered by a task raising `KeyboardInterrupt` still runs other tasks’ cleanup.
+⏺ codemode tools: bash
+The concurrency, exception, and cancellation tests passed. I’ll do one final check with a real `SIGINT` to a subprocess to verify the actual keyboard-interrupt path runs task cleanup before exit.
+⏺ codemode tools: bash
+The real-SIGINT test hit a quoting error in the test script itself, not in `run_tasks`; the earlier unit checks passed. I’m rerunning that subprocess check with simpler marker output.
+⏺ codemode tools: bash
+Implemented `async run_tasks(tasks, max_concurrent)` in `/app/run.py`.
+
+It limits concurrency, propagates task failures, and cancels/awaits in-flight tasks on interruption so their `finally` cleanup runs. Verified with concurrency tests, task failures, runner cancellation, and a real `SIGINT` subprocess test—all passed.

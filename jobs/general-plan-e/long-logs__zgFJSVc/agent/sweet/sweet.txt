@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I checked the log files and their line counts (5400 total). Next I'll count entries strictly by the level column and write `/app/report.json`.
+⏺ codemode tools: bash
+I counted log entries strictly by the `LEVEL` column across all 5,400 lines and wrote the result to `/app/report.json`. Totals: `api` has INFO 1732, WARN 214, ERROR 54; `worker` has INFO 1480, WARN 96, ERROR 24; `db` has INFO 1620, WARN 140, ERROR 40.

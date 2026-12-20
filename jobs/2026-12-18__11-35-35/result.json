@@ -1,0 +1,34 @@
+{
+    "schema_version": 1,
+    "id": "50c46494-62bc-4538-a251-af415211a0b0",
+    "started_at": "2026-12-18T11:35:49.750392",
+    "updated_at": "2026-12-18T11:35:49.965956",
+    "finished_at": "2026-12-18T11:35:49.965956",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 1,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "oracle__frontier-harness-eval/frontier-harness-eval": {
+                "n_trials": 0,
+                "n_errors": 1,
+                "metrics": [],
+                "pass_at_k": {},
+                "reward_stats": {},
+                "exception_stats": {
+                    "ConfigError": [
+                        "schemelike-metacircular-eval__bLbrPih"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

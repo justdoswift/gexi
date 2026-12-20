@@ -1,0 +1,1 @@
+{"session_id":"shell-24","state":"completed","backend":"captured","persistence":"process","exit_code":0,"duration_ms":44998,"output_delta":"120\n3628800\n2432902008176640000\nMAXDEPTH 3647\nUnexpected error: EOF when reading a line\n"}

@@ -1,0 +1,13 @@
+⏺ codemode tools: read, bash
+⏺ codemode tools: write, bash
+⏺ codemode tools: bash
+Fixed `/app/parser.py` to:
+
+- Ignore blank and comment-only lines.
+- Raise `ValueError` for lines missing `=`.
+- Strip and lowercase keys; strip values.
+- Remove unquoted inline `#` comments while preserving `#` inside matching quotes.
+- Remove matching outer single or double quotes.
+- Let later duplicate keys overwrite earlier values.
+
+All existing tests pass with `python3 -m unittest discover -s /app`.

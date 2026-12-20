@@ -1,0 +1,1 @@
+FAIL: parse_config('name = Alice\n') = {'name ': ' Alice'}, want {'name': 'Alice'}

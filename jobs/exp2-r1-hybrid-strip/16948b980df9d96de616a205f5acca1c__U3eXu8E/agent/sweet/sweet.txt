@@ -1,0 +1,13 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Found them and merged them into `master`.
+
+- The changes were an orphaned/detached-HEAD commit `c499730` ("Move to Stanford") that wasn't on any branch — it only showed up in `git reflog`.
+- It had been committed on detached `HEAD` at `c4e38a1`, then you checked out `master` (`d7d3e4b`), leaving it dangling.
+- I created branch `move-to-stanford` at `c499730`, merged it into `master`, and resolved the resulting `_includes/about.md` conflict by taking the "Move to Stanford" version (Postdoc at Stanford CS, updated bio).
+- Merge commit: `a83d787`. The working tree is clean, and `_layouts/default.html` was merged automatically.

@@ -1,0 +1,50 @@
+{
+    "schema_version": 2,
+    "task": {
+        "name": "tests-failing",
+        "type": "local",
+        "digest": "sha256:7697f37c9fd8618683f6379b780507aee8a642786a5a864b3a8f758bc47a1756",
+        "source": "tasks",
+        "path": "/Users/gepeng/Documents/coolweb/Sweet/eval/general/tasks/tests-failing"
+    },
+    "install_only": false,
+    "timeout_multiplier": 1.0,
+    "agent": {
+        "name": "sweet_agent:SweetAgent",
+        "skip_model_parsing": false,
+        "skills": [],
+        "resume_trajectory": false,
+        "extra_allowed_hosts": [],
+        "kwargs": {
+            "fusion": false,
+            "plan_d": true,
+            "plan_variant": "f2",
+            "timeout_sec": 300,
+            "harness_version": "0.0.3-beta",
+            "reasoning_replay": "strip",
+            "force_upload_sweet": true
+        },
+        "mcp_servers": []
+    },
+    "bridge_inputs": {},
+    "skills": [],
+    "environment": {
+        "type": "docker",
+        "force_build": false,
+        "delete": true,
+        "stream": false,
+        "record": false,
+        "cpu_enforcement_policy": "auto",
+        "memory_enforcement_policy": "auto",
+        "override_storage_mb": 4096,
+        "extra_docker_compose": [],
+        "kwargs": {},
+        "extra_allowed_hosts": []
+    },
+    "verifier": {
+        "disable": false,
+        "environment_mode": "shared"
+    },
+    "artifacts": [],
+    "override_error_policy": {}
+}

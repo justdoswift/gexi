@@ -1,0 +1,11 @@
+⏺ bash ls -la /app && cat /app/* 2>/dev/null | head -100
+⏺ write /app/wordstats.py
+⏺ bash cd /app && python3 wordstats.py count sample.txt && echo --- && python3 wordstats.py top sample.txt …
+Implemented `/app/wordstats.py` using only the standard library.
+
+- `top_words(path, n)` returns `(word, count)` tuples ordered by count descending, then word ascending, using ASCII letter/digit/apostrophe runs (lowercased). Returns all words if `n` exceeds distinct count, and `[]` for `n == 0`.
+- CLI supports:
+  - `count <file>` → whitespace-separated word count
+  - `top <file> <n>` → ranked word counts
+- Missing files, invalid commands, wrong argument counts, and invalid `n` produce clear stderr errors and non-zero exit codes.
+- Verified against `/app/sample.txt` and error cases.

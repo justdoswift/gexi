@@ -1,0 +1,15 @@
+⏺ codemode tools: bash
+⏺ codemode tools: read
+⏺ codemode tools: write, bash
+⏺ codemode tools: bash
+Implemented `/app/wordstats.py` using only the Python standard library.
+
+It includes:
+- `top_words(path, n)` returning `(word, count)` tuples sorted by count descending, then word ascending.
+- Case-insensitive tokenization using maximal runs of ASCII letters, digits, and apostrophes.
+- CLI commands:
+  - `count <file>` for whitespace-separated word count.
+  - `top <file> <n>` for the ranked word list.
+- Clear errors and non-zero exit codes for missing files and invalid arguments.
+
+Verified against `/app/sample.txt` and additional punctuation/case/edge-case tests.

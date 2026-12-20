@@ -1,0 +1,10 @@
+⏺ codemode tools: bash
+⏺ codemode tools: write, bash
+Fixed `/app/inventory.py`:
+
+- `reserve()` now checks against `available()` rather than raw stock.
+- `available()` returns `stock - reserved`, clamped at zero.
+- `ship()` now validates against reserved units and decrements both stock and reserved.
+- `total()` sums available units across SKUs.
+
+All 6 tests pass; `test_inventory.py` was left unchanged.

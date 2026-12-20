@@ -1,0 +1,15 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+I’ll inspect the project layout and Python environment, then implement `run_tasks` with bounded concurrency and cancellation-safe cleanup.
+⏺ codemode tools: bash
+The project is empty and Python 3.13 is available. I’ll implement a bounded worker pool that cancels unfinished jobs only once on `KeyboardInterrupt`/cancellation, then waits for their `finally` cleanup to complete before re-raising.
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+I’ll write `/app/run.py` with a bounded fixed worker pool. On cancellation or a job error, it cancels each unfinished worker at most once and keeps waiting for all cleanup blocks to finish before propagating the error.
+⏺ codemode tools: write
+`/app/run.py` is written. I’ll now verify concurrency bounds, error propagation, and cleanup completion under a real `SIGINT`/keyboard interrupt.
+⏺ codemode tools: bash
+Implemented `/app/run.py` with `async run_tasks(tasks, max_concurrent)` using a bounded worker pool. Verified concurrency limits, error propagation with cleanup, cancellation-suppressing tasks, and real `SIGINT` cleanup before exit.

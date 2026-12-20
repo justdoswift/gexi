@@ -1,0 +1,33 @@
+Amp execute timings (wall clock):
+  Process startup and imports: 7070.6 ms
+  Settings and credentials: 295.1 ms
+  Configuration and authentication: 42.9 ms
+  Start workspace services: 18.5 ms
+  Execute preparation: 126.3 ms
+  Thread creation and connection: 4010.6 ms
+  Executor readiness and initial resume: 1682.6 ms
+  Thread settings and resume: 0.0 ms
+  Turn (remaining setup, server, inference and tools): 62113.3 ms
+  Connection cleanup: 2.6 ms
+  Save and archive request start: 133.9 ms
+  Archive and service cleanup: 6.7 ms
+  Shutdown and log flush: 10.9 ms
+  Total: 75514.1 ms
+Overlapping work (included above, do not add to total):
+  Precompute environment snapshot: 359.7 ms
+  Bootstrap guidance discovery: 85.4 ms
+  Tool discovery: 1705.4 ms
+  Bootstrap skill loading: 868.1 ms
+  Thread credentials and actor creation: 2474.3 ms
+  Rivet WebSocket preparation: 27.2 ms
+  Rivet WebSocket open (routing, wake and upgrade): 1290.1 ms
+  Bootstrap buildEnvironmentSnapshot: 3.8 ms
+  Bootstrap waiting for tool discovery: 0.2 ms
+  Bootstrap loadMCPServers: 3.4 ms
+  Bootstrap prepareSingleFrameBootstrap: 34.8 ms
+  Thread resume: 404.5 ms
+  Bootstrap executorBootstrap: 1599.1 ms
+  Bootstrap buffered tool results: 0.2 ms
+  Executor bootstrap: 1776.7 ms
+  Save last thread ID: 133.8 ms
+  MCP and plugin shutdown: 3.9 ms

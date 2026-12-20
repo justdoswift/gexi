@@ -1,0 +1,40 @@
+{
+    "schema_version": 1,
+    "id": "a4d0b506-7516-4b68-88af-7130b2d9d0e0",
+    "started_at": "2026-12-19T09:53:10.917035",
+    "updated_at": "2026-12-19T10:03:56.339353",
+    "finished_at": "2026-12-19T10:03:56.339353",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "fx-sweet__openkodo/deepseek-v4.1-flash-1214__adhoc": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 1.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "schemelike-preinstalled__hX4de2Y"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 1049851,
+        "n_cache_tokens": 1011110,
+        "n_output_tokens": 41311,
+        "cost_usd": null
+    }
+}

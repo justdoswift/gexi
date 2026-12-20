@@ -1,0 +1,11 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+  ✗ codemode
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Found your changes: they were in a dangling commit `c499730` ("Move to Stanford") left behind after you switched back to `master`. I created branch `stanford-move` at that commit and merged it into `master`, resolving the conflict in `_includes/about.md` by taking the Stanford update.
+
+Merge commit: `d57eacc` on `master`. Working tree is clean and the site now includes the Stanford postdoc text and "Postdoc @ Stanford" header.

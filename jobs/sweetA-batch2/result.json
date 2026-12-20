@@ -1,0 +1,43 @@
+{
+    "schema_version": 1,
+    "id": "44789ae5-f41c-4ed6-922d-c08474ce99d9",
+    "started_at": "2026-12-18T13:29:11.318790",
+    "updated_at": "2026-12-18T13:45:14.656799",
+    "finished_at": "2026-12-18T13:45:14.656799",
+    "n_total_trials": 4,
+    "stats": {
+        "n_completed_trials": 4,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "sweet__frontier-harness-eval/frontier-harness-eval": {
+                "n_trials": 4,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 1.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "log-summary-date-ranges__Y3zGLok",
+                            "cancel-async-tasks__9KnvimL",
+                            "chess-best-move__NMKtLYa",
+                            "fix-git__9N25XNC"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 1025602,
+        "n_cache_tokens": 971035,
+        "n_output_tokens": 47561,
+        "cost_usd": 0.039635000000000004
+    }
+}

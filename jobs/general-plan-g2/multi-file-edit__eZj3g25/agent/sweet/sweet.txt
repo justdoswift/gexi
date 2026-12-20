@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: read, bash
+I checked the three modules and existing tests; next I’ll update pricing, receipt formatting, and CLI tax forwarding, then run the test suite.
+⏺ codemode tools: edit, bash
+Implemented tax support across `shop/pricing.py`, `shop/report.py`, and `shop/cli.py`, and ran `python3 -m unittest discover -s /app`: all 2 tests pass. The receipt always includes a `Tax:` line, and `--tax` is forwarded from the CLI.

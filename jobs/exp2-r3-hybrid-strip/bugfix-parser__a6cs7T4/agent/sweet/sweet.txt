@@ -1,0 +1,11 @@
+⏺ codemode tools: read, bash
+⏺ codemode tools: write, bash
+Fixed `/app/parser.py` so `parse_config` now:
+
+- Trims and lowercases keys
+- Strips values
+- Removes unquoted inline `#` comments while preserving `#` inside matching quotes
+- Removes matching outer single or double quotes
+- Preserves missing-`=` `ValueError` behavior and duplicate-key overwriting
+
+All 4 existing tests pass with `python3 -m unittest discover -s /app`, and `test_parser.py` was left unchanged.

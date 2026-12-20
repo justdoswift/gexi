@@ -1,0 +1,26 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+I’ll inspect the workspace, then implement `run_tasks` with concurrency limiting and cancellation that still awaits each task’s cleanup, followed by a focused test including a real `SIGINT`.
+⏺ codemode tools: bash
+The workspace is empty and system Python is 3.13.7. I’ll add a self-contained implementation using `asyncio`, with a semaphore for the limit and explicit cancellation awaiting so cleanup (`finally`/`except CancelledError`) completes before Ctrl+C is re-raised.
+⏺ codemode tools: write
+The implementation is in `/app/run.py`. I’m now testing normal concurrency limiting, exception-triggered cancellation cleanup, and an actual `SIGINT` sent to a child process to confirm cleanup completes before `KeyboardInterrupt` escapes.
+⏺ codemode tools: write, bash
+The real-SIGINT test found a problem: cleanup started, but its awaited delay did not finish before `KeyboardInterrupt` reached the caller. I’m isolating whether the cancellation path is cancelling jobs twice or whether the wait is being cut short, then I’ll fix and rerun.
+⏺ codemode tools: write, bash
+Single/double task cancellation itself preserves async cleanup, so the problem is specific to the `asyncio.Runner` signal path. I’m inspecting Python 3.13’s runner signal handling and reproducing the exact interrupted-gather pattern.
+⏺ codemode tools: bash
+⏺ codemode tools: write, bash
+The same cancellation pattern works when a task cancels another task directly, so I’m narrowing it to the real signal invocation and timing by rerunning the child with timestamped cleanup logs.
+⏺ codemode tools: write, bash
+⏺ codemode tools: write, bash
+The debug run found the cause: the outer `gather` surfaces `CancelledError` while running jobs are still in cleanup, and my extra `worker.cancel()` calls cancel that cleanup a second time. I’m checking the exact gather/task cancellation behavior, then I’ll remove those duplicate cancels and rely on a single cancellation plus waiting for completion.
+⏺ codemode tools: bash
+I confirmed the fix: use `asyncio.wait` instead of `gather` for the outer wait. That keeps cancellation to a single `worker.cancel()` per job, then explicitly awaits every worker so async cleanup completes before re-raising the interrupt or task exception.
+⏺ codemode tools: write, bash
+All targeted tests now pass, including a real `SIGINT` with awaited async cleanup. I’m doing a final compile/import check and confirming `/app` contains only the requested implementation.
+⏺ codemode tools: bash
+Implemented `run_tasks` in `/app/run.py`. It enforces `max_concurrent`, cancels unfinished jobs on task failure or keyboard interrupt, and awaits their async cleanup before propagating the exception.
+
+Verified with compile/import checks, concurrency tests, exception cleanup tests, and a real `SIGINT` test.

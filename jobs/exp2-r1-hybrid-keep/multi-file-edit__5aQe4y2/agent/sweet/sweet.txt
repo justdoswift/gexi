@@ -1,0 +1,11 @@
+⏺ codemode tools: bash
+⏺ codemode tools: read
+⏺ codemode tools: edit, bash
+⏺ codemode tools: bash
+Implemented tax support across the package:
+
+- `shop/pricing.py`: Added `tax()` validation/calculation and updated `total(items, discount_percent=0, tax_rate=0.0)` to validate both percentages and apply discount before tax.
+- `shop/report.py`: Updated `format_receipt()` to accept `tax_rate`, always emit a `Tax: <cents>` line, and use the new total calculation.
+- `shop/cli.py`: Passed `--tax` through to `format_receipt()`.
+
+Verified with `python3 -m unittest discover -s /app` and edge-case checks; all passed.

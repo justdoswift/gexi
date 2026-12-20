@@ -1,0 +1,45 @@
+{
+    "schema_version": 1,
+    "id": "78e5440f-f195-48ec-8a03-a039aab24bda",
+    "started_at": "2026-12-19T10:57:49.021010",
+    "updated_at": "2026-12-19T10:59:04.447970",
+    "finished_at": "2026-12-19T10:59:04.447970",
+    "n_total_trials": 6,
+    "stats": {
+        "n_completed_trials": 6,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "sweet__tasks": {
+                "n_trials": 6,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 1.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "background-service__XkmrRbm",
+                            "bugfix-parser__WCXreRR",
+                            "feature-cli__a2jb8AY",
+                            "long-logs__sFV9Pjs",
+                            "multi-file-edit__EyvKSB4",
+                            "tests-failing__EeZyCF4"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 173555,
+        "n_cache_tokens": 161662,
+        "n_output_tokens": 7029,
+        "cost_usd": 0.006487
+    }
+}

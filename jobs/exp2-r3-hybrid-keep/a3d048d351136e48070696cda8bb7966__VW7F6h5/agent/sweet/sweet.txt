@@ -1,0 +1,18 @@
+⏺ codemode tools: bash
+⏺ codemode tools: write
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: write, bash
+⏺ codemode tools: bash
+⏺ codemode tools: write
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+  ✗ codemode
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Implemented `run_tasks` in `/app/run.py`.
+
+Key behavior:
+- Runs `tasks` with at most `max_concurrent` active jobs using an `asyncio.Semaphore`.
+- On cancellation, `KeyboardInterrupt`, `SystemExit`, or a

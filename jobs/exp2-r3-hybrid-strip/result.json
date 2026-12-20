@@ -1,0 +1,54 @@
+{
+    "schema_version": 1,
+    "id": "92337ecf-02cb-4ce0-82cb-ac4589d0c0cc",
+    "started_at": "2026-12-19T15:22:37.663418",
+    "updated_at": "2026-12-19T15:29:10.382148",
+    "finished_at": "2026-12-19T15:29:10.382148",
+    "n_total_trials": 9,
+    "stats": {
+        "n_completed_trials": 9,
+        "n_errored_trials": 1,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "sweet__exp-all-tasks": {
+                "n_trials": 9,
+                "n_errors": 1,
+                "metrics": [
+                    {
+                        "mean": 0.8888888888888888
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "background-service__YUTURTf",
+                            "bugfix-parser__a6cs7T4",
+                            "feature-cli__enYdt7T",
+                            "16948b980df9d96de616a205f5acca1c__DHNqPLx",
+                            "27b074a2f10fff7606e096f3abd8dced__bwCGyJw",
+                            "long-logs__kepEBfd",
+                            "multi-file-edit__M3o87fs",
+                            "tests-failing__vnFHHXe"
+                        ],
+                        "0.0": [
+                            "a3d048d351136e48070696cda8bb7966__8oYwGPT"
+                        ]
+                    }
+                },
+                "exception_stats": {
+                    "RuntimeError": [
+                        "a3d048d351136e48070696cda8bb7966__8oYwGPT"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": 251871,
+        "n_cache_tokens": 219904,
+        "n_output_tokens": 24006,
+        "cost_usd": 0.019857000000000003
+    }
+}

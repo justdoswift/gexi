@@ -1,0 +1,139 @@
+{
+    "schema_version": 1,
+    "id": "a5732598-e069-4221-a9c0-4fdb08c2bb02",
+    "task_name": "terminal-bench/fix-git",
+    "trial_name": "fix-git__jVCDDHk",
+    "trial_uri": "file:///Users/gepeng/Documents/coolweb/Gexi/jobs/oppi-smoke-fixgit2/fix-git__jVCDDHk",
+    "task_id": {
+        "org": "terminal-bench",
+        "name": "fix-git",
+        "ref": "sha256:16948b980df9d96de616a205f5acca1c5d395de83ff4f8ffabcafacb93226f2e"
+    },
+    "source": "frontier-harness-eval/frontier-harness-eval",
+    "task_checksum": "d3220d70bc668ec6f4034fab51e62873dff724a61f824d764fd201d6f5e7a88a",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": null,
+            "git_url": null,
+            "git_commit_id": null,
+            "name": "terminal-bench/fix-git",
+            "ref": "sha256:16948b980df9d96de616a205f5acca1c5d395de83ff4f8ffabcafacb93226f2e",
+            "overwrite": false,
+            "download_dir": null,
+            "source": "frontier-harness-eval/frontier-harness-eval"
+        },
+        "trial_name": "fix-git__jVCDDHk",
+        "trials_dir": "jobs/oppi-smoke-fixgit2",
+        "install_only": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "oppi_harbor:Oppi",
+            "import_path": null,
+            "model_name": "openai/openkodo/deepseek-v4.1-flash-1214",
+            "base_url": "http://host.docker.internal:3426/v1",
+            "model_api_key_name": "OPENAI_API_KEY",
+            "model_api_format": "openai_chat_completions",
+            "skip_model_parsing": false,
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {
+                "model_api": "openai-completions"
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": 32768,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "e8dc8628-ee54-4ada-bede-7c9bf85092c4",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "oppi",
+        "version": "1.2.0",
+        "model_info": {
+            "name": "openkodo/deepseek-v4.1-flash-1214",
+            "provider": "openai"
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": 72709,
+        "n_cache_tokens": 63679,
+        "n_output_tokens": 2975,
+        "cost_usd": null,
+        "model_usage": {
+            "harbor-endpoint/openkodo/deepseek-v4.1-flash-1214": {
+                "n_input_tokens": 72709,
+                "n_cache_tokens": 63679,
+                "n_output_tokens": 2975,
+                "cost_usd": null
+            }
+        },
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 1.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-18T05:24:57.507862Z",
+    "finished_at": "2026-12-18T05:28:12.542488Z",
+    "environment_setup": {
+        "started_at": "2026-12-18T05:24:57.542953Z",
+        "finished_at": "2026-12-18T05:24:58.635235Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-18T05:24:58.635352Z",
+        "finished_at": "2026-12-18T05:26:36.636553Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-18T05:26:36.637096Z",
+        "finished_at": "2026-12-18T05:27:29.369173Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-18T05:27:29.752110Z",
+        "finished_at": "2026-12-18T05:28:01.862551Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

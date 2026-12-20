@@ -1,0 +1,15 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I've read the package: `pricing.py` has `discount` and `total`, `report.py` formats receipts without tax, and `cli.py` parses `--tax` but doesn't pass it. Let me check the existing tests and models before editing.
+⏺ codemode tools: bash
+The existing tests cover subtotal, discount, and invalid discount only. I'll add a validated `tax` helper to `pricing.py`, update `total` and `format_receipt`, pass `--tax` through in the CLI, then run the test suite.
+⏺ codemode tools: edit, bash
+All changes are in place and verified: `python3 -m unittest discover -s /app` passes (2 tests, OK).
+
+- `shop/pricing.py`: added a validated `tax(amount_cents, rate)` helper; `total(items, discount_percent=0, tax_rate=0.0)` now validates both percentages in `0..100` (raises `ValueError` otherwise), subtracts `round(subtotal * discount_percent / 100)`, then adds `round(after_discount * tax_rate / 100)`.
+- `shop/report.py`: `format_receipt(items, discount_percent=0, tax_rate=0.0)` always emits `Tax: <cents>` (including 0), keeps the `Subtotal:` and conditional `Discount:` lines, and uses the new total.
+- `shop/cli.py`: `--tax` is now passed through to `format_receipt`.
+
+Verified behavior: with 10% discount and 5% tax on 2250 cents, receipt shows `Tax: 101` and `Total: 2126`; invalid tax/discount values raise `ValueError`; zero tax preserves prior results; CLI output matches. No third-party packages used.

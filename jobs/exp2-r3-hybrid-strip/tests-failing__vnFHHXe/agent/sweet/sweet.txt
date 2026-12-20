@@ -1,0 +1,8 @@
+⏺ codemode tools: bash, read
+⏺ codemode tools: edit, bash
+Fixed `/app/inventory.py` (test file untouched). Changes:
+- `available()` now returns `max(0, stock - reserved)`.
+- `reserve()` validates against available units (stock minus reserved).
+- `ship()` validates against reserved units and decrements both stock and reserved.
+
+All 6 tests pass: `Ran 6 tests ... OK`.

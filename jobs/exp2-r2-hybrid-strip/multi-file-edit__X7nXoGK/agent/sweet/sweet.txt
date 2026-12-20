@@ -1,0 +1,11 @@
+I'll start by exploring the package structure.
+⏺ codemode tools: bash
+⏺ codemode tools: edit
+⏺ codemode tools: bash
+All changes are in place and verified:
+
+- **`shop/pricing.py`**: added `validate_percent` and `tax` helpers; `total(items, discount_percent=0, tax_rate=0.0)` validates both percentages are in `0..100` (raising `ValueError`), computes subtotal, subtracts `round(subtotal * discount_percent / 100)`, then adds `round(after_discount * tax_rate / 100)`.
+- **`shop/report.py`**: `format_receipt(items, discount_percent=0, tax_rate=0.0)` validates rates, keeps the item, `Subtotal:`, conditional `Discount:`, and `Total:` lines, and always emits a `Tax: <cents>` line (including `Tax: 0`).
+- **`shop/cli.py`**: now passes `args.tax` through to `format_receipt`.
+
+`python3 -m unittest discover -s /app` passes (2 tests), and manual checks confirm tax math, validation errors for invalid discount/tax rates, unchanged output when tax is 0, and correct CLI flow (e.g. subtotal 2250, 10% discount → 225, 8% tax on 2025 → 162, total 2187). No third-party packages used.

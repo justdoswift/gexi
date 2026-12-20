@@ -1,0 +1,12 @@
+⏺ bash cd /app && ls -la && python3 -m unittest discover -s /app 2>&1 | tail -60
+⏺ read /app/inventory.py
+⏺ read /app/test_inventory.py
+⏺ write /app/inventory.py
+⏺ bash cd /app && python3 -m unittest discover -s /app -v 2>&1 | tail -20
+Fixed `/app/inventory.py`; all 6 tests pass.
+
+Bugs fixed:
+- `available()` ignored reservations — now returns `max(0, stock - reserved)`.
+- `reserve()` compared against total stock instead of available units.
+- `ship()` validated against stock and failed to reduce reserved counts; now requires `qty <= reserved` and decrements both stock and reserved.
+- `total()` now sums available units across all SKUs (including those with reservations).

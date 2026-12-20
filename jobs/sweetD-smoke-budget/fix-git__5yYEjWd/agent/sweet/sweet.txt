@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+I'll inspect the repository state first—current branch, reflog, branches, stash, and working tree—to find where those changes went.
+⏺ codemode tools: bash
+The reflog points to an unreachable commit, `c499730` ("Move to Stanford"), created right before switching back to `master`. I'll inspect it and the other dangling commits to confirm which one holds your changes and whether it descends from `master`.
+⏺ codemode tools: bash

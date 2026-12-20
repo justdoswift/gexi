@@ -1,0 +1,136 @@
+{
+    "schema_version": 1,
+    "id": "648e9b76-a444-4af9-951f-5fd21bd9a5e3",
+    "task_name": "sweet-general/multi-file-edit",
+    "trial_name": "multi-file-edit__kukvjAX",
+    "trial_uri": "file:///Users/gepeng/Documents/coolweb/Gexi/jobs/general-plan-g/multi-file-edit__kukvjAX",
+    "task_id": {
+        "path": "/Users/gepeng/Documents/coolweb/Sweet/eval/general/tasks/multi-file-edit"
+    },
+    "source": "tasks",
+    "task_checksum": "a7369664c6aa26ae7131d44014eccaa301f9ddb6229ae4546fddd0d13448931a",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": "/Users/gepeng/Documents/coolweb/Sweet/eval/general/tasks/multi-file-edit",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": "tasks"
+        },
+        "trial_name": "multi-file-edit__kukvjAX",
+        "trials_dir": "jobs/general-plan-g",
+        "install_only": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "sweet_agent:SweetAgent",
+            "import_path": null,
+            "model_name": null,
+            "base_url": null,
+            "model_api_key_name": null,
+            "model_api_format": null,
+            "skip_model_parsing": false,
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {
+                "fusion": false,
+                "plan_d": true,
+                "plan_variant": "g",
+                "timeout_sec": 300
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": 4096,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "e6672f01-bab8-4e27-a9d7-b70fb7a1b1ef",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "sweet",
+        "version": "0.0.3",
+        "model_info": null
+    },
+    "agent_result": {
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null,
+        "model_usage": null,
+        "rollout_details": null,
+        "metadata": {
+            "sweet_model": "magpie/openkodo/deepseek-v4.1-flash-1214",
+            "sweet_fusion": false,
+            "sweet_plan_d": true,
+            "sweet_plan_variant": "g",
+            "sweet_exit_code": 0
+        }
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 0.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-19T02:44:58.590323Z",
+    "finished_at": "2026-12-19T02:45:53.138311Z",
+    "environment_setup": {
+        "started_at": "2026-12-19T02:44:58.999948Z",
+        "finished_at": "2026-12-19T02:45:01.496675Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-19T02:45:01.496748Z",
+        "finished_at": "2026-12-19T02:45:07.229869Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-19T02:45:07.230120Z",
+        "finished_at": "2026-12-19T02:45:39.824981Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-19T02:45:40.670373Z",
+        "finished_at": "2026-12-19T02:45:42.606150Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

@@ -1,0 +1,25 @@
+I'll start by exploring the package structure.
+⏺ bash find /app -type f -name "*.py" | head -50 && echo "---" && ls -la /app
+⏺ read /app/shop/pricing.py
+⏺ read /app/shop/report.py
+⏺ read /app/shop/cli.py
+⏺ read /app/shop/models.py
+⏺ read /app/test_shop.py
+⏺ read /app/shop/__init__.py
+⏺ bash cat > /app/shop/pricing.py <<'EOF' from .models import Item def subtotal(items): return sum(item.pri…
+⏺ bash cd /app && python3 -m unittest discover -s /app -v && python3 -c " from shop.models import Item from…
+Implemented tax support consistently across the package:
+
+**`shop/pricing.py`**
+- Added `_validate_percent` helper used by both `discount` and a new `tax(amount_cents, rate)` function (validates `0..100`, raises `ValueError`).
+- `total(items, discount_percent=0, tax_rate=0.0)` now validates both percentages, computes `subtotal`, subtracts `round(subtotal * discount_percent / 100)`, then adds `round(after_discount * tax_rate / 100)`.
+
+**`shop/report.py`**
+- `format_receipt(items, discount_percent=0, tax_rate=0.0)` accepts `tax_rate`, keeps `Subtotal:` and conditional `Discount:` lines, always emits `Tax: <cents>`, and uses the new `total`.
+
+**`shop/cli.py`**
+- Passes the parsed `--tax` value through: `format_receipt(items, args.discount, args.tax)`.
+
+**Verification**
+- `python3 -m unittest discover -s /app` passes (2 tests).
+- Manual check with 10% discount + 8% tax on 2250 cents gives Discount 225, Tax 162, Total 2187; with no tax gives `Tax: 0` and unchanged total 2250; CLI `--discount 10 --tax 8` matches.

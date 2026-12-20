@@ -1,0 +1,14 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+⏺ codemode tools: write, bash
+Implemented `/app/wordstats.py` using only the Python standard library.
+
+It provides:
+- `top_words(path, n)` returning `(word, count)` tuples sorted by count descending, then word ascending.
+- CLI `count <file>` for whitespace-separated word totals.
+- CLI `top <file> <n>` for lowercase word frequencies using `[A-Za-z0-9']+`.
+- Clear errors and non-zero exit codes for missing files and invalid arguments.
+
+Verified against `sample.txt` and edge cases including `n = 0`, negative/non-integer `n`, missing files, and contractions like `Don't`.

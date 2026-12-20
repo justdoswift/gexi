@@ -1,0 +1,1 @@
+{"state":"completed","exit_code":0,"duration_ms":9854,"output_delta":"Reading\n15\nDone\nMAXDEPTH 1956\nUnexpected error: EOF when reading a line\n--- self simple\nTrue\n5\nMAXDEPTH 1620\nUnexpected error: EOF when reading a line\n"}

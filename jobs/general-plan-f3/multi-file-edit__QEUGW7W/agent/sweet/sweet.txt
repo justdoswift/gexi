@@ -1,0 +1,9 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+I inspected the package files and tests; next I’ll add tax computation and validation to pricing, update the receipt formatting and CLI wiring, then run the test suite.
+⏺ codemode tools: edit, bash
+Implemented tax support across the `shop` package and ran `python3 -m unittest discover -s /app` successfully (2 tests passed).
+
+- `shop/pricing.py`: added `tax_rate` handling, validation for tax rate `0..100`, discount application, and tax rounding.
+- `shop/report.py`: added `tax_rate` parameter and always emits the `Tax: <cents>` line.
+- `shop/cli.py`: passes `--tax` through to `format_receipt`.

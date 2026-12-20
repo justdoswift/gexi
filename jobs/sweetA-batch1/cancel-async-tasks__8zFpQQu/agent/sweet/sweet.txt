@@ -1,0 +1,12 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+I’ll inspect `/app` and the system Python setup first, then implement `run_tasks` with cancellation-safe cleanup handling.
+⏺ codemode tools: bash
+`/app` is empty and the system Python is 3.13. I’ll add `/app/run.py` using a semaphore-limited `asyncio.TaskGroup`, which cancels and fully awaits all active jobs on interruption so their `finally` cleanup blocks complete.
+⏺ codemode tools: write
+I’ve written the function to `/app/run.py`. Next I’ll verify the concurrency cap, cancellation cleanup, and real `SIGINT` behavior in a subprocess.
+⏺ codemode tools: bash
+Implemented `async run_tasks(...)` in `/app/run.py`.
+
+It limits concurrency with a semaphore, propagates task exceptions, and uses structured task cancellation so active jobs finish async cleanup when cancelled or interrupted with `SIGINT`/`KeyboardInterrupt`. Verified concurrency limits, cancellation cleanup, and real `SIGINT` behavior with the system Python.

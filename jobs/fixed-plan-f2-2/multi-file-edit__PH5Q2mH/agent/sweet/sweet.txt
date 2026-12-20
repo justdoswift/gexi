@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I found `pricing.py`, `report.py`, and `cli.py` with no tax support yet; I’ll add validated tax handling and pass `--tax` through the CLI, then run the tests.
+⏺ codemode tools: edit, bash
+Verified the tax changes across `pricing.py`, `report.py`, and `cli.py`: tests pass, tax is computed after discount, invalid percentages raise `ValueError`, and `Tax: 0` is always shown. Next, I’ll provide a concise summary of the completed changes.

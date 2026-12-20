@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash, read
+The tests fail because `available()` ignores reservations, `reserve()` checks total stock instead of available units, and `ship()` checks stock and never reduces reserved units. I'll update `/app/inventory.py` to match the required semantics, then rerun the suite.
+⏺ codemode tools: edit, bash
+I updated `/app/inventory.py` so reservations reduce `available()`, `reserve()` checks available units, and `ship()` validates against and reduces reserved units along with stock. All 6 tests now pass, and `/app/test_inventory.py` was left unchanged.

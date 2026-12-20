@@ -1,0 +1,19 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I found the log directory with daily files from July through August 2025. Next I will parse severities by file date, check for timestamp/date mismatches or unexpected formats, and write the summary CSV.
+⏺ codemode tools: bash
+The initial parse found 4,994 lines that didn't match the expected timestamp/severity format, so the counts may be incomplete. I'll inspect those lines and fix the parser before finalizing `/app/summary.csv`.
+⏺ codemode tools: bash
+The 4,994 unmatched lines were all `[DEBUG]` events, which are intentionally excluded; the `ERROR`/`WARNING`/`INFO` counts cover all 164 log files with no date mismatches. `/app/summary.csv` has been written with all 15 data rows plus header.
+
+Summary of `/app/summary.csv`:
+
+| period | ERROR | WARNING | INFO |
+|---|---:|---:|---:|
+| today | 370 | 463 | 1433 |
+| last_7_days | 2969 | 4020 | 12203 |
+| last_30_days | 9594 | 12847 | 38702 |
+| month_to_date | 4682 | 6327 | 19420 |
+| total | 14160 | 18772 | 56621 |

@@ -1,0 +1,141 @@
+{
+    "schema_version": 1,
+    "id": "5653331c-b783-4adc-b263-d81e6263c7d0",
+    "task_name": "terminal-bench/log-summary-date-ranges",
+    "trial_name": "log-summary-date-ranges__h7wrZnc",
+    "trial_uri": "file:///Users/gepeng/Documents/coolweb/Gexi/jobs/amp-batch1/log-summary-date-ranges__h7wrZnc",
+    "task_id": {
+        "org": "terminal-bench",
+        "name": "log-summary-date-ranges",
+        "ref": "sha256:27b074a2f10fff7606e096f3abd8dced418ad8fda0f53d88acbe477f2d9ceaf6"
+    },
+    "source": "frontier-harness-eval/frontier-harness-eval",
+    "task_checksum": "c833c594814ec7b8cb32eba3b9cb5ed648171efe5a074767aa64c25ea060f08f",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": null,
+            "git_url": null,
+            "git_commit_id": null,
+            "name": "terminal-bench/log-summary-date-ranges",
+            "ref": "sha256:27b074a2f10fff7606e096f3abd8dced418ad8fda0f53d88acbe477f2d9ceaf6",
+            "overwrite": false,
+            "download_dir": null,
+            "source": "frontier-harness-eval/frontier-harness-eval"
+        },
+        "trial_name": "log-summary-date-ranges__h7wrZnc",
+        "trials_dir": "jobs/amp-batch1",
+        "install_only": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "amp_agent:AmpAgent",
+            "import_path": null,
+            "model_name": null,
+            "base_url": null,
+            "model_api_key_name": null,
+            "model_api_format": null,
+            "skip_model_parsing": false,
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {
+                "timeout_sec": 900
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": 32768,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "9875f89a-2e71-4163-8ae6-fc9fe455473d",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "amp",
+        "version": "linux-x64",
+        "model_info": null
+    },
+    "agent_result": {
+        "n_input_tokens": 242099,
+        "n_cache_tokens": 233041,
+        "n_output_tokens": 2039,
+        "cost_usd": null,
+        "model_usage": {
+            "deepseek/deepseek-v4.1-flash": {
+                "n_input_tokens": 242099,
+                "n_cache_tokens": 233041,
+                "n_output_tokens": 2039,
+                "cost_usd": null
+            }
+        },
+        "rollout_details": null,
+        "metadata": {
+            "amp_model": "deepseek/deepseek-v4.1-flash",
+            "amp_effort": null,
+            "amp_exit_code": 0,
+            "amp_result_duration_ms": 38027
+        }
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 1.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-18T04:28:47.582786Z",
+    "finished_at": "2026-12-18T04:31:45.850493Z",
+    "environment_setup": {
+        "started_at": "2026-12-18T04:28:47.622940Z",
+        "finished_at": "2026-12-18T04:29:32.544097Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-18T04:29:32.544232Z",
+        "finished_at": "2026-12-18T04:29:40.207448Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-18T04:29:40.207733Z",
+        "finished_at": "2026-12-18T04:30:31.041001Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-18T04:30:31.544896Z",
+        "finished_at": "2026-12-18T04:31:35.439768Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

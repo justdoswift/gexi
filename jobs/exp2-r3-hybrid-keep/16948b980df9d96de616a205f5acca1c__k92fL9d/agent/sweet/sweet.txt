@@ -1,0 +1,16 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Found them! Your changes were in a dangling commit `c499730` ("Move to Stanford") left behind after the `git checkout master` — the reflog showed it had been committed on top of `c4e38a1` and then abandoned when you switched back to `master`.
+
+I merged that commit into `master`:
+
+- Created merge commit `8048f0c` ("Merge Move to Stanford changes").
+- `_layouts/default.html` merged cleanly (header now says `Postdoc @ Stanford`).
+- `_includes/about.md` conflicted with the "off the job market woo" commit on master, so I resolved it in favor of the lost commit: about text now says `I am a Postdoctoral Researcher at Stanford CS.` and retains the updated "Previously..." paragraph without the job-search sentence.
+
+Your working tree is clean and the Stanford changes are now on `master`.
