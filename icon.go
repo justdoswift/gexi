@@ -91,9 +91,21 @@ const perchBrand = "#3f7a5a"
 // full-bleed square and a thin glyph then read as the same size in a row.
 func agentLogoSource(kind agentKind, tk tokens) ui.ImageSource {
 	if kind == agentSweet {
-		// Sweet's mark is SF Symbols' leaf, rendered as a template glyph
-		// like the chrome's icons, so it takes the pane's text colour.
-		return iconSource("leaf", colorHex(tk.Foreground))
+		// Sweet's mark is its Prism Swirl Lollipop app icon, which carries
+		// its own obsidian tile and rainbow rim; keep it in full colour.
+		if v, ok := iconCache.Load("brand:sweet"); ok {
+			return v.(ui.ImageSource)
+		}
+		raw, err := iconFiles.ReadFile("icons/sweet.png")
+		if err != nil {
+			return nil
+		}
+		src, err := ui.DecodeImage(raw)
+		if err != nil {
+			return nil
+		}
+		iconCache.Store("brand:sweet", src)
+		return src
 	}
 	color := colorHex(tk.Foreground)
 	switch kind {
@@ -142,11 +154,11 @@ func agentMenuIcon(kind agentKind) *mygo.MenuIcon {
 		return v.(*mygo.MenuIcon)
 	}
 	if kind == agentSweet {
-		raw, err := iconFiles.ReadFile("icons/leaf.png")
+		raw, err := iconFiles.ReadFile("icons/sweet.png")
 		if err != nil {
 			return nil
 		}
-		icon, err := mygo.NewMenuIcon(raw, true)
+		icon, err := mygo.NewMenuIcon(raw, false)
 		if err != nil {
 			return nil
 		}

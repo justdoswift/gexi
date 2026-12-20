@@ -37,13 +37,13 @@ func TestSweetKind(t *testing.T) {
 	}
 }
 
-func TestSweetMarkIsLeaf(t *testing.T) {
-	raw, err := iconFiles.ReadFile("icons/leaf.png")
+func TestSweetMarkIsBrandIcon(t *testing.T) {
+	raw, err := iconFiles.ReadFile("icons/sweet.png")
 	if err != nil {
-		t.Fatalf("the leaf glyph is missing: %v", err)
+		t.Fatalf("the Sweet brand icon is missing: %v", err)
 	}
 	if len(raw) == 0 {
-		t.Fatal("the leaf glyph is empty")
+		t.Fatal("the Sweet brand icon is empty")
 	}
 	if agentMenuIcon(agentSweet) == nil {
 		t.Fatal("the new-session menu has no mark for Sweet")
