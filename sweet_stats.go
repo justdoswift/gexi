@@ -30,17 +30,25 @@ import (
 
 // sweetOpSummary is one operation group in a session summary.
 type sweetOpSummary struct {
-	Kind          string         `json:"kind"`
-	Name          string         `json:"name"`
-	Count         int            `json:"count"`
-	Failures      int            `json:"failures"`
-	Interruptions int            `json:"interruptions,omitempty"`
-	Setup         int            `json:"setup,omitempty"`
-	TotalMs       int64          `json:"total_ms"`
-	MaxMs         int64          `json:"max_ms"`
-	LastError     string         `json:"last_error,omitempty"`
-	FailureKinds  map[string]int `json:"failure_kinds,omitempty"`
-	RootTools     map[string]int `json:"root_tools,omitempty"`
+	Kind           string               `json:"kind"`
+	Name           string               `json:"name"`
+	Count          int                  `json:"count"`
+	Failures       int                  `json:"failures"`
+	Interruptions  int                  `json:"interruptions,omitempty"`
+	Setup          int                  `json:"setup,omitempty"`
+	TotalMs        int64                `json:"total_ms"`
+	MaxMs          int64                `json:"max_ms"`
+	LastError      string               `json:"last_error,omitempty"`
+	FailureKinds   map[string]int       `json:"failure_kinds,omitempty"`
+	RootTools      map[string]int       `json:"root_tools,omitempty"`
+	FailureSamples []sweetFailureSample `json:"failure_samples,omitempty"`
+}
+
+type sweetFailureSample struct {
+	At          string `json:"at"`
+	FailureKind string `json:"failure_kind"`
+	Tool        string `json:"tool,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 type sweetSummaryTask struct {
@@ -98,6 +106,7 @@ type sweetOpAggregate struct {
 	LastError         string
 	FailureKinds      map[string]int
 	RootTools         map[string]int
+	FailureSamples    []sweetFailureSample
 }
 
 func isInterruptionError(msg string) bool {
@@ -461,6 +470,10 @@ func loadSweetStats() sweetStats {
 				agg.Setup += op.Setup
 				mergeCountMaps(&agg.FailureKinds, op.FailureKinds)
 				mergeCountMaps(&agg.RootTools, op.RootTools)
+				agg.FailureSamples = append(agg.FailureSamples, op.FailureSamples...)
+				if len(agg.FailureSamples) > 5 {
+					agg.FailureSamples = agg.FailureSamples[len(agg.FailureSamples)-5:]
+				}
 				agg.TotalMs += op.TotalMs
 				if op.MaxMs > agg.MaxMs {
 					agg.MaxMs = op.MaxMs
@@ -565,6 +578,11 @@ func loadSweetStats() sweetStats {
 		}
 		return a.Name < b.Name
 	})
+	for i := range all {
+		if len(all[i].FailureSamples) > 5 {
+			all[i].FailureSamples = all[i].FailureSamples[len(all[i].FailureSamples)-5:]
+		}
+	}
 	st.Slowest = all
 	for _, op := range all {
 		if op.Failures > 0 {
@@ -1069,11 +1087,21 @@ func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, h
 			})
 			if failureMode {
 				detail := sweetFailureKindSummary(op, mode == sweetOpFailureAttention)
-				if mode == sweetOpFailureAttention && op.LastError != "" {
-					suffix := clipSweetText(op.LastError, 72)
-					if detail != "" {
+				specific := ""
+				if len(op.FailureSamples) > 0 {
+					sample := op.FailureSamples[len(op.FailureSamples)-1]
+					specific = strings.TrimSpace(sample.Error)
+					if specific == "" {
+						specific = sample.FailureKind
+					}
+				} else if mode == sweetOpFailureAttention && op.LastError != "" {
+					specific = op.LastError
+				}
+				if specific != "" {
+					suffix := clipSweetText(specific, 72)
+					if detail != "" && detail != suffix {
 						detail += " · " + suffix
-					} else {
+					} else if detail == "" {
 						detail = suffix
 					}
 				}
