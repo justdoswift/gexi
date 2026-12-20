@@ -60,9 +60,19 @@ type ptyConn struct {
 	// program has something to say.
 	waitMu  sync.Mutex
 	waiters []chan struct{}
+
+	// activity is the workspace's last-activity clock, written on terminal
+	// reads/writes so the idle heap reclaimer waits until the pane is quiet.
+	activity *atomic.Int64
 }
 
 func newPTYConn() *ptyConn { return &ptyConn{ready: make(chan struct{})} }
+
+func (c *ptyConn) touch() {
+	if c.activity != nil {
+		c.activity.Store(int64(time.Since(activityEpoch)))
+	}
+}
 
 // attach starts the flow; reads and writes wait until it happens.
 func (c *ptyConn) attach(f *os.File) {
@@ -85,6 +95,7 @@ func (c *ptyConn) Read(p []byte) (int, error) {
 	c.cutMu.Unlock()
 	n, err := c.f.Read(p)
 	if n > 0 {
+		c.touch()
 		c.cutMu.Lock()
 		c.log(p[:n])
 		c.busy = true
@@ -215,7 +226,11 @@ func (c *ptyConn) outputSince(offset int64) ([]byte, bool) {
 
 func (c *ptyConn) Write(p []byte) (int, error) {
 	<-c.ready
-	return c.f.Write(p)
+	n, err := c.f.Write(p)
+	if n > 0 {
+		c.touch()
+	}
+	return n, err
 }
 
 func (c *ptyConn) Close() error {
@@ -501,6 +516,9 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 		baseRestore:    resolved.restore,
 		ws:             ws,
 		conn:           newPTYConn(),
+	}
+	if ws != nil {
+		p.conn.activity = &ws.lastActivity
 	}
 	// A command that resumes an agent on launch is already what the next
 	// launch should run, even before the monitor ever sees the process.

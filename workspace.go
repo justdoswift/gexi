@@ -339,6 +339,9 @@ type workspace struct {
 	// slowly while it is not, and at once when it comes back: a window
 	// nobody is in has no branch pill to keep current.
 	appActive atomic.Bool
+	// lastActivity is the monotonic time of the last state change or
+	// terminal read/write; the idle heap reclaimer waits for it to age.
+	lastActivity atomic.Int64
 
 	// prHosts caches, per folder, whether its origin is a GitHub host gexi
 	// can open pull requests on: the worktree and PR controls drive gh, so a
@@ -476,6 +479,7 @@ func newWorkspace() *workspace {
 		worktreeRestores: map[string][]string{},
 	}
 	w.appActive.Store(true)
+	w.noteActivity()
 	return w
 }
 
@@ -1488,6 +1492,7 @@ func (w *workspace) cyclePane(delta int) {
 }
 
 func (w *workspace) invalidate() {
+	w.noteActivity()
 	if w.win != nil {
 		w.win.Invalidate()
 	}

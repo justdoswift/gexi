@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.227"
+const Version = "0.0.228"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -188,7 +188,10 @@ func main() {
 	// The git poll slows while the app is in the background and reads the
 	// tree again the moment it comes forward, so the branch pill is never
 	// stale under the hand.
-	mygo.App.OnDidBecomeActive(w.appBecameActive)
+	mygo.App.OnDidBecomeActive(func() {
+		w.noteActivity()
+		w.appBecameActive()
+	})
 	mygo.App.OnDidResignActive(func() {
 		w.appActive.Store(false)
 		releaseGoHeap()
@@ -205,24 +208,29 @@ func main() {
 	}
 }
 
-// releaseGoHeap returns unused Go heap pages to the system after the app
-// stops being the window the user works in (backgrounded, or switched to
-// another session), so the heap a burst of output grew does not sit
-// resident for the rest of the day. It runs on its own goroutine: a forced
-// collection can pause briefly and must not hold up the window.
-func releaseGoHeap() { go debug.FreeOSMemory() }
-
 // startHeapReclaimer releases the Go heap while the app sits in the
-// background: the allocator holds on to spans until asked, so a window
-// nobody is looking at would otherwise keep the peak a busy session reached.
+// background, and during a quiet foreground stretch: the allocator holds
+// on to spans until asked, so a window nobody is looking at would otherwise
+// keep the peak a busy session reached. Background stays once a minute;
+// foreground checks every 15 seconds and only returns memory after 15
+// seconds without state changes or terminal I/O.
 func (w *workspace) startHeapReclaimer() {
 	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for range ticker.C {
-			if !w.appActive.Load() {
-				w.onMainQuiet(func() { w.trimWorkspaceCaches() })
-				releaseGoHeap()
+		foreground := time.NewTicker(idleHeapCheckEvery)
+		background := time.NewTicker(time.Minute)
+		defer foreground.Stop()
+		defer background.Stop()
+		for {
+			select {
+			case <-background.C:
+				if !w.appActive.Load() {
+					w.onMainQuiet(func() { w.trimWorkspaceCaches() })
+					releaseGoHeap()
+				}
+			case <-foreground.C:
+				if w.appActive.Load() {
+					w.releaseIdleHeap()
+				}
 			}
 		}
 	}()
