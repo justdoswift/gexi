@@ -215,3 +215,25 @@ func TestDownloadSweetReleaseReportsPercent(t *testing.T) {
 // Keep encoding/json referenced in case the fixtures above are later built
 // from values; the summaries are raw JSONL like Sweet writes.
 var _ = json.Valid
+
+func TestLoadSweetStatsFailureSamples(t *testing.T) {
+	logs := isolateSweetStats(t)
+	writeSweetSummary(t, logs,
+		`{"type":"session_summary","trace_file":"a.jsonl","started_at":"2026-12-18T10:00:00+08:00","task_calls":1,"operations":{"tool/codemode":{"kind":"tool","name":"codemode","count":3,"failures":2,"failure_kinds":{"script_error":2},"last_error":"Script failed","failure_samples":[{"at":"2026-12-20T15:00:00Z","failure_kind":"script_error","tool":"edit","error":"old text not found"},{"at":"2026-12-20T15:00:01Z","failure_kind":"script_error","tool":"bash","error":"timeout 330s"}]}}}`,
+		`{"type":"session_summary","trace_file":"b.jsonl","started_at":"2026-12-18T11:00:00+08:00","task_calls":1,"operations":{"tool/codemode":{"kind":"tool","name":"codemode","count":1,"failures":1,"failure_kinds":{"script_error":1},"last_error":"legacy error without samples"}}}`,
+	)
+	st := loadSweetStats()
+	if len(st.FailureOps) != 1 {
+		t.Fatalf("failure ops = %d, want 1", len(st.FailureOps))
+	}
+	op := st.FailureOps[0]
+	if len(op.FailureSamples) != 2 {
+		t.Fatalf("failure samples = %d, want 2", len(op.FailureSamples))
+	}
+	if op.FailureSamples[1].Error != "timeout 330s" || op.FailureSamples[1].Tool != "bash" {
+		t.Fatalf("failure sample = %+v", op.FailureSamples[1])
+	}
+	if op.LastError == "" {
+		t.Fatalf("last error should be retained")
+	}
+}
