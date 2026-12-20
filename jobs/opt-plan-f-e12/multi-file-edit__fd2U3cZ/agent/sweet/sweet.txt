@@ -1,0 +1,22 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I inspected the `shop` modules: pricing currently only handles subtotals and discounts, and the CLI doesn't forward `--tax`. I'll check the existing tests, then add tax support and run the suite.
+⏺ codemode tools: read
+The existing tests confirm the current discount behavior and only expect `total(items, 10)` to remain unchanged. I'll add a validated `tax` helper in `pricing.py`, include the `Tax:` line in the receipt, forward `--tax` in the CLI, then run the tests.
+⏺ codemode tools: edit, bash
+All three files are updated and the existing unittest suite passes (2 tests). I'll do one quick sanity check of tax calculation, validation, and receipt/CLI output before wrapping up.
+⏺ codemode tools: bash
+The sanity-check one-liner failed only because of shell escaping, not the code. I'll rerun it with a heredoc and verify the CLI output.
+⏺ codemode tools: bash
+Added tax support across the `shop` package, and verified the receipt, CLI, validation, and existing unit tests all pass.
+
+Changes:
+- `shop/pricing.py`: Added `tax(amount_cents, percent)` with `0..100` validation; updated `total(items, discount_percent=0, tax_rate=0.0)` to validate both percentages and apply discount before tax.
+- `shop/report.py`: Added `tax_rate` support, always emits `Tax: <cents>`, and uses the new total.
+- `shop/cli.py`: Passes parsed `--tax` through to `format_receipt`.
+
+Verification:
+- `python3 -m unittest discover -s /app`: **2 tests passed**
+- Example totals: `total(items, 10, 8) == 2187`, tax zero still outputs `Tax: 0`, out-of-range values raise `ValueError`.

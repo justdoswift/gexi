@@ -1,0 +1,40 @@
+{
+    "schema_version": 1,
+    "id": "88671ac0-68c7-4467-9191-064c88748206",
+    "started_at": "2026-12-19T07:36:36.247295",
+    "updated_at": "2026-12-19T07:42:53.114810",
+    "finished_at": "2026-12-19T07:42:53.114810",
+    "n_total_trials": 1,
+    "stats": {
+        "n_completed_trials": 1,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "oracle__eval-tasks": {
+                "n_trials": 1,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 1.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "schemelike-preinstalled__CsnToSg"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null
+    }
+}

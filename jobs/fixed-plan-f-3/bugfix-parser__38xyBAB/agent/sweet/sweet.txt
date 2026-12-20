@@ -1,0 +1,5 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+I’ll inspect the parser and tests, then implement the fix and run the test suite.
+⏺ codemode tools: read, bash

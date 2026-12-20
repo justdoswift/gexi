@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: read
+I found `/app/parser.py` currently performs only the blank/comment-line check and raw `=` split; I’ll add key/value normalization, quote-aware inline comment stripping, and outer-quote removal, then run the unittest suite.
+⏺ codemode tools: edit, bash
+Updated `/app/parser.py` to handle key/value normalization, quote-aware inline comments, quoted values, and duplicate keys. All 4 existing tests pass; `test_parser.py` was unchanged.

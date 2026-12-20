@@ -1,0 +1,15 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: read, bash
+我已检查 `shop/pricing.py`、`report.py` 和 `cli.py`，接下来会查看现有测试与模型定义，然后实现税额计算并运行测试。
+⏺ codemode tools: read
+现有测试和模型都很简单；我会在 `pricing.py` 中加入税额计算与参数校验，更新 `report.py` 的收据格式，并让 `cli.py` 透传 `--tax`。
+⏺ codemode tools: edit
+三处修改已完成。现在我会运行 `unittest` 验证现有行为，并检查税额计算、边界校验和 CLI 输出。
+⏺ codemode tools: bash
+税额支持已完成，运行 `python3 -m unittest discover -s /app` 时 2 项测试全部通过，另外已验证税额计算、税率边界校验和 CLI 输出。
+
+- `/app/shop/pricing.py`：新增 `tax()` 校验 `0..100` 税率；`total(items, discount_percent=0, tax_rate=0.0)` 先校验并扣除折扣，再对折后金额计税并四舍五入。
+- `/app/shop/report.py`：`format_receipt()` 接受 `tax_rate`，始终输出 `Tax: <cents>` 行并使用含税总额。
+- `/app/shop/cli.py`：将解析的 `--tax` 传递给 `format_receipt()`。

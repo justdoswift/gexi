@@ -1,0 +1,11 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+已确认日志文件的行数与基本格式；接下来用 Python 按每行的 `LEVEL` 字段统计，并检查是否存在格式异常的行。
+⏺ codemode tools: bash
+已用 Python 标准库解析三个日志文件的 `LEVEL` 列并写入 `/app/report.json`，共统计 5400 行、无格式异常：
+
+- `api`: INFO 1732, WARN 214, ERROR 54
+- `worker`: INFO 1480, WARN 96, ERROR 24
+- `db`: INFO 1620, WARN 140, ERROR 40

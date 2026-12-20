@@ -1,0 +1,13 @@
+⏺ codemode tools: bash
+⏺ codemode tools: read, write
+⏺ codemode tools: bash
+Implemented `/app/wordstats.py` with:
+
+- `top_words(path, n)` returning `(word, count)` tuples sorted by count descending, then word ascending.
+- Case-insensitive word extraction via regex `[A-Za-z0-9']+` (ASCII letters, digits, apostrophes; lowercased).
+- CLI subcommands:
+  - `count <file>` — prints total whitespace-separated words.
+  - `top <file> <n>` — prints `word count` lines.
+- Error handling and non-zero exit codes for missing files, invalid `n`, negative values, and bad arguments.
+
+Verified against `/app/sample.txt` and edge cases including contractions, punctuation, missing files, and invalid args.

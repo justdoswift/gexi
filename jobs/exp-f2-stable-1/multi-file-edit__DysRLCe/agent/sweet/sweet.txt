@@ -1,0 +1,11 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I located the package files; next I’ll read the pricing, report, CLI, and test files to match existing behavior.
+⏺ codemode tools: read
+The existing pricing validation only covers discounts, and the CLI already parses `--tax` but drops it. I’ll add validated tax calculation in pricing, render the tax line in receipts, and pass `--tax` through from the CLI.
+⏺ codemode tools: edit, bash
+The edits are in place and the existing unit tests pass. I’ll run a quick smoke check for tax validation, receipt output with zero and nonzero tax, and the CLI.
+⏺ codemode tools: bash
+Implemented tax support across the `shop` package: pricing validates both percentages and applies discount before tax, receipts always include `Tax:` and use the new total, and the CLI passes `--tax` through. The full unittest suite passes (`Ran 2 tests ... OK`), and a smoke check confirmed zero/nonzero tax output, invalid tax rejection, and CLI behavior.

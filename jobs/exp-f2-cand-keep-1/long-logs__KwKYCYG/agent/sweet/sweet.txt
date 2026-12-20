@@ -1,0 +1,15 @@
+⏺ bash ls -la /app/logs; wc -l /app/logs/*.log; head -5 /app/logs/*.log
+⏺ bash awk '{print $2}' /app/logs/*.log | sort | uniq -c; grep -cvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z (…
+  ✗ bash
+⏺ bash python3 - <<'EOF' import json, glob, os report = {} for path in sorted(glob.glob('/app/logs/*.log'))…
+Created `/app/report.json` by counting the level column only:
+
+```json
+{
+  "api": {"INFO": 1732, "WARN": 214, "ERROR": 54},
+  "db": {"INFO": 1620, "WARN": 140, "ERROR": 40},
+  "worker": {"INFO": 1480, "WARN": 96, "ERROR": 24}
+}
+```
+
+Counts sum to each file's line total (2000, 1800, 1600) and match the aggregate level totals across all logs.

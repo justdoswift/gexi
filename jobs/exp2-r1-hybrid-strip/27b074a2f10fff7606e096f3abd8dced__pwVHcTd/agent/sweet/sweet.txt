@@ -1,0 +1,14 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Created `/app/summary.csv` with severity counts for all requested periods, using 2025-08-12 as the reference date.
+
+| period | ERROR | WARNING | INFO |
+|---|---:|---:|---:|
+| today | 370 | 463 | 1433 |
+| last_7_days | 2969 | 4020 | 12203 |
+| last_30_days | 9594 | 12847 | 38702 |
+| month_to_date | 4682 | 6327 | 19420 |
+| total | 14160 | 18772 | 56621 |
+
+Counts include only `ERROR`, `WARNING`, and `INFO` entries; other levels such as `DEBUG` were excluded.

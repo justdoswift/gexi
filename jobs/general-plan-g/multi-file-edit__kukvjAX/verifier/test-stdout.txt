@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/tests/verify.py", line 76, in <module>
+    main()
+  File "/tests/verify.py", line 23, in main
+    if total(items, 10, 8) != 2187:
+       ^^^^^^^^^^^^^^^^^^^
+TypeError: total() takes from 1 to 2 positional arguments but 3 were given

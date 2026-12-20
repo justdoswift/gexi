@@ -1,0 +1,13 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Created `/app/summary.csv` by parsing all 148 log files in `/app/logs` and counting `[ERROR]`, `[WARNING]`, and `[INFO]` entries by filename date, using 2025-08-12 as the reference date:
+
+- Today: 2025-08-12
+- Last 7 days: 2025-08-06 through 2025-08-12
+- Last 30 days: 2025-07-14 through 2025-08-12
+- Month to date: 2025-08-01 through 2025-08-12
+- Total: all logs
+
+All 94,547 lines were accounted for (the remaining 4,994 were `[DEBUG]`, which is not a required severity). Timestamps matched filename dates in every file.

@@ -1,0 +1,23 @@
+⏺ codemode tools: bash
+⏺ codemode tools: write
+  ✗ codemode
+⏺ codemode text(Object.keys(tools));
+⏺ codemode tools: write, edit, read
+⏺ codemode tools: write
+⏺ codemode tools: write, bash
+⏺ codemode tools: write, bash
+⏺ codemode tools: write, bash
+⏺ codemode tools: bash
+⏺ codemode tools: edit, bash
+⏺ codemode tools: write, bash
+  ✗ codemode
+⏺ codemode tools: bash, write
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: write, bash
+⏺ codemode tools: edit, bash
+⏺ codemode tools: bash
+⏺ codemode tools: write, bash
+⏺ codemode tools: read
+⏺ codemode tools: write, bash
+⏺ codemode tools: write, bash

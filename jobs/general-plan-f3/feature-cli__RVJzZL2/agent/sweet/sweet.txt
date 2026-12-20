@@ -1,0 +1,4 @@
+⏺ codemode tools: bash
+Checked `/app`: only `sample.txt` exists. I'll create `wordstats.py` with the specified word regex, counting, sorting, and CLI error handling, then verify against the sample and edge cases.
+⏺ codemode tools: read, write, bash
+Implemented `/app/wordstats.py` with `top_words(path, n)` and the `count` / `top` CLI commands. Verified word counts, frequency ordering, case-insensitivity, tie-breaking, and non-zero exits for missing files and bad arguments.

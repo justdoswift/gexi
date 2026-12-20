@@ -1,0 +1,144 @@
+{
+    "schema_version": 1,
+    "id": "413e0908-7618-4fd6-886d-0c938304efd9",
+    "task_name": "terminal-bench/schemelike-metacircular-eval",
+    "trial_name": "schemelike-preinstalled__sYF7Xxc",
+    "trial_uri": "file:///Users/gepeng/Documents/coolweb/Gexi/jobs/frontier-plan-a/schemelike-preinstalled__sYF7Xxc",
+    "task_id": {
+        "path": "/Users/gepeng/Documents/coolweb/Gexi/eval-tasks/schemelike-preinstalled"
+    },
+    "source": "eval-tasks",
+    "task_checksum": "b4359a2ad21b77a8cf26470c7db160feb5d0ee968fb3ea4c7c71851d04ced802",
+    "config": {
+        "schema_version": 1,
+        "task": {
+            "path": "/Users/gepeng/Documents/coolweb/Gexi/eval-tasks/schemelike-preinstalled",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": "eval-tasks"
+        },
+        "trial_name": "schemelike-preinstalled__sYF7Xxc",
+        "trials_dir": "jobs/frontier-plan-a",
+        "install_only": false,
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "sweet_agent:SweetAgent",
+            "import_path": null,
+            "model_name": null,
+            "base_url": null,
+            "model_api_key_name": null,
+            "model_api_format": null,
+            "skip_model_parsing": false,
+            "n_concurrent": null,
+            "concurrency_group": null,
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "resume_trajectory": false,
+            "load_trajectory": null,
+            "extra_allowed_hosts": [],
+            "kwargs": {
+                "sweet_repo": "/tmp/sweet-plan-eval",
+                "timeout_sec": 1200,
+                "fusion": false,
+                "plan_d": true,
+                "plan_variant": "f"
+            },
+            "mcp_servers": []
+        },
+        "user_agent": null,
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "stream": false,
+            "record": false,
+            "cpu_enforcement_policy": "auto",
+            "memory_enforcement_policy": "auto",
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": 32768,
+            "override_gpus": null,
+            "override_tpu": null,
+            "mounts": null,
+            "extra_docker_compose": [],
+            "kwargs": {},
+            "extra_allowed_hosts": []
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "disable": false
+        },
+        "override_error_policy": {},
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "extra_instructions": [],
+        "job_id": "e6e675b1-5d77-42a7-b029-498eb11ba445",
+        "source_trial": null
+    },
+    "agent_info": {
+        "name": "sweet",
+        "version": "0.0.3",
+        "model_info": null
+    },
+    "agent_result": {
+        "n_input_tokens": 302161,
+        "n_cache_tokens": 285471,
+        "n_output_tokens": 18357,
+        "cost_usd": 0.014374,
+        "model_usage": {
+            "openkodo/deepseek-v4.1-flash-1214": {
+                "n_input_tokens": 302161,
+                "n_cache_tokens": 285471,
+                "n_output_tokens": 18357,
+                "cost_usd": 0.014374112999999999
+            }
+        },
+        "rollout_details": null,
+        "metadata": {
+            "sweet_model": "magpie/openkodo/deepseek-v4.1-flash-1214",
+            "sweet_fusion": false,
+            "sweet_plan_d": true,
+            "sweet_plan_variant": "f",
+            "sweet_exit_code": 0
+        }
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 1.0
+        }
+    },
+    "verifier_environment_mode": "shared",
+    "exception_info": null,
+    "started_at": "2026-12-18T23:44:29.283965Z",
+    "finished_at": "2026-12-18T23:49:28.162667Z",
+    "environment_setup": {
+        "started_at": "2026-12-18T23:44:29.332146Z",
+        "finished_at": "2026-12-18T23:44:33.603448Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-12-18T23:44:33.603537Z",
+        "finished_at": "2026-12-18T23:44:35.049593Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-12-18T23:44:35.049816Z",
+        "finished_at": "2026-12-18T23:47:35.842592Z"
+    },
+    "verifier": {
+        "started_at": "2026-12-18T23:47:36.240627Z",
+        "finished_at": "2026-12-18T23:49:17.778329Z"
+    },
+    "step_results": null,
+    "reward_valid": true
+}

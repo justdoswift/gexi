@@ -1,0 +1,16 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+I inspected the package: `pricing.total` currently validates only discounts, `report.format_receipt` has no tax line, and `cli.py` parses `--tax` but does not pass it. I’ll check the existing tests and models, then implement the tax logic and run the suite.
+⏺ codemode tools: bash
+⏺ codemode tools: edit
+The tax support is implemented in `pricing.py`, `report.py`, and `cli.py`. I’m running the required unittest command plus a quick check of tax rounding, receipt formatting, and CLI passthrough.
+⏺ codemode tools: bash
+Added tax support across `shop/pricing.py`, `shop/report.py`, and `shop/cli.py`:
+
+- `total()` validates discount and tax rates in `0..100`, applies discount first, then tax on the discounted amount, with rounding at each step.
+- `format_receipt()` accepts `tax_rate`, always prints a `Tax:` line, and uses the new total.
+- CLI now passes `--tax` through.
+
+Verified with the required unittest suite: **2 tests passed**, plus targeted tax, receipt, validation, and CLI checks.

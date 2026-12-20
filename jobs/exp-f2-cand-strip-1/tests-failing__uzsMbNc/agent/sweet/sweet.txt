@@ -1,0 +1,10 @@
+⏺ bash cd /app && ls -la && cat inventory.py && cat test_inventory.py && python3 -m unittest discover -s /a…
+  ✗ bash
+⏺ edit /app/inventory.py
+⏺ bash cd /app && python3 -m unittest discover -s /app -v
+Fixed `/app/inventory.py` (test file untouched). All 6 tests now pass.
+
+Bugs fixed:
+- `reserve` compared against total stock instead of `available(sku)`.
+- `ship` compared against total stock instead of reserved units, and didn't decrement `reserved`.
+- `available` returned total stock instead of stock minus reserved (clamped at 0).

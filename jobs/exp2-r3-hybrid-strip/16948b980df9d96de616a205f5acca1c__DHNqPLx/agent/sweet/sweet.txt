@@ -1,0 +1,14 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Found them and merged into `master` ✅
+
+- Your missing work was commit `c499730` (“Move to Stanford”), which had been made on a detached HEAD and left unreferenced after checking out `master`.
+- It diverged from `master` at `c4e38a1`.
+- I merged `c499730` into `master` as merge commit `90933b8`.
+- There was one conflict in `_includes/about.md`; I resolved it using the “Move to Stanford” version.
+- `_layouts/default.html` updated cleanly with the “Postdoc @ Stanford” header and formatting changes.
+
+Working tree is clean and `master` now contains all the changes.

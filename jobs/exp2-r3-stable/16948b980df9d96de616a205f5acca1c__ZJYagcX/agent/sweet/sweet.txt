@@ -1,0 +1,14 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+I'll inspect the repo state—branches, reflog, and stash—to locate the missing changes.
+⏺ codemode tools: bash
+Found the missing work: reflog shows commit `c499730` ("Move to Stanford") made while detached, then `master` was checked out, orphaning it. I'll inspect that commit and merge it into `master`.
+⏺ codemode tools: bash
+`c499730` branched from `c4e38a1` (one commit behind master) and only touches `_includes/about.md` and `_layouts/default.html`. I'll verify the diff, then merge it into `master`.
+⏺ codemode tools: bash
+The merge hit a single conflict in `_includes/about.md`, because both `master` and the orphaned commit edited that paragraph. I'll inspect both sides, resolve it to reflect the Stanford postdoc update, then verify and commit the merge.
+⏺ codemode tools: bash
+I'll keep the orphaned "Move to Stanford" version of `_includes/about.md` (which already supersedes the job-market edits) and finalize the merge.
+⏺ codemode tools: write, bash
+Found and merged your changes. Reflog showed commit `c499730` ("Move to Stanford") was made while detached and orphaned when you checked out `master`. I merged it into `master` as `4477a99`, resolving the `_includes/about.md` conflict in favor of your Stanford postdoc update; the working tree is clean.

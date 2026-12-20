@@ -1,0 +1,9 @@
+⏺ codemode tools: bash, read
+⏺ codemode tools: edit, bash
+Fixed `/app/inventory.py`; all 6 tests pass and `test_inventory.py` is unchanged.
+
+Bugs fixed:
+- `reserve` checked total stock instead of available stock (stock minus reserved).
+- `ship` checked stock instead of reserved units and didn't reduce the reserved count.
+- `available` ignored reserved units and could go negative; now uses `max(0, stock - reserved)`.
+- `total` now sums `available` across the union of stock/reserved SKUs.

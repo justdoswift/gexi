@@ -1,0 +1,4 @@
+⏺ codemode tools: read
+⏺ codemode tools: edit, bash
+⏺ codemode tools: bash
+`/app/server.py` now returns `{"status": "ok"}` with HTTP 200 on `/health`; `/missing` still returns 404. The service is running in the background on 127.0.0.1:8080, verified with Python's `urllib` (curl/pgrep aren't installed).

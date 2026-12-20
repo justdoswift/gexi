@@ -1,0 +1,36 @@
+Traceback (most recent call last):
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 614, in run
+    await self._prepare()
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 657, in _prepare
+    await self._setup_agent_environment()
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 1895, in _setup_agent_environment
+    await self._start_agent_environment()
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 1901, in _start_agent_environment
+    await asyncio.wait_for(
+    ...<4 lines>...
+    )
+  File "/opt/homebrew/Cellar/python@3.13/3.13.3_1/Frameworks/Python.framework/Versions/3.13/lib/python3.13/asyncio/tasks.py", line 507, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/environments/runta/environment.py", line 833, in start
+    self._client_lease = await RuntaClientManager.get_instance().acquire(
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<6 lines>...
+    )
+    ^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/environments/runta/client.py", line 107, in acquire
+    client = AsyncRunta(
+        endpoint=config.endpoint,
+    ...<2 lines>...
+        connection_pool_maxsize=config.connection_pool_maxsize,
+    )
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/runta/__init__.py", line 2900, in __init__
+    endpoint, token = resolve_config(
+                      ~~~~~~~~~~~~~~^
+        endpoint=endpoint, token=token, config_path=config_path
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/runta/_internal/config.py", line 34, in resolve_config
+    raise _public.ConfigError("missing token: pass token=... or set RUNTA_TOKEN")
+runta.ConfigError: missing token: pass token=... or set RUNTA_TOKEN

@@ -1,0 +1,7 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash, read
+我运行了测试并检查了 `inventory.py`：`reserve` 未检查可用量，`ship` 未校验/扣减预留量，`available` 也未扣除预留量。接下来修复这三处并重新运行测试。
+⏺ codemode tools: edit, bash
+已修复 `/app/inventory.py`：`reserve` 现在按可用量校验，`ship` 校验并扣减预留量，`available` 返回库存减预留量。重新运行 `python3 -m unittest discover -s /app`，全部 6 个测试通过，`test_inventory.py` 未改动。

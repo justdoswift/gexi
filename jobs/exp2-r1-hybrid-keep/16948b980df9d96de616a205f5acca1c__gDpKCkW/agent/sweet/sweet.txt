@@ -1,0 +1,9 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Found your changes — they were on the detached commit `c499730` ("Move to Stanford"), which is why they weren't visible after checking out `master`.
+
+I merged `c499730` into `master` as merge commit `0ecec2f`. There was a conflict in `_includes/about.md` (between the unrelated "off the job market woo" change on `master` and the Stanford move); I resolved it in favor of the Stanford update. The site header now reads "Postdoc @ Stanford" and the bio reflects your Stanford position. Working tree is clean.

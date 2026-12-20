@@ -1,0 +1,6 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Counted entries by the log level column only using a Python standard-library script, and all 5,400 lines matched the expected format. Wrote `/app/report.json` with counts for `api`, `worker`, and `db`.

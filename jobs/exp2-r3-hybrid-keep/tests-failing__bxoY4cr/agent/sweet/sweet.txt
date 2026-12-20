@@ -1,0 +1,11 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: edit, bash
+Fixed `/app/inventory.py` and verified all 6 tests pass (`python3 -m unittest discover -s /app` → `OK`).
+
+Changes:
+- `reserve`: validates against `available(sku)` rather than total stock.
+- `ship`: validates against reserved quantity and decrements both `stock` and `reserved`.
+- `available`: returns `stock - reserved`, clamped to 0.
+- `total`: sums `available` across all SKUs present in either stock or reservations.
+- `test_inventory.py` left unchanged.

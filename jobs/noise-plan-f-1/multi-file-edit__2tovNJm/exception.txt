@@ -1,0 +1,28 @@
+Traceback (most recent call last):
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 617, in run
+    await self._run()
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/single_step.py", line 52, in _run
+    await self._run_verifier()
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/single_step.py", line 109, in _run_verifier
+    self.result.verifier_result = await self._run_shared_verifier(
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<2 lines>...
+    )
+    ^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 1047, in _run_shared_verifier
+    return await self._verify_with_timeout(verifier, timeout_sec)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/trial.py", line 1010, in _verify_with_timeout
+    return await wait_for_real_time(verifier.verify(), timeout=timeout_sec)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/trial/deadline.py", line 56, in wait_for_real_time
+    result = await aw
+             ^^^^^^^^
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/verifier/verifier.py", line 207, in verify
+    await self._remove_reward_files()
+  File "/Users/gepeng/.local/share/uv/tools/harbor/lib/python3.13/site-packages/harbor/verifier/verifier.py", line 186, in _remove_reward_files
+    raise RuntimeError(
+    ...<2 lines>...
+    )
+RuntimeError: Failed to remove verifier reward files (exit code 1): service "main" is not running
+

@@ -1,0 +1,8 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Counted all 164 log files: 4,994 lines were DEBUG (correctly excluded), and the remaining 89,553 were ERROR, WARNING, or INFO. I'm doing a quick sanity check on line dates versus filename dates before finalizing.
+⏺ codemode tools: bash
+I analyzed all 164 log files (89,553 ERROR/WARNING/INFO lines, 4,994 DEBUG lines excluded, zero date mismatches) with a reference date of 2025-08-12, and wrote the counts to `/app/summary.csv` with the exact required header and row order.

@@ -1,0 +1,10 @@
+⏺ codemode tools: bash
+⏺ codemode tools: read
+⏺ codemode tools: write, bash
+Fixed `/app/inventory.py`:
+- `reserve` now checks against `available(sku)` instead of raw stock.
+- `available` returns `max(0, stock - reserved)`.
+- `ship` validates against reserved units and reduces both stock and reserved counts.
+- `release` validates against reserved units without going negative.
+
+All 6 tests pass; `test_inventory.py` was left unchanged.

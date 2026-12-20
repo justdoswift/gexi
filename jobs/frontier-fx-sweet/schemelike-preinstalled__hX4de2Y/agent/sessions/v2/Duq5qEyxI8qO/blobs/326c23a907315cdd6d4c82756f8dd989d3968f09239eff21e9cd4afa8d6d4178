@@ -1,0 +1,1 @@
+{"state":"completed","exit_code":0,"duration_ms":12713,"output_delta":"120\n3628800\n2432902008176640000\nMAXDEPTH 502\nUnexpected error: EOF when reading a line\n--- self\n120\n[RECURSION] Deep recursion detected! Last expression: 'eq?'\nUnexpected error: Recursion limit exceeded\nMAXDEPTH 5001\nUnexpected error: EOF when reading a line\n"}

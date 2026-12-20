@@ -1,0 +1,9 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+No existing `wordstats.py`; I found only `sample.txt`. I’ll create the module with a shared regex-based tokenizer, validate arguments, and test the CLI behaviors.
+⏺ codemode tools: write, bash
+Implemented `/app/wordstats.py` using only the standard library, with `top_words(path, n)`, `count_words(path)`, and the `count`/`top` CLI commands.
+
+Verified sorting, punctuation/case handling, apostrophes, oversized and zero `n`, missing files (exit 1), and invalid arguments (exit 2).

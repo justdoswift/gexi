@@ -1,0 +1,12 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Created `/app/report.json` with counts by level column:
+
+| Log | INFO | WARN | ERROR | Total |
+|---|---|---|---|---|
+| api | 1732 | 214 | 54 | 2000 |
+| worker | 1480 | 96 | 24 | 1600 |
+| db | 1620 | 140 | 40 | 1800 |
+
+Counts were computed from the level token only (ignoring words like "error" in messages), and line totals sum to the original file line counts.

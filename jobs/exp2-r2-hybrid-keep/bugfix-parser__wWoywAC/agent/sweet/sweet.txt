@@ -1,0 +1,12 @@
+⏺ codemode tools: read, bash
+⏺ codemode tools: write, bash
+Fixed `/app/parser.py` to:
+
+- Ignore blank lines and comments.
+- Require and split on the first `=`.
+- Strip and lowercase keys; strip values.
+- Remove unquoted inline `#` comments while preserving `#` inside matching quotes.
+- Remove matching outer quotes from values.
+- Overwrite earlier values for duplicate keys.
+
+All existing tests pass (`Ran 4 tests ... OK`), and `test_parser.py` was left unchanged.

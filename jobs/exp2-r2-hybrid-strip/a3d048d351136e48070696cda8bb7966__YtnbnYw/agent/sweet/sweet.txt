@@ -1,0 +1,13 @@
+⏺ codemode tools: bash
+⏺ codemode tools: write
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Implemented `/app/run.py` with `async run_tasks(...)`.
+
+It:
+- Runs tasks with at most `max_concurrent` concurrent jobs.
+- Uses worker tasks to avoid launching queued jobs after an error or interruption.
+- On exceptions or cancellation / `KeyboardInterrupt`, cancels running tasks and awaits their completion so `finally` blocks and async cleanup run before propagating.
+- Validates `max_concurrent >= 1`.
+
+Verified concurrency limits, exception handling, external cancellation, and real `SIGINT` cleanup behavior.

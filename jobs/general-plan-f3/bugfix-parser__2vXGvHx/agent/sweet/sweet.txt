@@ -1,0 +1,4 @@
+⏺ codemode tools: read
+I reviewed `/app/parser.py` and `/app/test_parser.py`; the current parser doesn't strip keys/values, comments, or quotes. I'll update `parse_config` and run the tests.
+⏺ codemode tools: edit, bash
+Updated `/app/parser.py` to strip/lowercase keys, strip values, remove unquoted inline comments while preserving quoted `#`, and unwrap matching outer quotes. Ran `python3 -m unittest discover -s /app`; all 4 tests passed, with `test_parser.py` unchanged.

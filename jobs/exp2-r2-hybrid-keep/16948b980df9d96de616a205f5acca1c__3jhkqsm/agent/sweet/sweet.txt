@@ -1,0 +1,12 @@
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+Found your lost changes and merged them into `master`.
+
+**What happened:** After checking out `master`, you had switched to a detached HEAD at `HEAD~1` (`c4e38a1`), committed your work as `c499730` ("Move to Stanford"), then checked out `master` and reset it to `d7d3e4b`. That left `c499730` as a dangling commit—which I located using `git reflog` / `git fsck`.
+
+**Merge:** Merged `c499730` into `master` as merge commit `198e02f`. There was one conflict in `_includes/about.md` because `master` had a newer "off the job market" edit; I resolved it in favor of your lost "Move to Stanford" changes. The modifications to `_layouts/default.html` merged cleanly.
+
+`master` now contains all of your lost changes, and the working tree is clean.

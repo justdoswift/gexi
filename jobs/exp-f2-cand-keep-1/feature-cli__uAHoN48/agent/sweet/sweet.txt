@@ -1,0 +1,13 @@
+⏺ bash ls -la /app && find /app -maxdepth 2 -type f | head -50
+⏺ read /app/sample.txt
+⏺ write /app/wordstats.py
+⏺ bash cd /app && python3 wordstats.py count sample.txt && echo --- && python3 wordstats.py top sample.txt …
+⏺ edit /app/wordstats.py
+⏺ bash cd /app && printf "Don't don't DON'T foo-bar foo bar's\n" > /tmp/t.txt && python3 wordstats.py count…
+Implemented `/app/wordstats.py` using only the standard library.
+
+- `top_words(path, n)` returns `(word, count)` tuples ordered by count descending, then word ascending, capped at `n`.
+- Word matching uses `[A-Za-z0-9']+` and lowercases tokens.
+- CLI supports `count <file>` and `top <file> <n>`.
+- Missing files report a clear stderr error with exit code 1; invalid arguments exit with code 2 via argparse.
+- Verified against `sample.txt` and apostrophe/case edge cases.

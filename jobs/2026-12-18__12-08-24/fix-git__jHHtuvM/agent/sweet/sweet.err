@@ -1,0 +1,9 @@
+Warning: models.json error: Invalid models.json schema:
+  - providers.magpie.baseUrl: must be string
+
+File: /tmp/sweet-agent/models.json
+Error: Model "magpie/openkodo/deepseek-v4.1-flash-1214" not found. Use --list-models to see available models.
+Warning: No models available. Use /login to log into a provider via OAuth or API key. See:
+  /opt/sweet/bin/docs/providers.md
+  /opt/sweet/bin/docs/models.md
+sweet: pi exited

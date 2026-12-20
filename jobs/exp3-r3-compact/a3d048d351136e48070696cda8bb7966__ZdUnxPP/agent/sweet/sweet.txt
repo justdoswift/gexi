@@ -1,0 +1,23 @@
+· MCP servers need attention:
+  cua_driver: failed: Executable not found in $PATH: "cua-driver"
+Run /mcp to fix.
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+I checked the empty `/app` directory and Python 3.13's asyncio behavior: Ctrl-C cancels the main task, so `run_tasks` must explicitly cancel and await all started jobs to guarantee their `finally` cleanup runs. I'll implement that and test concurrency, exceptions, cancellation, and real SIGINT.
+⏺ codemode tools: bash
+⏺ codemode tools: write
+⏺ codemode tools: bash
+The in-process tests passed for concurrency limits, success, error propagation with sibling cleanup, cancellation cleanup, and invalid inputs. Next I'm sending a real SIGINT to a running `asyncio.run(run_tasks(...))` process to verify cleanup executes and cancellation propagates.
+⏺ codemode tools: bash
+  ✗ codemode
+The in-process behavior is correct, but my first real-SIGINT harness ran Python as a background job in a non-interactive shell, where Bash makes background processes ignore SIGINT—so the signal never reached asyncio. I'll clean up that test process and rerun the signal test with Python launched in the foreground via a wrapper that sends SIGINT to itself.
+⏺ codemode tools: bash
+⏺ codemode tools: bash
+The leftover process is gone, but my cleanup matcher also matched its own shell command and terminated that check. I'll now rerun only the SIGINT subprocess test without the cleanup scan.
+⏺ codemode tools: bash
+That run sent SIGINT during Python's startup imports (before `run_tasks` was reached), so it tested Python itself rather than the function. I'll wait until both worker slots actually report `started` before delivering SIGINT.
+⏺ codemode tools: bash
+Created `/app/run.py` with `async run_tasks(tasks, max_concurrent)`. It enforces the concurrency limit, propagates task failures, and cancels/awaits all started tasks on cancellation so their cleanup code runs.
+
+Verified with concurrency, error handling, cancellation, and real SIGINT tests.

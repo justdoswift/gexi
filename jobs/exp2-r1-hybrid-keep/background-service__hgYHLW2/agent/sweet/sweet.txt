@@ -1,0 +1,8 @@
+⏺ codemode tools: read
+⏺ codemode tools: edit, bash
+⏺ codemode tools: bash
+Fixed `/app/server.py` so `/health` returns HTTP 200 with `{"status": "ok"}`, and started the service in the background on port 8080.
+
+Verified:
+- `GET /health` → `200 {"status": "ok"}`
+- `GET /missing` → `404 {"error": "not found"}`

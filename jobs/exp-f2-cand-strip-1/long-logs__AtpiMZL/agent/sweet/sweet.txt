@@ -1,0 +1,12 @@
+⏺ bash ls -la /app/logs && wc -l /app/logs/*.log && head -5 /app/logs/api.log && head -5 /app/logs/worker.l…
+⏺ bash cd /app && awk '{print $2}' logs/*.log | sort | uniq -c; echo "---"; awk 'NF<4 || $1 !~ /^[0-9]{4}-[…
+⏺ bash cd /app && python3 - <<'EOF' import json, collections out = {} for name in ("api", "worker", "db"): …
+Wrote `/app/report.json` with level counts taken strictly from the level column (verified against an independent `awk` count; totals match line counts):
+
+| file | INFO | WARN | ERROR |
+|------|------|------|-------|
+| api | 1732 | 214 | 54 |
+| worker | 1480 | 96 | 24 |
+| db | 1620 | 140 | 40 |
+
+All lines matched the expected timestamp + level + `[service]` format (5400 lines total).
