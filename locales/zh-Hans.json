@@ -579,5 +579,5 @@
   "resourceNoTerminals": "没有运行中的终端",
   "resourceTotal": "合计",
   "resourceFailed": "无法读取进程占用",
-  "resourceNote": "内存为常驻内存（RSS）；CPU 100% 表示单核满载。"
+  "resourceNote": "内存为物理占用（phys_footprint）；CPU 100% 表示单核满载。"
 }

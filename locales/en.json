@@ -588,5 +588,5 @@
   "resourceNoTerminals": "No running terminals",
   "resourceTotal": "Total",
   "resourceFailed": "Could not read process usage",
-  "resourceNote": "Memory is resident (RSS); CPU 100% means one core is fully busy."
+  "resourceNote": "Memory is physical footprint (phys_footprint); CPU 100% means one core is fully busy."
 }

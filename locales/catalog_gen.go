@@ -5976,11 +5976,11 @@ func (msgs Messages) ResourceFailed() string {
 	return Catalog.Format(msgs.locale, "resourceFailed", nil)
 }
 
-// ResourceNote says "Memory is resident (RSS); CPU 100% means one core is fully busy."
+// ResourceNote says "Memory is physical footprint (phys_footprint); CPU 100% means one core is fully busy."
 // in the language the app shows.
 func ResourceNote() string { return In(i18n.Locale()).ResourceNote() }
 
-// ResourceNote says "Memory is resident (RSS); CPU 100% means one core is fully busy."
+// ResourceNote says "Memory is physical footprint (phys_footprint); CPU 100% means one core is fully busy."
 // in the language of msgs.
 func (msgs Messages) ResourceNote() string {
 	return Catalog.Format(msgs.locale, "resourceNote", nil)

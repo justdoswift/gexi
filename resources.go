@@ -12,17 +12,18 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// resourceProc is one process of the table the resource popover reads. RSS
-// is in KiB and cpuSec is the process's cumulative user+system CPU time, as
-// ps reports them; psCPU is ps's own recent CPU utilization percentage, used
+// resourceProc is one process of the table the resource popover reads.
+// memoryBytes is physical footprint on macOS (RSS only as a fallback when
+// the platform query fails); cpuSec is the process's cumulative user+system
+// CPU time, as ps reports it; psCPU is ps's recent CPU percentage, used
 // until a second sample can give a delta.
 type resourceProc struct {
-	pid    int
-	ppid   int
-	pgid   int
-	rssKB  int64
-	cpuSec float64
-	psCPU  float64
+	pid         int
+	ppid        int
+	pgid        int
+	memoryBytes int64
+	cpuSec      float64
+	psCPU       float64
 }
 
 // resourceRoot names one terminal's process tree: the pane's shell pid is
@@ -33,13 +34,13 @@ type resourceRoot struct {
 	pid   int
 }
 
-// resourceRow is what one row of the popover shows: a title, resident memory
-// in bytes, CPU percent, and how many processes were summed into it.
+// resourceRow is what one row of the popover shows: a title, memory in
+// bytes, CPU percent, and how many processes were summed into it.
 type resourceRow struct {
-	title string
-	rss   int64
-	cpu   float64
-	procs int
+	title       string
+	memoryBytes int64
+	cpu         float64
+	procs       int
 }
 
 // resourceMeter is one reading of the popover: the app itself, every live
@@ -51,10 +52,10 @@ type resourceMeter struct {
 	gexi    resourceRow
 	panes   []resourceRow
 
-	termRSS  int64
-	termCPU  float64
-	totalRSS int64
-	totalCPU float64
+	termMemory  int64
+	termCPU     float64
+	totalMemory int64
+	totalCPU    float64
 }
 
 // resourceCPUTotals indexes cumulative CPU seconds by pid for the next
@@ -106,7 +107,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 	// another row, and claims what it visits. Gexi's row is collected after
 	// the terminal rows, so the terminal subshells under it are not counted
 	// twice: the app row is the app and its non-terminal helpers.
-	collect := func(root int, skip map[int]bool) (rss int64, cpu float64, n int) {
+	collect := func(root int, skip map[int]bool) (memory int64, cpu float64, n int) {
 		if _, ok := byPID[root]; !ok {
 			return 0, 0, 0
 		}
@@ -120,7 +121,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			}
 			skip[pid] = true
 			p := byPID[pid]
-			rss += p.rssKB * 1024
+			memory += p.memoryBytes
 			cpu += cpuOf(p)
 			n++
 			for _, child := range children[pid] {
@@ -130,7 +131,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 				}
 			}
 		}
-		return rss, cpu, n
+		return memory, cpu, n
 	}
 
 	for _, root := range roots {
@@ -140,7 +141,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if _, alive := byPID[root.pid]; !alive {
 			continue
 		}
-		rss, cpu, n := collect(root.pid, claimed)
+		memory, cpu, n := collect(root.pid, claimed)
 		if n == 0 {
 			continue
 		}
@@ -148,24 +149,25 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if title == "" {
 			title = "Terminal"
 		}
-		m.panes = append(m.panes, resourceRow{title: title, rss: rss, cpu: cpu, procs: n})
-		m.termRSS += rss
+		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n})
+		m.termMemory += memory
 		m.termCPU += cpu
 	}
 
 	if selfPID > 0 && byPID[selfPID].pid == selfPID {
-		rss, cpu, n := collect(selfPID, claimed)
-		m.gexi = resourceRow{title: "GEXI", rss: rss, cpu: cpu, procs: n}
+		memory, cpu, n := collect(selfPID, claimed)
+		m.gexi = resourceRow{title: "GEXI", memoryBytes: memory, cpu: cpu, procs: n}
 	}
-	m.totalRSS = m.gexi.rss + m.termRSS
+	m.totalMemory = m.gexi.memoryBytes + m.termMemory
 	m.totalCPU = m.gexi.cpu + m.termCPU
 	return m
 }
 
-// readResourceProcs asks ps for every process's tree links, resident memory,
-// recent CPU and cumulative CPU time. It runs off the UI thread; the ps
-// process itself is dropped so it never shows up as a child of Gexi.
-func readResourceProcs() ([]resourceProc, error) {
+// readResourceProcs asks ps for every process's tree links, recent CPU and
+// cumulative CPU time, then measures physical footprint for Gexi, the live
+// terminals and their descendants. It runs off the UI thread; the ps process
+// itself is dropped so it never shows up as a child of Gexi.
+func readResourceProcs(roots []resourceRoot, selfPID int) ([]resourceProc, error) {
 	cmd := exec.Command("/bin/ps", "-axo", "pid=,ppid=,pgid=,rss=,%cpu=,cputime=")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -190,7 +192,49 @@ func readResourceProcs() ([]resourceProc, error) {
 		}
 		procs = kept
 	}
+	needed := resourceTreePIDs(procs, roots, selfPID)
+	for i := range procs {
+		if needed[procs[i].pid] {
+			if bytes, err := physicalFootprintBytes(procs[i].pid); err == nil && bytes > 0 {
+				procs[i].memoryBytes = bytes
+			}
+		}
+	}
 	return procs, nil
+}
+
+// resourceTreePIDs marks Gexi, the live terminal roots and all descendants
+// so physical footprint lookups do not walk unrelated applications.
+func resourceTreePIDs(procs []resourceProc, roots []resourceRoot, selfPID int) map[int]bool {
+	children := make(map[int][]int, len(procs))
+	byPID := make(map[int]bool, len(procs))
+	for _, p := range procs {
+		if p.pid <= 0 {
+			continue
+		}
+		byPID[p.pid] = true
+		children[p.ppid] = append(children[p.ppid], p.pid)
+	}
+	queue := make([]int, 0, len(roots)+1)
+	if selfPID > 0 && byPID[selfPID] {
+		queue = append(queue, selfPID)
+	}
+	for _, root := range roots {
+		if root.pid > 0 && byPID[root.pid] {
+			queue = append(queue, root.pid)
+		}
+	}
+	needed := make(map[int]bool, len(queue))
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if needed[pid] {
+			continue
+		}
+		needed[pid] = true
+		queue = append(queue, children[pid]...)
+	}
+	return needed
 }
 
 // parseResourceProcs reads the fixed six-column ps output. A line that does
@@ -221,7 +265,7 @@ func parseResourceProcs(out string) ([]resourceProc, error) {
 			continue
 		}
 		procs = append(procs, resourceProc{
-			pid: pid, ppid: ppid, pgid: pgid, rssKB: rss, cpuSec: cpu, psCPU: pct,
+			pid: pid, ppid: ppid, pgid: pgid, memoryBytes: rss * 1024, cpuSec: cpu, psCPU: pct,
 		})
 	}
 	return procs, nil
@@ -340,7 +384,7 @@ func (w *workspace) sampleResources() {
 			return
 		}
 
-		procs, err := readResourceProcs()
+		procs, err := readResourceProcs(roots, os.Getpid())
 		now := time.Now()
 		var m resourceMeter
 		if err != nil {

@@ -67,13 +67,13 @@ func (w *workspace) resourcePanel(c *ui.Context, tk tokens) {
 		}
 		ui.Column(c).FillWidth().Gap(5).Children(func() {
 			resourceColumns(c, tk, "", locales.ResourceMemory(), locales.ResourceCPU(), tk.MutedForeground, 10.5, 400)
-			resourceColumns(c, tk, m.gexi.title, formatResourceBytes(m.gexi.rss), formatResourceCPU(m.gexi.cpu), tk.Foreground, 12, 400)
+			resourceColumns(c, tk, m.gexi.title, formatResourceBytes(m.gexi.memoryBytes), formatResourceCPU(m.gexi.cpu), tk.Foreground, 12, 400)
 			ui.Box(c).Height(1).FillWidth().Background(tk.Border)
 			label := locales.ResourceTerminals()
 			if n := len(m.panes); n > 0 {
 				label = fmt.Sprintf("%s · %d", label, n)
 			}
-			resourceColumns(c, tk, label, formatResourceBytes(m.termRSS), formatResourceCPU(m.termCPU), tk.Foreground, 12, 400)
+			resourceColumns(c, tk, label, formatResourceBytes(m.termMemory), formatResourceCPU(m.termCPU), tk.Foreground, 12, 400)
 			if len(m.panes) == 0 {
 				ui.Text(c, locales.ResourceNoTerminals()).FontSize(12).TextColor(tk.MutedForeground).Padding(0, 1, 2, 1)
 			} else {
@@ -82,7 +82,7 @@ func (w *workspace) resourcePanel(c *ui.Context, tk tokens) {
 				}
 			}
 			ui.Box(c).Height(1).FillWidth().Background(tk.Border)
-			resourceColumns(c, tk, locales.ResourceTotal(), formatResourceBytes(m.totalRSS), formatResourceCPU(m.totalCPU), tk.Foreground, 12.5, 600)
+			resourceColumns(c, tk, locales.ResourceTotal(), formatResourceBytes(m.totalMemory), formatResourceCPU(m.totalCPU), tk.Foreground, 12.5, 600)
 		})
 		ui.Text(c, locales.ResourceNote()).FontSize(10.5).TextColor(tk.MutedForeground).
 			LineHeight(1.35).Width(0).MinWidthPercent(100)
@@ -104,12 +104,12 @@ func resourceColumns(c *ui.Context, tk tokens, name, mem, cpu string, color ui.C
 }
 
 // resourcePaneRow is one terminal's line under the terminals subtotal: the
-// pane's title, indented, with its tree's resident memory and CPU.
+// pane's title, indented, with its tree's physical memory and CPU.
 func resourcePaneRow(c *ui.Context, tk tokens, p resourceRow) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(resourceColGap).PaddingStart(10).Children(func() {
 		ui.Text(c, p.title).FontSize(12).TextColor(tk.MutedForeground).
 			SingleLine().TruncateMiddle().Shrink(1).Grow(1).Tooltip(p.title)
-		ui.Text(c, formatResourceBytes(p.rss)).FontSize(12).TextColor(tk.Foreground).
+		ui.Text(c, formatResourceBytes(p.memoryBytes)).FontSize(12).TextColor(tk.Foreground).
 			SingleLine().TextAlign(ui.End).Width(resourceMemoryCol).Shrink(0)
 		ui.Text(c, formatResourceCPU(p.cpu)).FontSize(12).TextColor(tk.Foreground).
 			SingleLine().TextAlign(ui.End).Width(resourceCPUCol).Shrink(0)
