@@ -5896,11 +5896,11 @@ func (msgs Messages) ResourceUsage() string {
 	return Catalog.Format(msgs.locale, "resourceUsage", nil)
 }
 
-// ResourceLive says "Live · 1s"
+// ResourceLive says "Every second"
 // in the language the app shows.
 func ResourceLive() string { return In(i18n.Locale()).ResourceLive() }
 
-// ResourceLive says "Live · 1s"
+// ResourceLive says "Every second"
 // in the language of msgs.
 func (msgs Messages) ResourceLive() string {
 	return Catalog.Format(msgs.locale, "resourceLive", nil)
@@ -5914,6 +5914,16 @@ func ResourceSampling() string { return In(i18n.Locale()).ResourceSampling() }
 // in the language of msgs.
 func (msgs Messages) ResourceSampling() string {
 	return Catalog.Format(msgs.locale, "resourceSampling", nil)
+}
+
+// ResourceProcess says "Process"
+// in the language the app shows.
+func ResourceProcess() string { return In(i18n.Locale()).ResourceProcess() }
+
+// ResourceProcess says "Process"
+// in the language of msgs.
+func (msgs Messages) ResourceProcess() string {
+	return Catalog.Format(msgs.locale, "resourceProcess", nil)
 }
 
 // ResourceMemory says "Memory"
@@ -5976,11 +5986,11 @@ func (msgs Messages) ResourceFailed() string {
 	return Catalog.Format(msgs.locale, "resourceFailed", nil)
 }
 
-// ResourceNote says "Memory is physical footprint (phys_footprint); CPU 100% means one core is fully busy."
+// ResourceNote says "Memory is physical footprint; CPU 100% means one core is fully busy."
 // in the language the app shows.
 func ResourceNote() string { return In(i18n.Locale()).ResourceNote() }
 
-// ResourceNote says "Memory is physical footprint (phys_footprint); CPU 100% means one core is fully busy."
+// ResourceNote says "Memory is physical footprint; CPU 100% means one core is fully busy."
 // in the language of msgs.
 func (msgs Messages) ResourceNote() string {
 	return Catalog.Format(msgs.locale, "resourceNote", nil)

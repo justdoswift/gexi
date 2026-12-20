@@ -188,12 +188,11 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 	for _, want := range []string{
 		locales.ResourceUsage(),
 		locales.ResourceLive(),
-		locales.ResourceMemory(),
-		locales.ResourceCPU(),
+		locales.ResourceTotal(), "287", "MB", "16.2%",
+		locales.ResourceProcess(), locales.ResourceMemory(), locales.ResourceCPU(),
 		"GEXI", "86.0 MB", "1.2%",
-		"Terminals · 1", "201 MB", "15.0%",
+		locales.ResourceTerminals(), "1", "201 MB", "15.0%",
 		"claude",
-		locales.ResourceTotal(), "287 MB", "16.2%",
 		locales.ResourceNote(),
 	} {
 		if !tester.HasText(want) {
