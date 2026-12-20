@@ -574,5 +574,15 @@
   "settingsSweetStatsClearLogsTitle": "清空 Sweet 日志？",
   "settingsSweetStatsClearLogsBody": "将删除所有 Sweet 的 .jsonl 追踪日志和统计摘要，无法恢复。正在运行的 Sweet 会话之后仍可能写入新日志。",
   "settingsSweetStatsClearLogsDone": "Sweet 日志已清空",
-  "settingsSweetStatsClearLogsFailed": "清空 Sweet 日志失败：{error}"
+  "settingsSweetStatsClearLogsFailed": "清空 Sweet 日志失败：{error}",
+  "resourceUsage": "资源占用",
+  "resourceLive": "实时 · 每秒",
+  "resourceSampling": "正在采样…",
+  "resourceMemory": "内存",
+  "resourceCPU": "CPU",
+  "resourceTerminals": "终端",
+  "resourceNoTerminals": "没有运行中的终端",
+  "resourceTotal": "合计",
+  "resourceFailed": "无法读取进程占用",
+  "resourceNote": "内存为常驻内存（RSS）；CPU 100% 表示单核满载。"
 }

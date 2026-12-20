@@ -269,6 +269,12 @@ type workspace struct {
 	// searchOpen shows the search over the window: while it is up, the query
 	// filters the sidebar behind it and the box lists what it finds.
 	searchOpen bool
+	// resOpen shows the resource usage popover from the gauge button beside
+	// search; resSample is the reading drawn in it, and resRunning says its
+	// sampler goroutine is live. Main thread only, the sampler posting to it.
+	resOpen    bool
+	resSample  resourceMeter
+	resRunning bool
 	// searchCursor is the hit the search's Up, Down, Home and End choose,
 	// and Return opens.
 	searchCursor int

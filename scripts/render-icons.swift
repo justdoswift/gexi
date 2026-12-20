@@ -27,6 +27,7 @@ let symbols: [(String, String)] = [
     ("arrow.down.to.line", "update"),
     ("arrow.clockwise", "refresh"),
     ("leaf", "leaf"),
+    ("gauge.with.dots.needle.33percent", "gauge"),
 ]
 
 let pointSize: CGFloat = 128
