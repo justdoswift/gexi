@@ -70,8 +70,9 @@ func TestLoadSweetStatsAggregatesHistory(t *testing.T) {
 	if st.Sessions != 2 {
 		t.Fatalf("Sessions = %d, want 2", st.Sessions)
 	}
-	if st.Calls != 11 || st.Failures != 3 || st.OpTimeMs != 24500 {
-		t.Fatalf("operation totals = calls %d, failures %d, time %d; want 11, 3, 24500", st.Calls, st.Failures, st.OpTimeMs)
+	if st.Calls != 11 || st.Failures != 3 || st.AttentionFailures != 3 || st.TrialFailures != 0 || st.OpTimeMs != 24500 {
+		t.Fatalf("operation totals = calls %d, failures %d (attention %d, trial %d), time %d; want 11, 3 (3, 0), 24500",
+			st.Calls, st.Failures, st.AttentionFailures, st.TrialFailures, st.OpTimeMs)
 	}
 	if st.Tasks != 3 || st.TaskFailures != 1 || st.TaskTimeMs != 134000 {
 		t.Fatalf("task totals = %d tasks, %d failures, %d ms; want 3, 1, 134000", st.Tasks, st.TaskFailures, st.TaskTimeMs)
@@ -81,6 +82,12 @@ func TestLoadSweetStatsAggregatesHistory(t *testing.T) {
 	}
 	if len(st.FailureOps) != 2 || st.FailureOps[0].Name != "bash" || st.FailureOps[1].Name != "read" {
 		t.Fatalf("FailureOps order = %+v", st.FailureOps)
+	}
+	if len(st.AttentionOps) != 2 || st.AttentionOps[0].Name != "bash" || st.AttentionOps[1].Name != "read" {
+		t.Fatalf("AttentionOps = %+v, want bash then read", st.AttentionOps)
+	}
+	if len(st.TrialOps) != 0 {
+		t.Fatalf("TrialOps = %+v, want none", st.TrialOps)
 	}
 	if got := formatSweetRate(st.FailureOps[0].Failures, st.FailureOps[0].Count); got != "66.7%" {
 		t.Fatalf("bash failure rate = %q, want 66.7%%", got)
@@ -116,16 +123,18 @@ func TestSweetStatsPageShowsReview(t *testing.T) {
 		locales.SettingsSweetStatsFailures(),
 		locales.SettingsSweetStatsLongestTasks(),
 		locales.SettingsSweetStatsCalls(),
-		locales.SettingsSweetStatsFailureRate(),
+		locales.SettingsSweetStatsAttention(),
+		locales.SettingsSweetStatsTrial(),
+		locales.SettingsSweetStatsShareOfOps("27.3%"),
+		locales.SettingsSweetStatsShareOfOps("0%"),
 		locales.SettingsSweetStatsTaskTime(),
 		locales.SettingsSweetStatsOpsMeta("24.5s"),
-		locales.SettingsSweetStatsFailuresMeta("3", "11"),
-		locales.SettingsSweetStatsTasksMeta("3", "1"),
+		locales.SettingsSweetStatsTasksOpenMeta("1"),
 		locales.SettingsSweetStatsTaskAvg("44.7s"),
-		locales.SettingsSweetStatsHealthSummary("8", "3"),
+		locales.SettingsSweetStatsHealthSummary("8", "0", "3", "0"),
 		locales.SettingsSweetStatsOpMax("10.0s"),
 		locales.SettingsSweetStatsOpMeta("3", "6.7s"),
-		locales.SettingsSweetStatsOpFailed("2", "66.7%"),
+		locales.SettingsSweetStatsOpAttention("2", "66.7%"),
 		locales.SettingsSweetStatsFailuresMeta("2", "3"),
 		locales.SettingsSweetStatsAvg("6.7s"),
 		locales.SettingsSweetStatsOpenTrace(),

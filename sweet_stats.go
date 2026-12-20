@@ -85,17 +85,19 @@ type sweetSessionSummary struct {
 
 // sweetOpAggregate is one operation group across all recorded sessions.
 type sweetOpAggregate struct {
-	Kind          string
-	Name          string
-	Count         int
-	Failures      int
-	Interruptions int
-	Setup         int
-	TotalMs       int64
-	MaxMs         int64
-	LastError     string
-	FailureKinds  map[string]int
-	RootTools     map[string]int
+	Kind              string
+	Name              string
+	Count             int
+	Failures          int
+	AttentionFailures int
+	TrialFailures     int
+	Interruptions     int
+	Setup             int
+	TotalMs           int64
+	MaxMs             int64
+	LastError         string
+	FailureKinds      map[string]int
+	RootTools         map[string]int
 }
 
 func isInterruptionError(msg string) bool {
@@ -113,6 +115,110 @@ func mergeCountMaps(dst *map[string]int, src map[string]int) {
 	for k, v := range src {
 		(*dst)[k] += v
 	}
+}
+
+func isSweetInterruptionKind(kind string) bool {
+	return kind == "user_aborted" || kind == "unsettled"
+}
+
+// Tool retries are normal feedback while Sweet works: a mistyped script, a
+// stale edit anchor, or a failed test is handed back to the model to fix.
+// Everything else is surfaced as needing attention.
+func isSweetTrialFailureKind(kind string) bool {
+	switch kind {
+	case "script_error", "validation", "verification_failed", "environment":
+		return true
+	}
+	return false
+}
+
+// classifySweetSummaryFailure mirrors Sweet's failure buckets for older
+// summaries that counted failures without writing failure_kinds.
+func classifySweetSummaryFailure(kind, name, msg string) string {
+	lower := strings.ToLower(msg)
+	switch {
+	case strings.Contains(lower, "operation was aborted") || strings.Contains(lower, "script aborted") || lower == "aborted" || strings.Contains(lower, "cancelled") || strings.Contains(lower, "canceled"):
+		return "user_aborted"
+	case strings.Contains(lower, "trace closed before settle"):
+		return "unsettled"
+	case strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout"):
+		return "timeout"
+	case strings.Contains(lower, "validation failed") || strings.Contains(lower, "missing required") || strings.Contains(lower, "could not find the exact text") || strings.Contains(lower, "invalid timeout") || strings.Contains(lower, "usage:"):
+		return "validation"
+	case strings.Contains(lower, "enoent") || strings.Contains(lower, "no such file") || strings.Contains(lower, "modulenotfound") || strings.Contains(lower, "command not found"):
+		return "environment"
+	case strings.Contains(lower, "--- fail") || strings.Contains(lower, "fail\t") || strings.Contains(lower, "build failed") || strings.Contains(lower, "failed to compile") || strings.Contains(lower, "exit code 1"):
+		return "verification_failed"
+	case kind == "request" || kind == "turn":
+		return "provider_error"
+	case strings.Contains(lower, "script failed") || strings.Contains(lower, "script error") || (kind == "tool" && name == "codemode"):
+		return "script_error"
+	case kind == "tool":
+		return "tool_error"
+	default:
+		return "unknown"
+	}
+}
+
+func sweetFailureKindBreakdown(op sweetOpAggregate) (attention, trial map[string]int) {
+	attention, trial = map[string]int{}, map[string]int{}
+	counted := 0
+	for kind, n := range op.FailureKinds {
+		if n <= 0 || isSweetInterruptionKind(kind) {
+			continue
+		}
+		counted += n
+		if isSweetTrialFailureKind(kind) {
+			trial[kind] += n
+		} else {
+			attention[kind] += n
+		}
+	}
+	if missing := op.Failures - counted; missing > 0 {
+		kind := classifySweetSummaryFailure(op.Kind, op.Name, op.LastError)
+		if isSweetInterruptionKind(kind) {
+			kind = "unknown"
+		}
+		if isSweetTrialFailureKind(kind) {
+			trial[kind] += missing
+		} else {
+			attention[kind] += missing
+		}
+	}
+	return attention, trial
+}
+
+func countSweetFailureKinds(kinds map[string]int) int {
+	total := 0
+	for _, n := range kinds {
+		total += n
+	}
+	return total
+}
+
+func sweetFailureBuckets(op sweetOpAggregate) (attention, trial int) {
+	attentionKinds, trialKinds := sweetFailureKindBreakdown(op)
+	return countSweetFailureKinds(attentionKinds), countSweetFailureKinds(trialKinds)
+}
+
+func sortSweetFailureOps(ops []sweetOpAggregate, failures func(sweetOpAggregate) int) {
+	sort.Slice(ops, func(i, j int) bool {
+		a, b := ops[i], ops[j]
+		af, bf := failures(a), failures(b)
+		if af*b.Count != bf*a.Count {
+			return af*b.Count > bf*a.Count
+		}
+		if af != bf {
+			return af > bf
+		}
+		if a.TotalMs != b.TotalMs {
+			return a.TotalMs > b.TotalMs
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return a.Name < b.Name
+	})
 }
 
 // sweetTaskEntry is one user task across the history. StartedAt is resolved
@@ -148,27 +254,32 @@ type sweetVersionStats struct {
 }
 
 type sweetStats struct {
-	Sessions        int
-	Calls           int
-	Failures        int
-	Interruptions   int
-	Versions        []sweetVersionStats
-	OpTimeMs        int64
-	Tasks           int
-	TaskFailures    int
-	TaskTimeMs      int64
-	Requests        int
-	InputTokens     int
-	OutputTokens    int
-	CacheRead       int
-	CacheWrite      int
-	ReasoningTokens int
-	CostUSD         float64
-	Slowest         []sweetOpAggregate
-	FailureOps      []sweetOpAggregate
-	TaskList        []sweetTaskEntry
-	TraceDir        string
-	Err             string
+	Sessions          int
+	Calls             int
+	Failures          int
+	AttentionFailures int
+	TrialFailures     int
+	Interruptions     int
+	OpInterruptions   int
+	Versions          []sweetVersionStats
+	OpTimeMs          int64
+	Tasks             int
+	TaskFailures      int
+	TaskTimeMs        int64
+	Requests          int
+	InputTokens       int
+	OutputTokens      int
+	CacheRead         int
+	CacheWrite        int
+	ReasoningTokens   int
+	CostUSD           float64
+	Slowest           []sweetOpAggregate
+	FailureOps        []sweetOpAggregate
+	AttentionOps      []sweetOpAggregate
+	TrialOps          []sweetOpAggregate
+	TaskList          []sweetTaskEntry
+	TraceDir          string
+	Err               string
 }
 
 // sweetLogsDir is where Sweet writes its trace logs and summary.jsonl:
@@ -429,9 +540,13 @@ func loadSweetStats() sweetStats {
 
 	all := make([]sweetOpAggregate, 0, len(ops))
 	for _, op := range ops {
+		op.AttentionFailures, op.TrialFailures = sweetFailureBuckets(*op)
 		all = append(all, *op)
 		st.Calls += op.Count
 		st.Failures += op.Failures
+		st.AttentionFailures += op.AttentionFailures
+		st.TrialFailures += op.TrialFailures
+		st.OpInterruptions += op.Interruptions
 		st.OpTimeMs += op.TotalMs
 	}
 	sort.Slice(all, func(i, j int) bool {
@@ -473,6 +588,16 @@ func loadSweetStats() sweetStats {
 		}
 		return a.Name < b.Name
 	})
+	for _, op := range all {
+		if op.AttentionFailures > 0 {
+			st.AttentionOps = append(st.AttentionOps, op)
+		}
+		if op.TrialFailures > 0 {
+			st.TrialOps = append(st.TrialOps, op)
+		}
+	}
+	sortSweetFailureOps(st.AttentionOps, func(op sweetOpAggregate) int { return op.AttentionFailures })
+	sortSweetFailureOps(st.TrialOps, func(op sweetOpAggregate) int { return op.TrialFailures })
 	sort.Slice(st.TaskList, func(i, j int) bool {
 		a, b := st.TaskList[i], st.TaskList[j]
 		if a.DurationMs != b.DurationMs {
@@ -599,16 +724,26 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 			sweetStatsNote(c, tk, locales.SettingsSweetStatsNoSessions(), false)
 		} else {
 			ui.Row(c).FillWidth().Padding(14, 16, 10, 16).Gap(14).Children(func() {
-				rateColor := tk.Foreground
-				if st.Failures > 0 {
-					rateColor = tk.Danger
+				attentionColor := tk.Foreground
+				if st.AttentionFailures > 0 {
+					attentionColor = tk.Danger
+				}
+				trialColor := tk.Foreground
+				if st.TrialFailures > 0 {
+					trialColor = tk.Waiting
+				}
+				taskColor := tk.Foreground
+				if st.TaskFailures > 0 {
+					taskColor = tk.Danger
 				}
 				sweetMetric(c, tk, locales.SettingsSweetStatsCalls(), strconv.Itoa(st.Calls),
 					locales.SettingsSweetStatsOpsMeta(formatSweetDuration(st.OpTimeMs)), tk.Foreground)
-				sweetMetric(c, tk, locales.SettingsSweetStatsFailureRate(), formatSweetRate(st.Failures, st.Calls),
-					locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(st.Failures), strconv.Itoa(st.Calls)), rateColor)
+				sweetMetric(c, tk, locales.SettingsSweetStatsAttention(), strconv.Itoa(st.AttentionFailures),
+					locales.SettingsSweetStatsShareOfOps(formatSweetRate(st.AttentionFailures, st.Calls)), attentionColor)
+				sweetMetric(c, tk, locales.SettingsSweetStatsTrial(), strconv.Itoa(st.TrialFailures),
+					locales.SettingsSweetStatsShareOfOps(formatSweetRate(st.TrialFailures, st.Calls)), trialColor)
 				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks),
-					locales.SettingsSweetStatsTasksMeta(strconv.Itoa(st.Tasks), strconv.Itoa(st.TaskFailures)), tk.Foreground)
+					locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskFailures)), taskColor)
 				avgTask := int64(0)
 				if st.Tasks > 0 {
 					avgTask = st.TaskTimeMs / int64(st.Tasks)
@@ -625,7 +760,7 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				})
 			}
 			if st.Calls > 0 {
-				sweetStatsComposition(c, tk, st.Calls, st.Failures)
+				sweetStatsComposition(c, tk, st)
 			}
 		}
 		cardDivider(c, tk)
@@ -679,15 +814,15 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				if i > 0 {
 					cardDivider(c, tk)
 				}
-				sweetOpBarRow(c, tk, op, maxMs, i == 0, false)
+				sweetOpBarRow(c, tk, op, maxMs, i == 0, sweetOpRowSlow)
 			}
 		})
 	}
 	if st.Sessions > 0 {
-		shown := sweetTopOps(st.FailureOps, sweetFailureLimit)
+		shown := sweetTopOps(st.AttentionOps, sweetFailureLimit)
 		meta := ""
-		if len(st.FailureOps) > len(shown) {
-			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.FailureOps)))
+		if len(st.AttentionOps) > len(shown) {
+			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.AttentionOps)))
 		}
 		sweetStatsHeading(c, tk, locales.SettingsSweetStatsFailures(), meta)
 		settingsCard(c, tk, func() {
@@ -699,7 +834,22 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				if i > 0 {
 					cardDivider(c, tk)
 				}
-				sweetOpBarRow(c, tk, op, 0, i == 0, true)
+				sweetOpBarRow(c, tk, op, 0, i == 0, sweetOpFailureAttention)
+			}
+		})
+	}
+	if len(st.TrialOps) > 0 {
+		shown := sweetTopOps(st.TrialOps, sweetFailureLimit)
+		meta := ""
+		if len(st.TrialOps) > len(shown) {
+			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.TrialOps)))
+		}
+		sweetStatsHeading(c, tk, locales.SettingsSweetStatsTrialOps(), meta)
+		settingsCard(c, tk, func() {
+			sweetStatsNote(c, tk, locales.SettingsSweetStatsTrialNote(), false)
+			for _, op := range shown {
+				cardDivider(c, tk)
+				sweetOpBarRow(c, tk, op, 0, false, sweetOpFailureTrial)
 			}
 		})
 	}
@@ -732,11 +882,12 @@ func sweetMetric(c *ui.Context, tk tokens, label, value, sub string, valueColor 
 	})
 }
 
-func sweetStatsComposition(c *ui.Context, tk tokens, calls, failures int) {
+func sweetStatsComposition(c *ui.Context, tk tokens, st sweetStats) {
+	calls := st.Calls
 	if calls <= 0 {
 		return
 	}
-	ok := calls - failures
+	ok := calls - st.AttentionFailures - st.TrialFailures - st.OpInterruptions
 	if ok < 0 {
 		ok = 0
 	}
@@ -746,31 +897,26 @@ func sweetStatsComposition(c *ui.Context, tk tokens, calls, failures int) {
 				return
 			}
 			p.Fill(r, tk.Foreground.Alpha(0.06), 3)
-			okW := r.W * float32(ok) / float32(calls)
-			if ok > 0 && okW < 3 {
-				okW = 3
+			x := r.X
+			draw := func(count int, color ui.Color) {
+				if count <= 0 || x >= r.X+r.W {
+					return
+				}
+				w := r.W * float32(count) / float32(calls)
+				if w < 1 {
+					w = 1
+				}
+				if x+w > r.X+r.W {
+					w = r.X + r.W - x
+				}
+				p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, color, 3)
+				x += w
 			}
-			if okW > r.W {
-				okW = r.W
-			}
-			if failures <= 0 {
-				p.Fill(r, tk.Working, 3)
-				return
-			}
-			if okW > 3 {
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: okW - 1, H: r.H}, tk.Working, 3)
-			}
-			failX := r.X + okW
-			failW := r.W - okW
-			if failW < 2 {
-				failW = 2
-			}
-			if failX+failW > r.X+r.W {
-				failX = r.X + r.W - failW
-			}
-			p.Fill(ui.Rect{X: failX, Y: r.Y, W: failW, H: r.H}, tk.Danger, 3)
+			draw(ok, tk.Working)
+			draw(st.TrialFailures, tk.Waiting)
+			draw(st.AttentionFailures, tk.Danger)
 		})
-		ui.Text(c, locales.SettingsSweetStatsHealthSummary(strconv.Itoa(ok), strconv.Itoa(failures))).
+		ui.Text(c, locales.SettingsSweetStatsHealthSummary(strconv.Itoa(ok), strconv.Itoa(st.TrialFailures), strconv.Itoa(st.AttentionFailures), strconv.Itoa(st.OpInterruptions))).
 			FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 	})
 }
@@ -801,15 +947,80 @@ func sweetStatsLogsRow(c *ui.Context, tk tokens, w *workspace, st sweetStats) {
 	})
 }
 
-func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, highlight, failureMode bool) {
+type sweetOpRowMode int
+
+const (
+	sweetOpRowSlow sweetOpRowMode = iota
+	sweetOpFailureAttention
+	sweetOpFailureTrial
+)
+
+func sweetFailureKindLabel(kind string) string {
+	switch kind {
+	case "script_error":
+		return locales.SettingsSweetStatsKindScriptError()
+	case "validation":
+		return locales.SettingsSweetStatsKindValidation()
+	case "verification_failed":
+		return locales.SettingsSweetStatsKindVerification()
+	case "environment":
+		return locales.SettingsSweetStatsKindEnvironment()
+	case "provider_error":
+		return locales.SettingsSweetStatsKindProvider()
+	case "timeout":
+		return locales.SettingsSweetStatsKindTimeout()
+	case "tool_error":
+		return locales.SettingsSweetStatsKindTool()
+	case "unknown":
+		return locales.SettingsSweetStatsKindUnknown()
+	default:
+		return kind
+	}
+}
+
+func sweetFailureKindSummary(op sweetOpAggregate, attention bool) string {
+	attentionKinds, trialKinds := sweetFailureKindBreakdown(op)
+	kinds := trialKinds
+	if attention {
+		kinds = attentionKinds
+	}
+	type pair struct {
+		kind  string
+		count int
+	}
+	pairs := make([]pair, 0, len(kinds))
+	for kind, count := range kinds {
+		if count > 0 {
+			pairs = append(pairs, pair{kind: kind, count: count})
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].count != pairs[j].count {
+			return pairs[i].count > pairs[j].count
+		}
+		return pairs[i].kind < pairs[j].kind
+	})
+	parts := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		parts = append(parts, locales.SettingsSweetStatsKindCount(sweetFailureKindLabel(p.kind), strconv.Itoa(p.count)))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, highlight bool, mode sweetOpRowMode) {
 	avg := int64(0)
 	if op.Count > 0 {
 		avg = op.TotalMs / int64(op.Count)
 	}
+	failureMode := mode != sweetOpRowSlow
+	failureCount := op.AttentionFailures
+	if mode == sweetOpFailureTrial {
+		failureCount = op.TrialFailures
+	}
 	ratio := 0.0
 	if failureMode {
 		if op.Count > 0 {
-			ratio = float64(op.Failures) / float64(op.Count)
+			ratio = float64(failureCount) / float64(op.Count)
 		}
 	} else if maxMs > 0 {
 		ratio = float64(op.MaxMs) / float64(maxMs)
@@ -821,7 +1032,11 @@ func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, h
 				ui.Text(c, op.Kind).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 				ui.Spacer(c)
 				if failureMode {
-					ui.Text(c, formatSweetRate(op.Failures, op.Count)).FontSize(13).FontWeight(600).TextColor(tk.Danger).SingleLine()
+					color := tk.Danger
+					if mode == sweetOpFailureTrial {
+						color = tk.Waiting
+					}
+					ui.Text(c, formatSweetRate(failureCount, op.Count)).FontSize(13).FontWeight(600).TextColor(color).SingleLine()
 				} else {
 					ui.Text(c, locales.SettingsSweetStatsOpMax(formatSweetDuration(op.MaxMs))).FontSize(13).FontWeight(600).TextColor(tk.Foreground).SingleLine()
 				}
@@ -844,24 +1059,45 @@ func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, h
 				color := tk.MutedForeground.Alpha(0.55)
 				if failureMode {
 					color = tk.Danger
+					if mode == sweetOpFailureTrial {
+						color = tk.Waiting
+					}
 				} else if highlight {
 					color = tk.SystemAccent
 				}
 				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: width, H: r.H}, color, 3)
 			})
-			if failureMode && op.LastError != "" {
-				ui.Text(c, clipSweetText(op.LastError, 88)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+			if failureMode {
+				detail := sweetFailureKindSummary(op, mode == sweetOpFailureAttention)
+				if mode == sweetOpFailureAttention && op.LastError != "" {
+					suffix := clipSweetText(op.LastError, 72)
+					if detail != "" {
+						detail += " · " + suffix
+					} else {
+						detail = suffix
+					}
+				}
+				if detail != "" {
+					ui.Text(c, clipSweetText(detail, 110)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				}
 			}
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				if failureMode {
-					ui.Text(c, locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.Failures), strconv.Itoa(op.Count))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+					meta := locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.AttentionFailures), strconv.Itoa(op.Count))
+					if mode == sweetOpFailureTrial {
+						meta = locales.SettingsSweetStatsTrialRowMeta(strconv.Itoa(op.TrialFailures), strconv.Itoa(op.Count))
+					}
+					ui.Text(c, meta).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 					ui.Spacer(c)
 					ui.Text(c, locales.SettingsSweetStatsAvg(formatSweetDuration(avg))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 				} else {
 					ui.Text(c, locales.SettingsSweetStatsOpMeta(strconv.Itoa(op.Count), formatSweetDuration(avg))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 					ui.Spacer(c)
-					if op.Failures > 0 {
-						ui.Text(c, locales.SettingsSweetStatsOpFailed(strconv.Itoa(op.Failures), formatSweetRate(op.Failures, op.Count))).FontSize(11).TextColor(tk.Danger).SingleLine()
+					if op.AttentionFailures > 0 {
+						ui.Text(c, locales.SettingsSweetStatsOpAttention(strconv.Itoa(op.AttentionFailures), formatSweetRate(op.AttentionFailures, op.Count))).FontSize(11).TextColor(tk.Danger).SingleLine()
+					}
+					if op.TrialFailures > 0 {
+						ui.Text(c, locales.SettingsSweetStatsOpTrial(strconv.Itoa(op.TrialFailures), formatSweetRate(op.TrialFailures, op.Count))).FontSize(11).TextColor(tk.Waiting).SingleLine()
 					}
 				}
 			})

@@ -1062,6 +1062,38 @@ func (msgs Messages) SettingsSweetStatsCallsValue(count string, failed string, r
 	return Catalog.Format(msgs.locale, "settingsSweetStatsCallsValue", map[string]any{"count": count, "failed": failed, "rate": rate, "time": time_})
 }
 
+// SettingsSweetStatsAttention says "Needs attention"
+// in the language the app shows.
+func SettingsSweetStatsAttention() string { return In(i18n.Locale()).SettingsSweetStatsAttention() }
+
+// SettingsSweetStatsAttention says "Needs attention"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsAttention() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsAttention", nil)
+}
+
+// SettingsSweetStatsTrial says "Tool retries"
+// in the language the app shows.
+func SettingsSweetStatsTrial() string { return In(i18n.Locale()).SettingsSweetStatsTrial() }
+
+// SettingsSweetStatsTrial says "Tool retries"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTrial() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTrial", nil)
+}
+
+// SettingsSweetStatsShareOfOps says "{rate} of operations"
+// in the language the app shows.
+func SettingsSweetStatsShareOfOps(rate string) string {
+	return In(i18n.Locale()).SettingsSweetStatsShareOfOps(rate)
+}
+
+// SettingsSweetStatsShareOfOps says "{rate} of operations"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsShareOfOps(rate string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsShareOfOps", map[string]any{"rate": rate})
+}
+
 // SettingsSweetStatsTasks says "Tasks"
 // in the language the app shows.
 func SettingsSweetStatsTasks() string { return In(i18n.Locale()).SettingsSweetStatsTasks() }
@@ -1082,6 +1114,18 @@ func SettingsSweetStatsTasksValue(count string, failed string, time_ string) str
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsTasksValue(count string, failed string, time_ string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksValue", map[string]any{"count": count, "failed": failed, "time": time_})
+}
+
+// SettingsSweetStatsTasksOpenMeta says "{failed} unfinished"
+// in the language the app shows.
+func SettingsSweetStatsTasksOpenMeta(failed string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTasksOpenMeta(failed)
+}
+
+// SettingsSweetStatsTasksOpenMeta says "{failed} unfinished"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTasksOpenMeta(failed string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksOpenMeta", map[string]any{"failed": failed})
 }
 
 // SettingsSweetStatsTraceLogs says "Trace logs"
@@ -1124,24 +1168,158 @@ func (msgs Messages) SettingsSweetStatsSlowest() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsSlowest", nil)
 }
 
-// SettingsSweetStatsFailures says "Failure hotspots"
+// SettingsSweetStatsFailures says "Operations needing attention"
 // in the language the app shows.
 func SettingsSweetStatsFailures() string { return In(i18n.Locale()).SettingsSweetStatsFailures() }
 
-// SettingsSweetStatsFailures says "Failure hotspots"
+// SettingsSweetStatsFailures says "Operations needing attention"
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsFailures() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsFailures", nil)
 }
 
-// SettingsSweetStatsNoFailures says "No failed operations recorded."
+// SettingsSweetStatsNoFailures says "No operations need attention."
 // in the language the app shows.
 func SettingsSweetStatsNoFailures() string { return In(i18n.Locale()).SettingsSweetStatsNoFailures() }
 
-// SettingsSweetStatsNoFailures says "No failed operations recorded."
+// SettingsSweetStatsNoFailures says "No operations need attention."
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsNoFailures() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsNoFailures", nil)
+}
+
+// SettingsSweetStatsTrialOps says "Tool retries (usually need no action)"
+// in the language the app shows.
+func SettingsSweetStatsTrialOps() string { return In(i18n.Locale()).SettingsSweetStatsTrialOps() }
+
+// SettingsSweetStatsTrialOps says "Tool retries (usually need no action)"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTrialOps() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTrialOps", nil)
+}
+
+// SettingsSweetStatsTrialNote says "Script errors, missed edits, validation failures, and failing tests are normal feedback; Sweet retries with that feed…"
+// in the language the app shows.
+func SettingsSweetStatsTrialNote() string { return In(i18n.Locale()).SettingsSweetStatsTrialNote() }
+
+// SettingsSweetStatsTrialNote says "Script errors, missed edits, validation failures, and failing tests are normal feedback; Sweet retries with that feed…"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTrialNote() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTrialNote", nil)
+}
+
+// SettingsSweetStatsTrialRowMeta says "{failed} retries of {count}"
+// in the language the app shows.
+func SettingsSweetStatsTrialRowMeta(failed string, count string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTrialRowMeta(failed, count)
+}
+
+// SettingsSweetStatsTrialRowMeta says "{failed} retries of {count}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTrialRowMeta(failed string, count string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTrialRowMeta", map[string]any{"failed": failed, "count": count})
+}
+
+// SettingsSweetStatsKindCount says "{kind} ×{count}"
+// in the language the app shows.
+func SettingsSweetStatsKindCount(kind string, count string) string {
+	return In(i18n.Locale()).SettingsSweetStatsKindCount(kind, count)
+}
+
+// SettingsSweetStatsKindCount says "{kind} ×{count}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindCount(kind string, count string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindCount", map[string]any{"kind": kind, "count": count})
+}
+
+// SettingsSweetStatsKindScriptError says "Script error"
+// in the language the app shows.
+func SettingsSweetStatsKindScriptError() string {
+	return In(i18n.Locale()).SettingsSweetStatsKindScriptError()
+}
+
+// SettingsSweetStatsKindScriptError says "Script error"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindScriptError() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindScriptError", nil)
+}
+
+// SettingsSweetStatsKindValidation says "Validation failed"
+// in the language the app shows.
+func SettingsSweetStatsKindValidation() string {
+	return In(i18n.Locale()).SettingsSweetStatsKindValidation()
+}
+
+// SettingsSweetStatsKindValidation says "Validation failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindValidation() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindValidation", nil)
+}
+
+// SettingsSweetStatsKindVerification says "Test or build failed"
+// in the language the app shows.
+func SettingsSweetStatsKindVerification() string {
+	return In(i18n.Locale()).SettingsSweetStatsKindVerification()
+}
+
+// SettingsSweetStatsKindVerification says "Test or build failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindVerification() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindVerification", nil)
+}
+
+// SettingsSweetStatsKindEnvironment says "Path or command missing"
+// in the language the app shows.
+func SettingsSweetStatsKindEnvironment() string {
+	return In(i18n.Locale()).SettingsSweetStatsKindEnvironment()
+}
+
+// SettingsSweetStatsKindEnvironment says "Path or command missing"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindEnvironment() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindEnvironment", nil)
+}
+
+// SettingsSweetStatsKindProvider says "Provider error"
+// in the language the app shows.
+func SettingsSweetStatsKindProvider() string {
+	return In(i18n.Locale()).SettingsSweetStatsKindProvider()
+}
+
+// SettingsSweetStatsKindProvider says "Provider error"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindProvider() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindProvider", nil)
+}
+
+// SettingsSweetStatsKindTimeout says "Timeout"
+// in the language the app shows.
+func SettingsSweetStatsKindTimeout() string { return In(i18n.Locale()).SettingsSweetStatsKindTimeout() }
+
+// SettingsSweetStatsKindTimeout says "Timeout"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindTimeout() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindTimeout", nil)
+}
+
+// SettingsSweetStatsKindTool says "Tool error"
+// in the language the app shows.
+func SettingsSweetStatsKindTool() string { return In(i18n.Locale()).SettingsSweetStatsKindTool() }
+
+// SettingsSweetStatsKindTool says "Tool error"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindTool() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindTool", nil)
+}
+
+// SettingsSweetStatsKindUnknown says "Unknown error"
+// in the language the app shows.
+func SettingsSweetStatsKindUnknown() string { return In(i18n.Locale()).SettingsSweetStatsKindUnknown() }
+
+// SettingsSweetStatsKindUnknown says "Unknown error"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindUnknown() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindUnknown", nil)
 }
 
 // SettingsSweetStatsLongestTasks says "Longest tasks"
@@ -1210,16 +1388,6 @@ func (msgs Messages) SettingsSweetStatsOpDetail(count string, avg string, max st
 	return Catalog.Format(msgs.locale, "settingsSweetStatsOpDetail", map[string]any{"count": count, "avg": avg, "max": max, "failures": failures, "rate": rate})
 }
 
-// SettingsSweetStatsFailureRate says "Failure rate"
-// in the language the app shows.
-func SettingsSweetStatsFailureRate() string { return In(i18n.Locale()).SettingsSweetStatsFailureRate() }
-
-// SettingsSweetStatsFailureRate says "Failure rate"
-// in the language of msgs.
-func (msgs Messages) SettingsSweetStatsFailureRate() string {
-	return Catalog.Format(msgs.locale, "settingsSweetStatsFailureRate", nil)
-}
-
 // SettingsSweetStatsTaskTime says "Task time"
 // in the language the app shows.
 func SettingsSweetStatsTaskTime() string { return In(i18n.Locale()).SettingsSweetStatsTaskTime() }
@@ -1242,28 +1410,16 @@ func (msgs Messages) SettingsSweetStatsOpsMeta(time_ string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsOpsMeta", map[string]any{"time": time_})
 }
 
-// SettingsSweetStatsFailuresMeta says "{failed} failed of {count}"
+// SettingsSweetStatsFailuresMeta says "{failed} need attention of {count}"
 // in the language the app shows.
 func SettingsSweetStatsFailuresMeta(failed string, count string) string {
 	return In(i18n.Locale()).SettingsSweetStatsFailuresMeta(failed, count)
 }
 
-// SettingsSweetStatsFailuresMeta says "{failed} failed of {count}"
+// SettingsSweetStatsFailuresMeta says "{failed} need attention of {count}"
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsFailuresMeta(failed string, count string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsFailuresMeta", map[string]any{"failed": failed, "count": count})
-}
-
-// SettingsSweetStatsTasksMeta says "{count} tasks · {failed} failed"
-// in the language the app shows.
-func SettingsSweetStatsTasksMeta(count string, failed string) string {
-	return In(i18n.Locale()).SettingsSweetStatsTasksMeta(count, failed)
-}
-
-// SettingsSweetStatsTasksMeta says "{count} tasks · {failed} failed"
-// in the language of msgs.
-func (msgs Messages) SettingsSweetStatsTasksMeta(count string, failed string) string {
-	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksMeta", map[string]any{"count": count, "failed": failed})
 }
 
 // SettingsSweetStatsTaskAvg says "avg {time}"
@@ -1290,16 +1446,16 @@ func (msgs Messages) SettingsSweetStatsSessionsCount(count string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsSessionsCount", map[string]any{"count": count})
 }
 
-// SettingsSweetStatsHealthSummary says "{ok} succeeded · {failed} failed"
+// SettingsSweetStatsHealthSummary says "{ok} ok · {trial} tool retries · {attention} need attention · {interrupted} interrupted"
 // in the language the app shows.
-func SettingsSweetStatsHealthSummary(ok string, failed string) string {
-	return In(i18n.Locale()).SettingsSweetStatsHealthSummary(ok, failed)
+func SettingsSweetStatsHealthSummary(ok string, trial string, attention string, interrupted string) string {
+	return In(i18n.Locale()).SettingsSweetStatsHealthSummary(ok, trial, attention, interrupted)
 }
 
-// SettingsSweetStatsHealthSummary says "{ok} succeeded · {failed} failed"
+// SettingsSweetStatsHealthSummary says "{ok} ok · {trial} tool retries · {attention} need attention · {interrupted} interrupted"
 // in the language of msgs.
-func (msgs Messages) SettingsSweetStatsHealthSummary(ok string, failed string) string {
-	return Catalog.Format(msgs.locale, "settingsSweetStatsHealthSummary", map[string]any{"ok": ok, "failed": failed})
+func (msgs Messages) SettingsSweetStatsHealthSummary(ok string, trial string, attention string, interrupted string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsHealthSummary", map[string]any{"ok": ok, "trial": trial, "attention": attention, "interrupted": interrupted})
 }
 
 // SettingsSweetStatsOpMeta says "{count} calls · avg {avg}"
@@ -1314,16 +1470,28 @@ func (msgs Messages) SettingsSweetStatsOpMeta(count string, avg string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsOpMeta", map[string]any{"count": count, "avg": avg})
 }
 
-// SettingsSweetStatsOpFailed says "{failed} failed · {rate}"
+// SettingsSweetStatsOpAttention says "{failed} need attention · {rate}"
 // in the language the app shows.
-func SettingsSweetStatsOpFailed(failed string, rate string) string {
-	return In(i18n.Locale()).SettingsSweetStatsOpFailed(failed, rate)
+func SettingsSweetStatsOpAttention(failed string, rate string) string {
+	return In(i18n.Locale()).SettingsSweetStatsOpAttention(failed, rate)
 }
 
-// SettingsSweetStatsOpFailed says "{failed} failed · {rate}"
+// SettingsSweetStatsOpAttention says "{failed} need attention · {rate}"
 // in the language of msgs.
-func (msgs Messages) SettingsSweetStatsOpFailed(failed string, rate string) string {
-	return Catalog.Format(msgs.locale, "settingsSweetStatsOpFailed", map[string]any{"failed": failed, "rate": rate})
+func (msgs Messages) SettingsSweetStatsOpAttention(failed string, rate string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsOpAttention", map[string]any{"failed": failed, "rate": rate})
+}
+
+// SettingsSweetStatsOpTrial says "{failed} retries · {rate}"
+// in the language the app shows.
+func SettingsSweetStatsOpTrial(failed string, rate string) string {
+	return In(i18n.Locale()).SettingsSweetStatsOpTrial(failed, rate)
+}
+
+// SettingsSweetStatsOpTrial says "{failed} retries · {rate}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsOpTrial(failed string, rate string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsOpTrial", map[string]any{"failed": failed, "rate": rate})
 }
 
 // SettingsSweetStatsOpMax says "max {time}"
