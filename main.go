@@ -43,6 +43,9 @@ func main() {
 	// collects more eagerly instead of letting a burst raise the peak.
 	debug.SetMemoryLimit(224 << 20)
 
+	// Archives of hidden panes belong to a run; start clean.
+	resetColdHistoryDir()
+
 	// A bundle can hold a newer version than the process that is running;
 	// start it rather than report and update as the older one.
 	relaunchIntoUpdatedBundle()
@@ -218,6 +221,7 @@ func (w *workspace) startHeapReclaimer() {
 		defer ticker.Stop()
 		for range ticker.C {
 			if !w.appActive.Load() {
+				w.onMainQuiet(func() { w.trimWorkspaceCaches() })
 				releaseGoHeap()
 			}
 		}

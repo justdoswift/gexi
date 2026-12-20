@@ -648,7 +648,9 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	s := &session{ID: newID(), Root: leaf(p)}
 	pr.Sessions = append(pr.Sessions, s)
 	w.SelectedSession = s.ID
+	w.trimWorkspaceCaches()
 	w.trimHiddenScrollback()
+	w.pruneColdHistory()
 	releaseGoHeap()
 	w.syncStageMirrors()
 	delete(w.collapsed, pr.ID)
@@ -1237,10 +1239,13 @@ func (w *workspace) setSelectedSession(id string) {
 		s.unread = false
 	}
 	// Selecting another session is also when the app stops being what the
-	// user is looking at for the session left behind: let go of its hidden
-	// scrollback (their screens and programs stay) and return the Go heap
-	// the switch left unused to the system.
+	// user is looking at for the session left behind: bring back any cold
+	// history of the session now shown, archive and release the hidden
+	// ones, trim workspace caches, and return the unused Go heap.
+	w.restoreVisibleColdHistory()
+	w.trimWorkspaceCaches()
 	w.trimHiddenScrollback()
+	w.pruneColdHistory()
 	releaseGoHeap()
 }
 
@@ -1258,7 +1263,16 @@ func (w *workspace) trimHiddenScrollback() {
 		if visible[p.ID] || p.remote != nil || p.term == nil {
 			continue
 		}
+		p.archiveColdHistory()
 		p.term.ClearScrollback()
+	}
+}
+
+// restoreVisibleColdHistory puts back the cold history of panes whose
+// session is now selected, when their program wrote nothing while hidden.
+func (w *workspace) restoreVisibleColdHistory() {
+	for _, p := range w.visiblePanes() {
+		p.restoreColdHistory()
 	}
 }
 
