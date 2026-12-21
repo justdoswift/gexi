@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -214,6 +215,13 @@ type workspace struct {
 	sweetCheckErr   string
 	sweetActionErr  string
 	sweetNotice     string
+	// Automatic installation when a pane or the Sweet App needs Sweet on a
+	// machine that has none. sweetAutoMu guards the in-flight attempt, its
+	// result, and whether this workspace already tried.
+	sweetAutoMu    sync.Mutex
+	sweetAutoDone  chan struct{}
+	sweetAutoErr   error
+	sweetAutoTried bool
 	// The Agent page's threshold picker; the value lives in Sweet's
 	// settings.json, with the same Seen pair as the other pickers.
 	sweetAutoCompactChoice string

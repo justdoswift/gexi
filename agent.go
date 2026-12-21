@@ -328,14 +328,33 @@ func agentCommandName(raw string) string {
 	return filepath.Base(tok)
 }
 
+// sweetRestoreCommand points a saved bare sweet command at the installed
+// launcher, so a restored pane starts even when ~/.local/bin is not on the
+// shell's PATH.
+func sweetRestoreCommand(raw string) string {
+	install := sweetExecutable()
+	if install == "sweet" {
+		return raw
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "sweet" {
+		return shellQuote(install)
+	}
+	if strings.HasPrefix(trimmed, "sweet ") || strings.HasPrefix(trimmed, "sweet\t") {
+		return shellQuote(install) + trimmed[len("sweet"):]
+	}
+	return raw
+}
+
 // resolveSweet starts sweet as typed and restores the newest conversation in
 // the pane's directory with --continue. Sweet keeps its conversation in Pi's
 // session store, so --continue is all the pane needs to bring it back.
 func resolveSweet(raw string, command []string) resolvedCommand {
+	raw = sweetRestoreCommand(raw)
 	restore := raw
 	for _, token := range strings.Fields(raw) {
 		if token == "--continue" || token == "-c" || token == "--session" || strings.HasPrefix(token, "--session=") {
-			return resolvedCommand{command, command}
+			return resolvedCommand{replaceRaw(raw, command), replaceRaw(raw, command)}
 		}
 	}
 	restore = strings.TrimSpace(raw + " --continue")
@@ -504,6 +523,16 @@ func paneRunsAgent(command []string) bool {
 		return false
 	}
 	return agentNamed(agentCommandName(raw)) != ""
+}
+
+// paneRunsSweet reports whether the pane's own command launches Sweet,
+// whether written as the bare name or the installed path.
+func paneRunsSweet(command []string) bool {
+	raw, ok := rawCommand(command)
+	if !ok {
+		return false
+	}
+	return agentCommandName(raw) == "sweet"
 }
 
 // stopAgentGroup ends the process group an agent runs in, so git can move

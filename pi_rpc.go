@@ -155,6 +155,34 @@ var sweetHarnessFiles = []string{
 	"sweet-tools.ts",
 }
 
+// sweetCuaDriverOnPath reports whether Pi will find cua-driver with the PATH
+// startPiClient gives it. Sweet's computer-use extension registers that MCP
+// server unconditionally, so loading it on a machine without cua-driver only
+// produces an MCP attention error.
+func cuaDriverOnPath(path string) bool {
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		p := filepath.Join(dir, "cua-driver")
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func sweetCuaDriverOnPath() bool {
+	path := os.Getenv("PATH")
+	for _, kv := range withInteractivePath(cleanEnvironment(os.Environ())) {
+		if strings.HasPrefix(kv, "PATH=") {
+			path = kv[len("PATH="):]
+			break
+		}
+	}
+	return cuaDriverOnPath(path)
+}
+
 // sweetHarnessArgs loads the Sweet harness extensions Pi can find on disk.
 func sweetHarnessArgs() []string {
 	dir := strings.TrimSpace(os.Getenv("SWEET_HARNESS_DIR"))
@@ -171,6 +199,9 @@ func sweetHarnessArgs() []string {
 	for _, name := range sweetHarnessFiles {
 		path := filepath.Join(dir, name)
 		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			if name == "computer-use.ts" && !sweetCuaDriverOnPath() {
+				continue
+			}
 			args = append(args, "-e", path)
 		}
 	}

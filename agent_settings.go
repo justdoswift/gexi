@@ -514,71 +514,14 @@ func (w *workspace) beginSweetInstall() bool {
 }
 
 func (w *workspace) runSweetInstall() {
-	var (
-		before    = sweetInstalledVersion()
-		installed = before
-		latest    string
-		updated   bool
-		err       error
-	)
-	func() {
-		manifestURL := sweetManifestURL()
-		release, e := fetchSweetRelease(manifestURL)
-		if e != nil {
-			err = e
-			return
-		}
-		if !validSweetVersion(release.Version) {
-			err = fmt.Errorf("Sweet's update manifest has an invalid version %q", release.Version)
-			return
-		}
-		latest = release.Version
-		if before != "" && !versionNewer(latest, before) {
-			return
-		}
+	before := sweetInstalledVersion()
+	installed, latest, updated, err := installLatestSweet(before, func(stage sweetStage, percent int) {
 		w.agentOnMain(func() {
-			w.sweetStage = sweetStageDownloading
-			w.sweetPercent = 0
+			w.sweetStage = stage
+			w.sweetPercent = percent
 			w.invalidateSettings()
 		})
-		work, e := os.MkdirTemp("", "gexi-sweet-*")
-		if e != nil {
-			err = e
-			return
-		}
-		defer os.RemoveAll(work)
-		archive := filepath.Join(work, "sweet.tar.gz")
-		if e := downloadSweetRelease(release, manifestURL, archive, func(percent int) {
-			w.agentOnMain(func() {
-				w.sweetStage = sweetStageDownloading
-				w.sweetPercent = percent
-				w.invalidateSettings()
-			})
-		}); e != nil {
-			err = e
-			return
-		}
-		w.agentOnMain(func() {
-			w.sweetStage = sweetStageInstalling
-			w.invalidateSettings()
-		})
-		root, e := sweetInstallRoot()
-		if e != nil {
-			err = e
-			return
-		}
-		binDir, e := sweetBinDir()
-		if e != nil {
-			err = e
-			return
-		}
-		if _, e := installSweetRelease(archive, release.Version, root, binDir); e != nil {
-			err = e
-			return
-		}
-		installed = latest
-		updated = true
-	}()
+	})
 	w.agentOnMain(func() {
 		w.sweetInstalling = false
 		w.sweetInstalled = installed
@@ -601,6 +544,82 @@ func (w *workspace) runSweetInstall() {
 		}
 		w.invalidateSettings()
 	})
+}
+
+// installLatestSweet downloads, verifies and unpacks the newest Sweet release.
+// before is the version already installed; progress, when not nil, receives
+// each stage and download percentage. It returns the installed version (before
+// when there was nothing newer), the manifest's newest version and whether the
+// install changed anything.
+func installLatestSweet(before string, progress func(stage sweetStage, percent int)) (installed, latest string, updated bool, err error) {
+	installed = before
+	manifestURL := sweetManifestURL()
+	release, e := fetchSweetRelease(manifestURL)
+	if e != nil {
+		return installed, "", false, e
+	}
+	if !validSweetVersion(release.Version) {
+		return installed, "", false, fmt.Errorf("Sweet's update manifest has an invalid version %q", release.Version)
+	}
+	latest = release.Version
+	if before != "" && !versionNewer(latest, before) {
+		return installed, latest, false, nil
+	}
+	notify := func(stage sweetStage, percent int) {
+		if progress != nil {
+			progress(stage, percent)
+		}
+	}
+	notify(sweetStageDownloading, 0)
+	work, e := os.MkdirTemp("", "gexi-sweet-*")
+	if e != nil {
+		return installed, latest, false, e
+	}
+	defer os.RemoveAll(work)
+	archive := filepath.Join(work, "sweet.tar.gz")
+	if e := downloadSweetRelease(release, manifestURL, archive, func(percent int) {
+		notify(sweetStageDownloading, percent)
+	}); e != nil {
+		return installed, latest, false, e
+	}
+	notify(sweetStageInstalling, 0)
+	root, e := sweetInstallRoot()
+	if e != nil {
+		return installed, latest, false, e
+	}
+	binDir, e := sweetBinDir()
+	if e != nil {
+		return installed, latest, false, e
+	}
+	installedBin, e := installSweetRelease(archive, release.Version, root, binDir)
+	if e != nil {
+		return installed, latest, false, e
+	}
+	syncSweetHarness(installedBin)
+	return latest, latest, true, nil
+}
+
+// syncSweetHarness lets the newly installed Sweet write its embedded Pi
+// harness extensions into the user's config folder. Sweet has no flag that
+// only installs the harness, and --version exits before doing it, so run the
+// real CLI once with a harmless Pi and closed stdin: HarnessArgs runs before
+// Pi starts, and the plain REPL exits immediately on EOF.
+func syncSweetHarness(sweetBin string) {
+	trueBin := "/usr/bin/true"
+	if _, err := os.Stat(trueBin); err != nil {
+		trueBin = "/bin/true"
+	}
+	if _, err := os.Stat(trueBin); err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, sweetBin, "--no-session", "--pi", trueBin)
+	cmd.Env = cleanEnvironment(os.Environ())
+	cmd.Stdin = nil
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	_ = cmd.Run()
 }
 
 // agentOnMain runs a background Sweet check's state change on the UI thread,

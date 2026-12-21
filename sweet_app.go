@@ -325,6 +325,17 @@ func (a *sweetApp) start() {
 		return
 	}
 	go func() {
+		if err := w.waitSweetInstalled(); err != nil {
+			w.onMain(func() {
+				if a.gen != gen {
+					return
+				}
+				a.starting = false
+				a.errText = err.Error()
+				w.invalidate()
+			})
+			return
+		}
 		rpc, err := startPiClient(dir, sessionID, sessionFile)
 		w.onMain(func() {
 			if a.gen != gen {

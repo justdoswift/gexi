@@ -17,6 +17,8 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/egoist/mygo/plugins/terminal"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 // paneOutputLog is how much of a pane's recent output a remote mirror can
@@ -541,6 +543,11 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 
 	if dormant {
 		p.dormant = true
+		return p, nil
+	}
+	if ws != nil && sweetExecutable() == "sweet" && paneRunsSweet(launch) {
+		p.dormant = true
+		ws.wakePane(p)
 		return p, nil
 	}
 	if err := p.wake(launch, dir, snapshot); err != nil {
@@ -1132,12 +1139,12 @@ func (w *workspace) wakePane(p *pane) {
 	if p == nil || !p.dormant {
 		return
 	}
-	p.dormant = false
-	p.exited = false
-	p.wakeErr = nil
 	if p.sweet != nil {
 		// Native Sweet App panes are started by sweetApp.ensureStarted on the
 		// first drawn frame; they have no terminal command to resume.
+		p.dormant = false
+		p.exited = false
+		p.wakeErr = nil
 		return
 	}
 	command := p.command
@@ -1153,6 +1160,22 @@ func (w *workspace) wakePane(p *pane) {
 	if paneRunsAgent(resolved.launch) {
 		launch = withShellFallback(resolved.launch)
 	}
+	if sweetExecutable() == "sweet" && paneRunsSweet(launch) {
+		done := w.ensureSweetAutoInstall(false)
+		_, err := w.sweetAutoInstallStatus()
+		switch {
+		case done != nil:
+			p.wakeErr = errors.New(locales.SettingsSweetInstalling())
+		case err != nil:
+			p.wakeErr = errors.New(locales.SettingsSweetInstallFailed(err.Error()))
+		default:
+			p.wakeErr = errors.New(locales.SettingsSweetInstalling())
+		}
+		return
+	}
+	p.dormant = false
+	p.exited = false
+	p.wakeErr = nil
 	snapshot := ""
 	if w.settings.RestoreScreen {
 		snapshot = loadSnapshot(p.ID)
