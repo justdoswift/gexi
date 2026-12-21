@@ -254,29 +254,20 @@ func (w *workspace) tailnetNameFor(addr string) string {
 func (w *workspace) tailnetRow(c *ui.Context, tk tokens) {
 	snap := tailnetSnapshotOf(w.tailnet)
 	state, on := w.tailnetState()
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).FillWidth().Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				dot := tk.Waiting
-				if on {
-					dot = tk.Working
-				}
-				ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).
-					Shrink(0).Margin(5, 0, 0, 0)
-				ui.Text(c, locales.SettingsTailnet()).FontSize(13).TextColor(tk.Foreground)
-				ui.Text(c, state).FontSize(11).TextColor(tk.MutedForeground)
-			})
-			// The tailnet address is what the other Mac dials when the two
-			// are not on one Wi-Fi, so it is shown the way the LAN one is.
-			switch {
-			case snap.IP != "":
-				ui.Text(c, snap.IP).Font("SF Mono, Menlo, monospace").FontSize(11).
-					TextColor(tk.MutedForeground).SingleLine()
-			case !on && snap.URL == "":
-				ui.Text(c, locales.SettingsRemoteTailnetDetail()).FontSize(11).
-					TextColor(tk.MutedForeground)
-			}
-		})
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
+		Tooltip(locales.SettingsRemoteTailnetDetail()).Children(func() {
+		dot := tk.Waiting
+		if on {
+			dot = tk.Working
+		}
+		ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).
+			Shrink(0).Margin(5, 0, 0, 0)
+		ui.Text(c, locales.SettingsTailnet()).FontSize(13).TextColor(tk.Foreground).SingleLine()
+		ui.Text(c, state).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		if snap.IP != "" {
+			ui.Text(c, snap.IP).Font("SF Mono, Menlo, monospace").FontSize(11).
+				TextColor(tk.MutedForeground).SingleLine()
+		}
 		ui.Spacer(c)
 		if w.tailnetBusy {
 			ui.Spinner(c).FontSize(11).TextColor(tk.MutedForeground)

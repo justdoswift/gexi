@@ -115,7 +115,8 @@ func TestLoadSweetStatsAggregatesHistory(t *testing.T) {
 }
 
 // TestSweetStatsPageShowsReview checks Settings › Agent renders the summary:
-// totals, slowest operations, failure hotspots and the longest tasks.
+// three headline numbers, the daily task chart and the operations that need
+// attention; the old detail lists are gone.
 func TestSweetStatsPageShowsReview(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs,
@@ -127,35 +128,39 @@ func TestSweetStatsPageShowsReview(t *testing.T) {
 	tester := ui.NewTester(w.settingsView, 880, 900)
 	tester.Frame()
 	tester.Frame()
-	got := tester.Texts()
-	joined := strings.Join(got, "\n")
+	joined := strings.Join(tester.Texts(), "\n")
 	for _, want := range []string{
 		locales.SettingsSweetStats(),
-		locales.SettingsSweetStatsSlowest(),
-		locales.SettingsSweetStatsFailures(),
-		locales.SettingsSweetStatsLongestTasks(),
-		locales.SettingsSweetStatsCalls(),
-		locales.SettingsSweetStatsAttention(),
-		locales.SettingsSweetStatsTrial(),
-		locales.SettingsSweetStatsShareOfOps("27.3%"),
-		locales.SettingsSweetStatsShareOfOps("0%"),
+		locales.SettingsSweetStatsTasks(),
 		locales.SettingsSweetStatsTaskTime(),
-		locales.SettingsSweetStatsOpsMeta("24.5s"),
-		locales.SettingsSweetStatsTasksOpenMeta("1"),
-		locales.SettingsSweetStatsTaskAvg("44.7s"),
-		locales.SettingsSweetStatsHealthSummary("8", "0", "3", "0"),
-		locales.SettingsSweetStatsOpMax("10.0s"),
-		locales.SettingsSweetStatsOpMeta("3", "6.7s"),
-		locales.SettingsSweetStatsOpAttention("2", "66.7%"),
-		locales.SettingsSweetStatsFailuresMeta("2", "3"),
-		locales.SettingsSweetStatsAvg("6.7s"),
-		locales.SettingsSweetStatsOpenTrace(),
-		"fix the bug",
-		"second",
-		"quick one",
+		"2m14s",
+		locales.SettingsSweetStatsChartTitle(),
+		locales.SettingsSweetStatsLegendSucceeded(),
+		locales.SettingsSweetStatsLegendFailed(),
+		locales.SettingsSweetStatsAttention(),
+		formatSweetRate(2, 3),
+		formatSweetRate(1, 6),
+		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindTool(), "2"),
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("Agent page does not show %q; it shows:\n%s", want, joined)
+		}
+	}
+	// No model usage was recorded, so the cost metric and old detail sections stay out.
+	for _, unwanted := range []string{
+		locales.SettingsSweetStatsCost(),
+		locales.SettingsSweetStatsTasksMeta("2", "1"),
+		locales.SettingsSweetStatsTaskAvg("44.7s"),
+		locales.SettingsSweetStatsChartRange(),
+		locales.SettingsSweetStatsSlowest(),
+		locales.SettingsSweetStatsFailures(),
+		locales.SettingsSweetStatsTrialOps(),
+		locales.SettingsSweetStatsTrialNote(),
+		locales.SettingsSweetStatsLongestTasks(),
+		locales.SettingsSweetStatsVersions(),
+	} {
+		if strings.Contains(joined, unwanted) {
+			t.Fatalf("Agent page still shows %q; it shows:\n%s", unwanted, joined)
 		}
 	}
 }
@@ -166,8 +171,11 @@ func TestSweetStatsEmptyState(t *testing.T) {
 	tester := ui.NewTester(w.settingsView, 880, 700)
 	tester.Frame()
 	tester.Frame()
-	if !tester.HasText(locales.SettingsSweetStatsNoSessions()) {
-		t.Fatalf("empty Agent page does not say there are no Sweet traces yet: %q", tester.Texts())
+	if !tester.HasText(locales.SettingsSweetStatsEmptyShort()) {
+		t.Fatalf("empty Agent page does not show the short empty label: %q", tester.Texts())
+	}
+	if tester.HasText(locales.SettingsSweetStatsNoSessions()) {
+		t.Fatalf("empty Agent page still shows the long empty copy: %q", tester.Texts())
 	}
 }
 

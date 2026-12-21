@@ -237,14 +237,15 @@ func TestArchivePageListsSessionsAndAsksBeforeDeleting(t *testing.T) {
 		locales.SettingsArchiveSessions(),
 		"One pane task",
 		"Two pane task",
-		locales.SessionPaneCountOne(),
-		locales.SessionPaneCount("2"),
 		locales.SessionRestore(),
 		locales.ArchiveDelete(),
 	} {
 		if !tester.HasText(text) {
 			t.Fatalf("the page does not show %q; it shows %q", text, tester.Texts())
 		}
+	}
+	if tester.HasText(locales.SessionPaneCountOne()) || tester.HasText(locales.SessionPaneCount("2")) {
+		t.Fatalf("the archive rows still show pane-count copy: %q", tester.Texts())
 	}
 	asked := make(chan mygo.MessageOptions, 1)
 	answered := make(chan int, 1)

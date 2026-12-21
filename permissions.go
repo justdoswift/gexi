@@ -38,10 +38,9 @@ func permissionsAsk() []permissionflow.Permission {
 func (w *workspace) permissionsPage(c *ui.Context, tk tokens) {
 	w.ensurePermissionRows()
 
-	ui.Row(c).Padding(2, 2, 4, 2).Gap(12).Children(func() {
-		ui.Text(c, locales.PermissionsIntro()).FontSize(11).
-			TextColor(tk.MutedForeground).Grow(1)
-		outlineButton(c, tk, locales.PermissionsRecheck(), func() {
+	ui.Row(c).FillWidth().Padding(2, 2, 4, 2).Children(func() {
+		ui.Spacer(c)
+		outlineButtonHint(c, tk, locales.PermissionsRecheck(), locales.PermissionsIntro(), func() {
 			w.refreshPermissions(true)
 		})
 	})
@@ -55,18 +54,28 @@ func (w *workspace) permissionsPage(c *ui.Context, tk tokens) {
 		}
 	})
 
-	ui.Text(c, locales.PermissionsRestartHint()).FontSize(11).
-		TextColor(tk.MutedForeground).Padding(2, 2, 0, 2)
 }
 
 func (w *workspace) permissionRowView(c *ui.Context, tk tokens, row *permRow) {
 	status, color := permissionStatusText(tk, row)
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).Grow(1).Children(func() {
-			ui.Text(c, permissionTitle(row.perm)).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, status).FontSize(11).TextColor(color)
-			ui.Text(c, permissionDetail(row.perm)).FontSize(11).
-				TextColor(tk.MutedForeground)
+	hint := permissionDetail(row.perm)
+	if row.perm == permissionflow.ScreenRecording {
+		if restart := locales.PermissionsRestartHint(); restart != "" {
+			if hint != "" {
+				hint += " " + restart
+			} else {
+				hint = restart
+			}
+		}
+	}
+	r := ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center)
+	if hint != "" {
+		r = r.Tooltip(hint)
+	}
+	r.Children(func() {
+		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, permissionTitle(row.perm)).FontSize(13).TextColor(tk.Foreground).SingleLine()
+			ui.Text(c, status).FontSize(11).TextColor(color).SingleLine()
 		})
 		if row.busy {
 			ui.Text(c, locales.PermissionsWorking()).FontSize(11).

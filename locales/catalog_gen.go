@@ -1358,11 +1358,11 @@ func (msgs Messages) SettingsSweetStatsOpDetail(count string, avg string, max st
 	return Catalog.Format(msgs.locale, "settingsSweetStatsOpDetail", map[string]any{"count": count, "avg": avg, "max": max, "failures": failures, "rate": rate})
 }
 
-// SettingsSweetStatsTaskTime says "Task time"
+// SettingsSweetStatsTaskTime says "Time"
 // in the language the app shows.
 func SettingsSweetStatsTaskTime() string { return In(i18n.Locale()).SettingsSweetStatsTaskTime() }
 
-// SettingsSweetStatsTaskTime says "Task time"
+// SettingsSweetStatsTaskTime says "Time"
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsTaskTime() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsTaskTime", nil)
@@ -1450,6 +1450,18 @@ func SettingsSweetStatsOpAttention(failed string, rate string) string {
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsOpAttention(failed string, rate string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsOpAttention", map[string]any{"failed": failed, "rate": rate})
+}
+
+// SettingsSweetStatsAttentionItemMeta says "{failed} failed · {rate}"
+// in the language the app shows.
+func SettingsSweetStatsAttentionItemMeta(failed string, rate string) string {
+	return In(i18n.Locale()).SettingsSweetStatsAttentionItemMeta(failed, rate)
+}
+
+// SettingsSweetStatsAttentionItemMeta says "{failed} failed · {rate}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsAttentionItemMeta(failed string, rate string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsAttentionItemMeta", map[string]any{"failed": failed, "rate": rate})
 }
 
 // SettingsSweetStatsOpTrial says "{failed} retries · {rate}"
@@ -3052,11 +3064,11 @@ func (msgs Messages) SettingsWorktreesAll() string {
 	return Catalog.Format(msgs.locale, "settingsWorktreesAll", nil)
 }
 
-// SettingsWorktreesEmpty says "No worktrees yet. Create one with a pane's worktree button."
+// SettingsWorktreesEmpty says "No worktrees yet"
 // in the language the app shows.
 func SettingsWorktreesEmpty() string { return In(i18n.Locale()).SettingsWorktreesEmpty() }
 
-// SettingsWorktreesEmpty says "No worktrees yet. Create one with a pane's worktree button."
+// SettingsWorktreesEmpty says "No worktrees yet"
 // in the language of msgs.
 func (msgs Messages) SettingsWorktreesEmpty() string {
 	return Catalog.Format(msgs.locale, "settingsWorktreesEmpty", nil)
@@ -5824,6 +5836,182 @@ func SettingsSweetStatsCost() string { return In(i18n.Locale()).SettingsSweetSta
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsCost() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsCost", nil)
+}
+
+// SettingsSweetStatsTasksMeta says "{ok} succeeded · {failed} failed"
+// in the language the app shows.
+func SettingsSweetStatsTasksMeta(ok string, failed string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTasksMeta(ok, failed)
+}
+
+// SettingsSweetStatsTasksMeta says "{ok} succeeded · {failed} failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTasksMeta(ok string, failed string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksMeta", map[string]any{"ok": ok, "failed": failed})
+}
+
+// SettingsSweetStatsTasksSuccessMeta says "{ok} succeeded"
+// in the language the app shows.
+func SettingsSweetStatsTasksSuccessMeta(ok string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTasksSuccessMeta(ok)
+}
+
+// SettingsSweetStatsTasksSuccessMeta says "{ok} succeeded"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTasksSuccessMeta(ok string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksSuccessMeta", map[string]any{"ok": ok})
+}
+
+// SettingsSweetStatsTasksFailureMeta says "{failed} failed"
+// in the language the app shows.
+func SettingsSweetStatsTasksFailureMeta(failed string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTasksFailureMeta(failed)
+}
+
+// SettingsSweetStatsTasksFailureMeta says "{failed} failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTasksFailureMeta(failed string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTasksFailureMeta", map[string]any{"failed": failed})
+}
+
+// SettingsSweetStatsToday says "Today"
+// in the language the app shows.
+func SettingsSweetStatsToday() string { return In(i18n.Locale()).SettingsSweetStatsToday() }
+
+// SettingsSweetStatsToday says "Today"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsToday() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsToday", nil)
+}
+
+// SettingsSweetStatsCostMeta says "{requests} requests · {tokens} tokens"
+// in the language the app shows.
+func SettingsSweetStatsCostMeta(requests string, tokens string) string {
+	return In(i18n.Locale()).SettingsSweetStatsCostMeta(requests, tokens)
+}
+
+// SettingsSweetStatsCostMeta says "{requests} requests · {tokens} tokens"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsCostMeta(requests string, tokens string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsCostMeta", map[string]any{"requests": requests, "tokens": tokens})
+}
+
+// SettingsSweetStatsChartTitle says "Tasks · 14 days"
+// in the language the app shows.
+func SettingsSweetStatsChartTitle() string { return In(i18n.Locale()).SettingsSweetStatsChartTitle() }
+
+// SettingsSweetStatsChartTitle says "Tasks · 14 days"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsChartTitle() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsChartTitle", nil)
+}
+
+// SettingsSweetStatsChartRange says "Last 14 days"
+// in the language the app shows.
+func SettingsSweetStatsChartRange() string { return In(i18n.Locale()).SettingsSweetStatsChartRange() }
+
+// SettingsSweetStatsChartRange says "Last 14 days"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsChartRange() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsChartRange", nil)
+}
+
+// SettingsSweetStatsHealthy says "All clear"
+// in the language the app shows.
+func SettingsSweetStatsHealthy() string { return In(i18n.Locale()).SettingsSweetStatsHealthy() }
+
+// SettingsSweetStatsHealthy says "All clear"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsHealthy() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsHealthy", nil)
+}
+
+// SettingsSweetStatsEmptyShort says "No activity yet"
+// in the language the app shows.
+func SettingsSweetStatsEmptyShort() string { return In(i18n.Locale()).SettingsSweetStatsEmptyShort() }
+
+// SettingsSweetStatsEmptyShort says "No activity yet"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsEmptyShort() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsEmptyShort", nil)
+}
+
+// SettingsSweetStatsLogs says "Logs"
+// in the language the app shows.
+func SettingsSweetStatsLogs() string { return In(i18n.Locale()).SettingsSweetStatsLogs() }
+
+// SettingsSweetStatsLogs says "Logs"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsLogs() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsLogs", nil)
+}
+
+// SettingsSweetStatsOpen says "Open"
+// in the language the app shows.
+func SettingsSweetStatsOpen() string { return In(i18n.Locale()).SettingsSweetStatsOpen() }
+
+// SettingsSweetStatsOpen says "Open"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsOpen() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsOpen", nil)
+}
+
+// SettingsSweetStatsClear says "Clear"
+// in the language the app shows.
+func SettingsSweetStatsClear() string { return In(i18n.Locale()).SettingsSweetStatsClear() }
+
+// SettingsSweetStatsClear says "Clear"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsClear() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsClear", nil)
+}
+
+// SettingsSweetStatsDayTooltip says "{date} · {ok} succeeded · {failed} failed"
+// in the language the app shows.
+func SettingsSweetStatsDayTooltip(date string, ok string, failed string) string {
+	return In(i18n.Locale()).SettingsSweetStatsDayTooltip(date, ok, failed)
+}
+
+// SettingsSweetStatsDayTooltip says "{date} · {ok} succeeded · {failed} failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsDayTooltip(date string, ok string, failed string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsDayTooltip", map[string]any{"date": date, "ok": ok, "failed": failed})
+}
+
+// SettingsSweetStatsLegendSucceeded says "Succeeded"
+// in the language the app shows.
+func SettingsSweetStatsLegendSucceeded() string {
+	return In(i18n.Locale()).SettingsSweetStatsLegendSucceeded()
+}
+
+// SettingsSweetStatsLegendSucceeded says "Succeeded"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsLegendSucceeded() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsLegendSucceeded", nil)
+}
+
+// SettingsSweetStatsLegendFailed says "Failed"
+// in the language the app shows.
+func SettingsSweetStatsLegendFailed() string {
+	return In(i18n.Locale()).SettingsSweetStatsLegendFailed()
+}
+
+// SettingsSweetStatsLegendFailed says "Failed"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsLegendFailed() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsLegendFailed", nil)
+}
+
+// SettingsSweetStatsMoreAttention says "+{count} more"
+// in the language the app shows.
+func SettingsSweetStatsMoreAttention(count string) string {
+	return In(i18n.Locale()).SettingsSweetStatsMoreAttention(count)
+}
+
+// SettingsSweetStatsMoreAttention says "+{count} more"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsMoreAttention(count string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsMoreAttention", map[string]any{"count": count})
 }
 
 // SettingsSweetStatsVersions says "By Sweet version"

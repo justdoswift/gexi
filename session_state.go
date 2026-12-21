@@ -315,7 +315,7 @@ func (w *workspace) idleSessionRow(c *ui.Context, tk tokens, rec storedSession) 
 	// The hairline is reserved here too, so a row of the fold is exactly as
 	// wide as a session row above it.
 	row := ui.Row(c).Height(sidebarRowHeight).
-		PaddingStart(sidebarRowInset + sidebarRowStep).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
+		PaddingStart(sidebarRowInset+sidebarRowStep).PaddingEnd(sidebarRowEnd).Gap(sidebarRowGap).
 		Radius(sidebarRowRadius()).MarginX(2).MarginY(rowMarginY).
 		Border(1, ui.Transparent)
 	color := tk.MutedForeground
@@ -365,13 +365,13 @@ func (w *workspace) archiveSessionsPage(c *ui.Context, tk tokens) {
 				cardDivider(c, tk)
 			}
 			rec := rec
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Text(c, storedSessionTitle(rec)).FontSize(13).
-						TextColor(tk.Foreground)
-					ui.Text(c, storedSessionDetail(rec)).FontSize(11).
-						TextColor(tk.MutedForeground)
-				})
+			r := ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center)
+			if detail := storedSessionDetail(rec); detail != "" {
+				r = r.Tooltip(detail)
+			}
+			r.Children(func() {
+				ui.Text(c, storedSessionTitle(rec)).FontSize(13).
+					TextColor(tk.Foreground).SingleLine()
 				ui.Spacer(c)
 				outlineButton(c, tk, locales.SessionRestore(), func() {
 					w.restoreArchivedSession(rec.Session.ID)

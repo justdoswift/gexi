@@ -630,7 +630,7 @@ func (w *workspace) usagePage(c *ui.Context, tk tokens) {
 		if len(w.settings.UsageAccounts) > 0 {
 			cardDivider(c, tk)
 		}
-		ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
+		ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, locales.SettingsUsageAddRow()).FontSize(13).TextColor(tk.Foreground)
 			ui.Spacer(c)
 			outlineButton(c, tk, locales.SettingsUsageAddConfirm(), w.openUsageAdd)
@@ -774,19 +774,19 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 			})
 		}
 		if rows == 0 {
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Column(c).Gap(2).FillWidth().Children(func() {
-					ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
-						TextColor(tk.MutedForeground)
-					// Say which half is missing: no tailnet list, or a
-					// tailnet with no other Mac on it yet.
-					if state, on := w.tailnetState(); on {
-						ui.Text(c, locales.SettingsTailnetEmpty()).FontSize(11).
-							TextColor(tk.MutedForeground)
-					} else {
-						ui.Text(c, state).FontSize(11).TextColor(tk.MutedForeground)
-					}
-				})
+			hint := ""
+			if state, on := w.tailnetState(); on {
+				hint = locales.SettingsTailnetEmpty()
+			} else {
+				hint = state
+			}
+			r := ui.Row(c).Padding(10, 16, 10, 16).AlignItems(ui.Center)
+			if hint != "" {
+				r = r.Tooltip(hint)
+			}
+			r.Children(func() {
+				ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
+					TextColor(tk.MutedForeground).SingleLine()
 			})
 		}
 		// A click on a row that could not connect says why here: the row has
@@ -838,24 +838,18 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 // dashes and an apology for them.
 func (w *workspace) remoteCodeRow(c *ui.Context, tk tokens) {
 	fresh := codeFresh(w.settings.RemoteCodeAt)
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, locales.SettingsRemoteCode()).FontSize(13).
-				TextColor(tk.Foreground)
-			detail := locales.SettingsRemoteCodeDetail()
-			if fresh {
-				detail += " " + locales.SettingsRemoteCodeValid()
-			}
-			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	detail := locales.SettingsRemoteCodeDetail()
+	if fresh {
+		detail += " " + locales.SettingsRemoteCodeValid()
+	}
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
+		Tooltip(detail).Children(func() {
+		ui.Text(c, locales.SettingsRemoteCode()).FontSize(13).
+			TextColor(tk.Foreground)
 		ui.Spacer(c)
 		if fresh {
 			ui.Text(c, w.settings.RemoteCode).Font("SF Mono, Menlo, monospace").
 				FontSize(18).TextColor(tk.Foreground)
-			outlineButton(c, tk, locales.SettingsRemoteRegenerate(), func() {
-				w.regenerateRemoteCode()
-			})
-			return
 		}
 		outlineButton(c, tk, locales.SettingsRemoteRegenerate(), func() {
 			w.regenerateRemoteCode()
@@ -867,14 +861,9 @@ func (w *workspace) remoteCodeRow(c *ui.Context, tk tokens) {
 // a LAN address, for a device the tailnet cannot vouch for. It is folded by
 // default so the page stays two rows on the usual path.
 func (w *workspace) remoteFallbackRow(c *ui.Context, tk tokens) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).FillWidth().Children(func() {
-			ui.Text(c, locales.SettingsRemoteFallback()).FontSize(13).TextColor(tk.Foreground)
-			if !w.remoteFallback {
-				ui.Text(c, locales.SettingsRemoteFallbackDetail()).FontSize(11).
-					TextColor(tk.MutedForeground)
-			}
-		})
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
+		Tooltip(locales.SettingsRemoteFallbackDetail()).Children(func() {
+		ui.Text(c, locales.SettingsRemoteFallback()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		label := locales.SettingsRemoteFallbackShow()
 		if w.remoteFallback {
@@ -893,23 +882,22 @@ func (w *workspace) remoteFallbackRow(c *ui.Context, tk tokens) {
 // when the tailnet was not there.
 func (w *workspace) remoteAddressRow(c *ui.Context, tk tokens) {
 	addrs := lanAddresses()
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).FillWidth().Children(func() {
-			ui.Text(c, locales.SettingsRemoteAddress()).FontSize(13).TextColor(tk.Foreground)
-			detail := locales.SettingsRemoteAddressDetail()
-			if len(addrs) == 0 {
-				detail = locales.SettingsRemoteNoAddress()
-			}
-			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	detail := locales.SettingsRemoteAddressDetail()
+	if len(addrs) == 0 {
+		detail = locales.SettingsRemoteNoAddress()
+	}
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
+		Tooltip(detail).Children(func() {
+		ui.Text(c, locales.SettingsRemoteAddress()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		if len(addrs) > 0 {
 			ui.Text(c, addrs[0]).Font("SF Mono, Menlo, monospace").
 				FontSize(12).TextColor(tk.Foreground).SingleLine()
+		} else {
+			ui.Text(c, "—").FontSize(12).TextColor(tk.MutedForeground).SingleLine()
 		}
 	})
 }
-
 func (w *workspace) keyboardPage(c *ui.Context, tk tokens) {
 	sectionLabel(c, tk, locales.SettingsShortcuts())
 	settingsCard(c, tk, func() {
@@ -976,7 +964,7 @@ func (w *workspace) advancedPage(c *ui.Context, tk tokens) {
 	settingsCard(c, tk, func() {
 		w.pathRow(c, tk, locales.SettingsSocketPath(), socketPath())
 		cardDivider(c, tk)
-		ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
+		ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				ui.Text(c, locales.SettingsDataFolder()).FontSize(13).TextColor(tk.Foreground)
 				ui.Text(c, abbreviate(supportDir())).FontSize(11).
@@ -986,7 +974,7 @@ func (w *workspace) advancedPage(c *ui.Context, tk tokens) {
 			outlineButton(c, tk, locales.SettingsOpenFolder(), func() { openPath(supportDir()) })
 		})
 		cardDivider(c, tk)
-		ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
+		ui.Row(c).Padding(10, 16, 10, 16).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, locales.SettingsVersion()).FontSize(13).TextColor(tk.Foreground)
 			ui.Spacer(c)
 			ui.Text(c, Version).FontSize(12).TextColor(tk.MutedForeground).Selectable()
@@ -1094,11 +1082,9 @@ func (w *workspace) usageStyleRow(c *ui.Context, tk tokens) {
 		}
 		w.usageStyleSeen = w.usageStyleChoice
 	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, locales.SettingsUsageStyle()).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, locales.SettingsUsageStyleDetail()).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
+		Tooltip(locales.SettingsUsageStyleDetail()).Children(func() {
+		ui.Text(c, locales.SettingsUsageStyle()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		settingSelect(c, tk, &w.usageStyleChoice, labels)
 	})
@@ -1129,11 +1115,9 @@ func (w *workspace) islandUnitRow(c *ui.Context, tk tokens) {
 		}
 		w.islandUnitSeen = w.islandUnitChoice
 	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, locales.SettingsIslandUnit()).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, locales.SettingsIslandUnitDetail()).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
+		Tooltip(locales.SettingsIslandUnitDetail()).Children(func() {
+		ui.Text(c, locales.SettingsIslandUnit()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		settingSelect(c, tk, &w.islandUnitChoice, labels)
 	})
@@ -1255,11 +1239,9 @@ func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 		w.terminalFontSeen = w.terminalFontChoice
 	}
 	apply := false
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, locales.SettingsTerminalFont()).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, locales.SettingsTerminalFontDetail()).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
+		Tooltip(locales.SettingsTerminalFontDetail()).Children(func() {
+		ui.Text(c, locales.SettingsTerminalFont()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		in := ui.TextInput(c, &w.terminalFontChoice).Width(240).Height(26).
 			FontSize(12).Padding(0, 8).Radius(7).
@@ -1460,7 +1442,7 @@ func (w *workspace) segmentButton(c *ui.Context, tk tokens, opt segment, selecte
 // usageAccountRow is one extra usage source: its name, its kind and a remove
 // button.
 func (w *workspace) usageAccountRow(c *ui.Context, tk tokens, account usageAccount) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).Children(func() {
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 		// The marks are drawn for the island's dark chip: OpenKodo's strokes
 		// are light and would vanish on a light one, so the chip stays dark.
 		ui.Row(c).Width(24).Height(24).Radius(6).Background(ui.RGBA(0x14, 0x14, 0x18, 1)).
@@ -1471,18 +1453,15 @@ func (w *workspace) usageAccountRow(c *ui.Context, tk tokens, account usageAccou
 				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
 			}
 		})
-		ui.Column(c).Gap(2).Children(func() {
-			name := account.Label
-			if name == "" {
-				name = accountKindName(account.Kind)
-			}
-			ui.Text(c, name).FontSize(13).TextColor(tk.Foreground)
-			detail := accountKindName(account.Kind)
-			if account.URL != "" {
-				detail += " · " + account.URL
-			}
-			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-		})
+		name := account.Label
+		if name == "" {
+			name = accountKindName(account.Kind)
+		}
+		detail := accountKindName(account.Kind)
+		if account.URL != "" {
+			detail += " · " + account.URL
+		}
+		ui.Text(c, name).FontSize(13).TextColor(tk.Foreground).Tooltip(detail)
 		ui.Spacer(c)
 		id := account.ID
 		outlineButton(c, tk, locales.SettingsUsageRemove(), func() {
@@ -1510,7 +1489,7 @@ func (w *workspace) openUsageAdd() {
 // a custom one.
 func (w *workspace) usageAddDialog(c *ui.Context, tk tokens) {
 	dialogFrame(c, tk, &w.usageAddOpen, 470, func() {
-		dialogHeading(c, tk, locales.SettingsUsageAddTitle(), locales.SettingsUsageAddHint())
+		dialogHeading(c, tk, locales.SettingsUsageAddTitle(), "")
 		dialogBody(c, func() {
 			dialogLabel(c, tk, locales.SettingsUsageName())
 			dialogInput(c, tk, &w.usageAddName, locales.SettingsUsageNamePlaceholder()).AutoFocus()
@@ -1767,11 +1746,12 @@ type settingRow struct {
 }
 
 func (w *workspace) settingRowView(c *ui.Context, tk tokens, row settingRow) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, row.title).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, row.detail).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	r := ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center)
+	if row.detail != "" {
+		r = r.Tooltip(row.detail)
+	}
+	r.Children(func() {
+		ui.Text(c, row.title).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		w.switchControl(c, tk, row.on, row.toggle)
 	})
@@ -1824,11 +1804,12 @@ func settingProgressSlot(c *ui.Context, tk tokens, id, progress string) {
 // settingActionRow is the title/detail pair both forms share, with the
 // control at the row's right edge.
 func (w *workspace) settingActionRow(c *ui.Context, tk tokens, title, detail string, control func()) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground)
-		})
+	r := ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center)
+	if detail != "" {
+		r = r.Tooltip(detail)
+	}
+	r.Children(func() {
+		ui.Text(c, title).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
 		control()
 	})
@@ -1839,6 +1820,11 @@ func (w *workspace) settingActionRow(c *ui.Context, tk tokens, title, detail str
 // quiet grey under the pointer. It keeps its size when the row is tight, so
 // the label never wraps.
 func outlineButton(c *ui.Context, tk tokens, label string, action func()) {
+	outlineButtonHint(c, tk, label, "", action)
+}
+
+// outlineButtonHint is outlineButton with a tooltip that explains a short label.
+func outlineButtonHint(c *ui.Context, tk tokens, label, hint string, action func()) {
 	el := ui.Row(c).Height(24).Shrink(0).Padding(0, 10, 0, 10).Radius(6).
 		Border(1, tk.Foreground.Alpha(0.10)).Cursor(ui.CursorPointer).
 		Shadow(0, 1, 1, 0, ui.RGB(0, 0, 0).Alpha(0.06))
@@ -1852,6 +1838,9 @@ func outlineButton(c *ui.Context, tk tokens, label string, action func()) {
 	}
 	el = el.Background(el.AnimateColor("outlineFill", bg,
 		ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}))
+	if hint != "" {
+		el = el.Tooltip(hint)
+	}
 	el.OnClick(action).Children(func() {
 		ui.Text(c, label).FontSize(12.5).FontWeight(400).
 			TextColor(tk.Foreground).SingleLine().OnClick(action)

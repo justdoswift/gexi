@@ -852,8 +852,11 @@ func TestWorktreesPageShowsClearProgress(t *testing.T) {
 	if r.W != 12 || r.H != 12 {
 		t.Fatalf("the progress spinner takes %vx%v, want 12x12", r.W, r.H)
 	}
-	if !tester.HasText(locales.WorktreeClearArchivedDetail("2")) {
-		t.Fatalf("the row lost its detail while clearing; it shows %q", tester.Texts())
+	if !tester.HasText(locales.WorktreeClearArchived()) {
+		t.Fatalf("the row lost its title while clearing; it shows %q", tester.Texts())
+	}
+	if tester.HasText(locales.WorktreeClearArchivedDetail("2")) {
+		t.Fatalf("the row still shows its long detail while clearing: %q", tester.Texts())
 	}
 
 	// Once the batch is done, the button asks first, in the system's alert.

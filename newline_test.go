@@ -25,7 +25,7 @@ func TestNewLineRowOffersTheInstall(t *testing.T) {
 	tester := ui.NewTester(w.settingsView, 880, 700)
 	tester.Frame()
 	texts := tester.Texts()
-	for _, want := range []string{locales.SettingsNewLine(), locales.SettingsNewLineDetail(), locales.SettingsNewLineAction()} {
+	for _, want := range []string{locales.SettingsNewLine(), locales.SettingsNewLineAction()} {
 		found := false
 		for _, have := range texts {
 			if have == want {
@@ -35,6 +35,9 @@ func TestNewLineRowOffersTheInstall(t *testing.T) {
 		if !found {
 			t.Fatalf("the advanced page does not show %q; it shows %q", want, texts)
 		}
+	}
+	if tester.HasText(locales.SettingsNewLineDetail()) {
+		t.Fatalf("the advanced page still shows the long NewLine detail: %q", texts)
 	}
 }
 

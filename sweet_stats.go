@@ -709,9 +709,8 @@ func (w *workspace) confirmClearSweetLogs(dir string) {
 }
 
 const (
-	sweetSlowLimit    = 4
-	sweetFailureLimit = 3
-	sweetTaskLimit    = 4
+	sweetChartDays      = 14
+	sweetAttentionLimit = 2
 )
 
 func sweetStatsHeading(c *ui.Context, tk tokens, title, meta string) {
@@ -724,9 +723,77 @@ func sweetStatsHeading(c *ui.Context, tk tokens, title, meta string) {
 	})
 }
 
-// sweetStatsSection draws Settings › Agent's review of Sweet's history:
-// overview metrics, visual comparisons for slow operations and failure
-// hotspots, and the longest tasks with their raw trace entry points.
+// sweetDayCount is one calendar day in the activity chart.
+type sweetDayCount struct {
+	Date   time.Time
+	Total  int
+	OK     int
+	Failed int
+	Label  string
+	Today  bool
+}
+
+// sweetTaskDays buckets dated tasks into sweetChartDays calendar days. The
+// window ends today when there is recent activity; when the newest task is
+// older, it ends at that task so the chart never looks empty.
+func sweetTaskDays(st sweetStats, now time.Time) []sweetDayCount {
+	loc := now.Location()
+	var latest time.Time
+	for _, task := range st.TaskList {
+		if task.StartedAt.IsZero() {
+			continue
+		}
+		t := task.StartedAt.In(loc)
+		d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
+		if d.After(latest) {
+			latest = d
+		}
+	}
+	if latest.IsZero() {
+		return nil
+	}
+	local := now.In(loc)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	end := today
+	start := end.AddDate(0, 0, -(sweetChartDays - 1))
+	if latest.Before(start) {
+		end = latest
+		start = end.AddDate(0, 0, -(sweetChartDays - 1))
+	}
+	todayEnd := end.Equal(today)
+	days := make([]sweetDayCount, sweetChartDays)
+	index := make(map[time.Time]int, sweetChartDays)
+	for i := range days {
+		d := start.AddDate(0, 0, i)
+		days[i] = sweetDayCount{Date: d, Label: fmt.Sprintf("%02d-%02d", int(d.Month()), d.Day())}
+		index[d] = i
+	}
+	for _, task := range st.TaskList {
+		if task.StartedAt.IsZero() {
+			continue
+		}
+		t := task.StartedAt.In(loc)
+		d := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
+		i, ok := index[d]
+		if !ok {
+			continue
+		}
+		days[i].Total++
+		if task.Success {
+			days[i].OK++
+		} else {
+			days[i].Failed++
+		}
+	}
+	if todayEnd && len(days) > 0 {
+		days[len(days)-1].Today = true
+	}
+	return days
+}
+
+// sweetStatsSection draws Settings › Agent's summary of Sweet's history:
+// three headline numbers, a daily task chart, anything that needs attention
+// and the trace log controls.
 func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 	if !w.sweetStatsReady {
 		w.refreshSweetStats()
@@ -744,47 +811,39 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 			cardDivider(c, tk)
 		}
 		if st.Sessions == 0 {
-			sweetStatsNote(c, tk, locales.SettingsSweetStatsNoSessions(), false)
-		} else {
-			ui.Row(c).FillWidth().Padding(14, 16, 10, 16).Gap(14).Children(func() {
-				attentionColor := tk.Foreground
-				if st.AttentionFailures > 0 {
-					attentionColor = tk.Danger
-				}
-				trialColor := tk.Foreground
-				if st.TrialFailures > 0 {
-					trialColor = tk.Waiting
-				}
-				taskColor := tk.Foreground
-				if st.TaskFailures > 0 {
-					taskColor = tk.Danger
-				}
-				sweetMetric(c, tk, locales.SettingsSweetStatsCalls(), strconv.Itoa(st.Calls),
-					locales.SettingsSweetStatsOpsMeta(formatSweetDuration(st.OpTimeMs)), tk.Foreground)
-				sweetMetric(c, tk, locales.SettingsSweetStatsAttention(), strconv.Itoa(st.AttentionFailures),
-					locales.SettingsSweetStatsShareOfOps(formatSweetRate(st.AttentionFailures, st.Calls)), attentionColor)
-				sweetMetric(c, tk, locales.SettingsSweetStatsTrial(), strconv.Itoa(st.TrialFailures),
-					locales.SettingsSweetStatsShareOfOps(formatSweetRate(st.TrialFailures, st.Calls)), trialColor)
-				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks),
-					locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskFailures)), taskColor)
-				avgTask := int64(0)
-				if st.Tasks > 0 {
-					avgTask = st.TaskTimeMs / int64(st.Tasks)
-				}
-				sweetMetric(c, tk, locales.SettingsSweetStatsTaskTime(), formatSweetDuration(st.TaskTimeMs),
-					locales.SettingsSweetStatsTaskAvg(formatSweetDuration(avgTask)), tk.Foreground)
+			ui.Row(c).FillWidth().Padding(12, 18, 12, 18).AlignItems(ui.Center).
+				Tooltip(locales.SettingsSweetStatsNoSessions()).Children(func() {
+				ui.Text(c, locales.SettingsSweetStatsEmptyShort()).FontSize(12).TextColor(tk.MutedForeground).SingleLine()
 			})
-			if st.Requests > 0 || st.InputTokens+st.OutputTokens > 0 || st.CostUSD > 0 {
-				ui.Row(c).FillWidth().Padding(0, 16, 12, 16).Gap(14).Children(func() {
-					sweetMetric(c, tk, locales.SettingsSweetStatsRequests(), strconv.Itoa(st.Requests), "", tk.Foreground)
-					sweetMetric(c, tk, locales.SettingsSweetStatsTokens(), formatSweetTokenCount(st.InputTokens+st.OutputTokens),
-						locales.SettingsSweetStatsTokensMeta(strconv.Itoa(st.InputTokens), strconv.Itoa(st.OutputTokens)), tk.Foreground)
-					sweetMetric(c, tk, locales.SettingsSweetStatsCost(), "$"+strconv.FormatFloat(st.CostUSD, 'f', 4, 64), "", tk.Foreground)
-				})
+		} else {
+			okTasks := st.Tasks - st.TaskFailures
+			if okTasks < 0 {
+				okTasks = 0
 			}
-			if st.Calls > 0 {
-				sweetStatsComposition(c, tk, st)
+			avgTask := int64(0)
+			if st.Tasks > 0 {
+				avgTask = st.TaskTimeMs / int64(st.Tasks)
 			}
+			showCost := st.Requests > 0 || st.InputTokens+st.OutputTokens > 0 || st.CostUSD > 0
+			ui.Row(c).FillWidth().Padding(14, 18, 14, 18).Gap(18).AlignItems(ui.Center).Children(func() {
+				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks),
+					locales.SettingsSweetStatsTasksMeta(strconv.Itoa(okTasks), strconv.Itoa(st.TaskFailures)))
+				sweetMetricDivider(c, tk)
+				timeHint := ""
+				if st.Tasks > 0 {
+					timeHint = locales.SettingsSweetStatsTaskAvg(formatSweetDuration(avgTask))
+				}
+				sweetMetric(c, tk, locales.SettingsSweetStatsTaskTime(), formatSweetDuration(st.TaskTimeMs), timeHint)
+				if showCost {
+					sweetMetricDivider(c, tk)
+					tokens := formatSweetTokenCount(st.InputTokens + st.OutputTokens)
+					sweetMetric(c, tk, locales.SettingsSweetStatsCost(), formatSweetCost(st.CostUSD),
+						locales.SettingsSweetStatsCostMeta(strconv.Itoa(st.Requests), tokens))
+				}
+			})
+
+			sweetStatsChart(c, tk, sweetTaskDays(st, time.Now()))
+			sweetStatsAttention(c, tk, st)
 		}
 		cardDivider(c, tk)
 		sweetStatsLogsRow(c, tk, w, st)
@@ -796,158 +855,166 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 			sweetStatsNote(c, tk, w.sweetStatsNotice, false)
 		}
 	})
+}
 
-	if len(st.Versions) > 0 {
-		shown := st.Versions
-		if len(shown) > 6 {
-			shown = shown[:6]
+func sweetMetric(c *ui.Context, tk tokens, label, value, hint string) {
+	col := ui.Column(c).Grow(1).Gap(4)
+	if hint != "" {
+		col = col.Tooltip(hint)
+	}
+	col.Children(func() {
+		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tk.MutedForeground).SingleLine()
+		ui.Text(c, value).FontSize(25).FontWeight(600).TextColor(tk.Foreground).SingleLine().
+			FontFeatures("tnum").ContentTransition(ui.ContentTransition{Numeric: true})
+	})
+}
+
+func sweetMetricDivider(c *ui.Context, tk tokens) {
+	ui.Box(c).Width(1).Height(42).Shrink(0).Background(tk.Foreground.Alpha(0.08))
+}
+
+// sweetStatsChart is a small capsule chart of the last two weeks: one
+// rounded track per day, accent fill for succeeded tasks and the danger
+// tone for failed ones.
+func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
+	if len(days) == 0 {
+		return
+	}
+	maxTotal := 0
+	for _, d := range days {
+		if d.Total > maxTotal {
+			maxTotal = d.Total
 		}
-		sweetStatsHeading(c, tk, locales.SettingsSweetStatsVersions(), "")
-		settingsCard(c, tk, func() {
-			for i, v := range shown {
-				if i > 0 {
-					cardDivider(c, tk)
+	}
+	if maxTotal == 0 {
+		return
+	}
+	const plotH float32 = 88
+	const maxFill float32 = 82
+	okColor := tk.SystemAccent
+	failedColor := tk.Danger
+	legend := func(color ui.Color, label string) {
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Width(8).Height(8).Radius(4).Background(color)
+			ui.Text(c, label).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		})
+	}
+	ui.Column(c).FillWidth().Padding(0, 18, 14, 18).Gap(8).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, locales.SettingsSweetStatsChartTitle()).FontSize(12).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+			ui.Spacer(c)
+			legend(okColor, locales.SettingsSweetStatsLegendSucceeded())
+			ui.Row(c).Width(8)
+			legend(failedColor, locales.SettingsSweetStatsLegendFailed())
+		})
+		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.End).Children(func() {
+			for i, day := range days {
+				day := day
+				index := i
+				dcol := ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(5)
+				if day.Total > 0 {
+					dayLabel := day.Label
+					if day.Today {
+						dayLabel = locales.SettingsSweetStatsToday()
+					}
+					dcol = dcol.Tooltip(locales.SettingsSweetStatsDayTooltip(dayLabel, strconv.Itoa(day.OK), strconv.Itoa(day.Failed)))
 				}
-				ui.Row(c).FillWidth().Padding(11, 16, 11, 16).Gap(10).Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "Sweet "+v.Version).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
-							ui.Spacer(c)
-							ui.Text(c, locales.SettingsSweetStatsSessionsCount(strconv.Itoa(v.Sessions))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-						})
-						tokens := formatSweetTokenCount(v.InputTokens + v.OutputTokens)
-						cost := "$" + strconv.FormatFloat(v.CostUSD, 'f', 4, 64)
-						ui.Text(c, locales.SettingsSweetStatsVersionMeta(strconv.Itoa(v.Calls), strconv.Itoa(v.Tasks), formatSweetDuration(v.TaskTimeMs), tokens, cost)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				dcol.Children(func() {
+					ui.Row(c).Height(14).AlignItems(ui.Center).Children(func() {
+						if day.Total > 0 {
+							ui.Text(c, strconv.Itoa(day.Total)).FontSize(10).FontWeight(500).TextColor(tk.MutedForeground).SingleLine().FontFeatures("tnum")
+						}
+					})
+					ui.Column(c).Width(20).Height(plotH).Padding(2, 2, 2, 2).Radius(10).
+						Background(tk.Foreground.Alpha(0.05)).Justify(ui.End).AlignItems(ui.Center).Gap(2).Children(func() {
+						segment := func(n int, color ui.Color) {
+							if n <= 0 {
+								return
+							}
+							h := maxFill * float32(n) / float32(maxTotal)
+							if h < 4 {
+								h = 4
+							}
+							ui.Box(c).Width(16).Height(h).Radius(8).Background(color)
+						}
+						segment(day.Failed, failedColor)
+						segment(day.OK, okColor)
+					})
+					ui.Row(c).Height(14).AlignItems(ui.Center).Children(func() {
+						label := ""
+						if (index%4 == 0 && index < len(days)-2) || index == len(days)-1 {
+							if day.Today {
+								label = locales.SettingsSweetStatsToday()
+							} else {
+								label = day.Label
+							}
+						}
+						if label != "" {
+							ui.Text(c, label).FontSize(11).TextColor(tk.MutedForeground).SingleLine().FontFeatures("tnum")
+						}
 					})
 				})
 			}
 		})
-	}
-
-	if len(st.Slowest) > 0 {
-		shown := sweetTopOps(st.Slowest, sweetSlowLimit)
-		meta := ""
-		if len(st.Slowest) > len(shown) {
-			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.Slowest)))
-		}
-		sweetStatsHeading(c, tk, locales.SettingsSweetStatsSlowest(), meta)
-		settingsCard(c, tk, func() {
-			maxMs := st.Slowest[0].MaxMs
-			for i, op := range shown {
-				if i > 0 {
-					cardDivider(c, tk)
-				}
-				sweetOpBarRow(c, tk, op, maxMs, i == 0, sweetOpRowSlow)
-			}
-		})
-	}
-	if st.Sessions > 0 {
-		shown := sweetTopOps(st.AttentionOps, sweetFailureLimit)
-		meta := ""
-		if len(st.AttentionOps) > len(shown) {
-			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.AttentionOps)))
-		}
-		sweetStatsHeading(c, tk, locales.SettingsSweetStatsFailures(), meta)
-		settingsCard(c, tk, func() {
-			if len(shown) == 0 {
-				sweetStatsNote(c, tk, locales.SettingsSweetStatsNoFailures(), false)
-				return
-			}
-			for i, op := range shown {
-				if i > 0 {
-					cardDivider(c, tk)
-				}
-				sweetOpBarRow(c, tk, op, 0, i == 0, sweetOpFailureAttention)
-			}
-		})
-	}
-	if len(st.TrialOps) > 0 {
-		shown := sweetTopOps(st.TrialOps, sweetFailureLimit)
-		meta := ""
-		if len(st.TrialOps) > len(shown) {
-			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.TrialOps)))
-		}
-		sweetStatsHeading(c, tk, locales.SettingsSweetStatsTrialOps(), meta)
-		settingsCard(c, tk, func() {
-			sweetStatsNote(c, tk, locales.SettingsSweetStatsTrialNote(), false)
-			for _, op := range shown {
-				cardDivider(c, tk)
-				sweetOpBarRow(c, tk, op, 0, false, sweetOpFailureTrial)
-			}
-		})
-	}
-	if len(st.TaskList) > 0 {
-		shown := sweetTopTasks(st.TaskList, sweetTaskLimit)
-		meta := ""
-		if len(st.TaskList) > len(shown) {
-			meta = locales.SettingsSweetStatsTopOf(strconv.Itoa(len(shown)), strconv.Itoa(len(st.TaskList)))
-		}
-		sweetStatsHeading(c, tk, locales.SettingsSweetStatsLongestTasks(), meta)
-		settingsCard(c, tk, func() {
-			maxMs := st.TaskList[0].DurationMs
-			for i, task := range shown {
-				if i > 0 {
-					cardDivider(c, tk)
-				}
-				sweetTaskBarRow(c, tk, st.TraceDir, task, maxMs, i == 0)
-			}
-		})
-	}
-}
-
-func sweetMetric(c *ui.Context, tk tokens, label, value, sub string, valueColor ui.Color) {
-	ui.Column(c).Grow(1).Gap(2).Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tk.MutedForeground).SingleLine()
-		ui.Text(c, value).FontSize(21).FontWeight(600).TextColor(valueColor).SingleLine()
-		if sub != "" {
-			ui.Text(c, sub).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-		}
 	})
 }
 
-func sweetStatsComposition(c *ui.Context, tk tokens, st sweetStats) {
-	calls := st.Calls
-	if calls <= 0 {
+// sweetStatsAttention lists the few operations that failed for a reason
+// worth a look; tool retries are normal feedback and are not shown here.
+func sweetStatsAttention(c *ui.Context, tk tokens, st sweetStats) {
+	if len(st.AttentionOps) == 0 {
+		ui.Row(c).FillWidth().Padding(0, 18, 14, 18).Gap(7).AlignItems(ui.Center).
+			Tooltip(locales.SettingsSweetStatsNoFailures()).Children(func() {
+			ui.Row(c).Width(16).Height(16).Radius(8).Center().Background(tk.Working.Alpha(0.14)).Children(func() {
+				ui.Text(c, "✓").FontSize(9).FontWeight(600).TextColor(tk.Working).SingleLine()
+			})
+			ui.Text(c, locales.SettingsSweetStatsHealthy()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		})
 		return
 	}
-	ok := calls - st.AttentionFailures - st.TrialFailures - st.OpInterruptions
-	if ok < 0 {
-		ok = 0
+	shown := st.AttentionOps
+	if len(shown) > sweetAttentionLimit {
+		shown = shown[:sweetAttentionLimit]
 	}
-	ui.Row(c).FillWidth().Padding(0, 16, 12, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Grow(1).Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
-			if r.W <= 0 {
-				return
+	ui.Column(c).FillWidth().Padding(0, 18, 14, 18).Children(func() {
+		ui.Column(c).FillWidth().Padding(10, 12, 10, 12).Radius(8).Background(tk.Danger.Alpha(0.08)).Gap(8).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, locales.SettingsSweetStatsAttention()).FontSize(12).FontWeight(600).TextColor(tk.Danger).SingleLine()
+				ui.Spacer(c)
+				if extra := len(st.AttentionOps) - len(shown); extra > 0 {
+					ui.Text(c, locales.SettingsSweetStatsMoreAttention(strconv.Itoa(extra))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				}
+			})
+			for i, op := range shown {
+				op := op
+				if i > 0 {
+					ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.07))
+				}
+				row := ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Tooltip(op.Kind + " · " +
+					locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.AttentionFailures), strconv.Itoa(op.Count)))
+				row.Children(func() {
+					ui.Column(c).Grow(1).Gap(2).Children(func() {
+						ui.Text(c, clipSweetText(op.Name, 30)).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+						detail := sweetFailureKindSummary(op, true)
+						if detail == "" && op.LastError != "" {
+							detail = clipSweetText(op.LastError, 80)
+						}
+						if detail != "" {
+							ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+						}
+					})
+					ui.Text(c, formatSweetRate(op.AttentionFailures, op.Count)).
+						FontSize(12).FontWeight(600).TextColor(tk.Danger).SingleLine().FontFeatures("tnum")
+				})
 			}
-			p.Fill(r, tk.Foreground.Alpha(0.06), 3)
-			x := r.X
-			draw := func(count int, color ui.Color) {
-				if count <= 0 || x >= r.X+r.W {
-					return
-				}
-				w := r.W * float32(count) / float32(calls)
-				if w < 1 {
-					w = 1
-				}
-				if x+w > r.X+r.W {
-					w = r.X + r.W - x
-				}
-				p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, color, 3)
-				x += w
-			}
-			draw(ok, tk.Working)
-			draw(st.TrialFailures, tk.Waiting)
-			draw(st.AttentionFailures, tk.Danger)
 		})
-		ui.Text(c, locales.SettingsSweetStatsHealthSummary(strconv.Itoa(ok), strconv.Itoa(st.TrialFailures), strconv.Itoa(st.AttentionFailures), strconv.Itoa(st.OpInterruptions))).
-			FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 	})
 }
 
 func sweetStatsLogsRow(c *ui.Context, tk tokens, w *workspace, st sweetStats) {
 	ui.Row(c).FillWidth().Padding(9, 16, 9, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Gap(1).Children(func() {
-			ui.Text(c, locales.SettingsSweetStatsTraceLogs()).FontSize(12).FontWeight(500).TextColor(tk.Foreground).SingleLine()
+			ui.Text(c, locales.SettingsSweetStatsLogs()).FontSize(12).FontWeight(500).TextColor(tk.Foreground).SingleLine()
 			path := "—"
 			if st.TraceDir != "" {
 				path = abbreviate(st.TraceDir)
@@ -963,20 +1030,12 @@ func sweetStatsLogsRow(c *ui.Context, tk tokens, w *workspace, st sweetStats) {
 			})
 			if st.TraceDir != "" {
 				dir := st.TraceDir
-				outlineButton(c, tk, locales.SettingsSweetStatsOpenLogs(), func() { openPath(dir) })
-				outlineButton(c, tk, locales.SettingsSweetStatsClearLogs(), func() { w.confirmClearSweetLogs(dir) })
+				outlineButtonHint(c, tk, locales.SettingsSweetStatsOpen(), locales.SettingsSweetStatsOpenLogs(), func() { openPath(dir) })
+				outlineButtonHint(c, tk, locales.SettingsSweetStatsClear(), locales.SettingsSweetStatsClearLogs(), func() { w.confirmClearSweetLogs(dir) })
 			}
 		})
 	})
 }
-
-type sweetOpRowMode int
-
-const (
-	sweetOpRowSlow sweetOpRowMode = iota
-	sweetOpFailureAttention
-	sweetOpFailureTrial
-)
 
 func sweetFailureKindLabel(kind string) string {
 	switch kind {
@@ -1030,198 +1089,6 @@ func sweetFailureKindSummary(op sweetOpAggregate, attention bool) string {
 	return strings.Join(parts, " · ")
 }
 
-func sweetOpBarRow(c *ui.Context, tk tokens, op sweetOpAggregate, maxMs int64, highlight bool, mode sweetOpRowMode) {
-	avg := int64(0)
-	if op.Count > 0 {
-		avg = op.TotalMs / int64(op.Count)
-	}
-	failureMode := mode != sweetOpRowSlow
-	failureCount := op.AttentionFailures
-	if mode == sweetOpFailureTrial {
-		failureCount = op.TrialFailures
-	}
-	ratio := 0.0
-	if failureMode {
-		if op.Count > 0 {
-			ratio = float64(failureCount) / float64(op.Count)
-		}
-	} else if maxMs > 0 {
-		ratio = float64(op.MaxMs) / float64(maxMs)
-	}
-	ui.Row(c).FillWidth().Padding(11, 16, 11, 16).Gap(10).Children(func() {
-		ui.Column(c).Grow(1).Gap(5).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, clipSweetText(op.Name, 30)).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
-				ui.Text(c, op.Kind).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-				ui.Spacer(c)
-				if failureMode {
-					color := tk.Danger
-					if mode == sweetOpFailureTrial {
-						color = tk.Waiting
-					}
-					ui.Text(c, formatSweetRate(failureCount, op.Count)).FontSize(13).FontWeight(600).TextColor(color).SingleLine()
-				} else {
-					ui.Text(c, locales.SettingsSweetStatsOpMax(formatSweetDuration(op.MaxMs))).FontSize(13).FontWeight(600).TextColor(tk.Foreground).SingleLine()
-				}
-			})
-			ui.Box(c).FillWidth().Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
-				if r.W <= 0 {
-					return
-				}
-				p.Fill(r, tk.Foreground.Alpha(0.06), 3)
-				if ratio <= 0 {
-					return
-				}
-				width := r.W * float32(ratio)
-				if width < 3 {
-					width = 3
-				}
-				if width > r.W {
-					width = r.W
-				}
-				color := tk.MutedForeground.Alpha(0.55)
-				if failureMode {
-					color = tk.Danger
-					if mode == sweetOpFailureTrial {
-						color = tk.Waiting
-					}
-				} else if highlight {
-					color = tk.SystemAccent
-				}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: width, H: r.H}, color, 3)
-			})
-			if failureMode {
-				detail := sweetFailureKindSummary(op, mode == sweetOpFailureAttention)
-				specific := ""
-				if len(op.FailureSamples) > 0 {
-					sample := op.FailureSamples[len(op.FailureSamples)-1]
-					specific = strings.TrimSpace(sample.Error)
-					if specific == "" {
-						specific = sample.FailureKind
-					}
-				} else if mode == sweetOpFailureAttention && op.LastError != "" {
-					specific = op.LastError
-				}
-				if specific != "" {
-					suffix := clipSweetText(specific, 72)
-					if detail != "" && detail != suffix {
-						detail += " · " + suffix
-					} else if detail == "" {
-						detail = suffix
-					}
-				}
-				if detail != "" {
-					ui.Text(c, clipSweetText(detail, 110)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-				}
-			}
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				if failureMode {
-					meta := locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.AttentionFailures), strconv.Itoa(op.Count))
-					if mode == sweetOpFailureTrial {
-						meta = locales.SettingsSweetStatsTrialRowMeta(strconv.Itoa(op.TrialFailures), strconv.Itoa(op.Count))
-					}
-					ui.Text(c, meta).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-					ui.Spacer(c)
-					ui.Text(c, locales.SettingsSweetStatsAvg(formatSweetDuration(avg))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-				} else {
-					ui.Text(c, locales.SettingsSweetStatsOpMeta(strconv.Itoa(op.Count), formatSweetDuration(avg))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-					ui.Spacer(c)
-					if op.AttentionFailures > 0 {
-						ui.Text(c, locales.SettingsSweetStatsOpAttention(strconv.Itoa(op.AttentionFailures), formatSweetRate(op.AttentionFailures, op.Count))).FontSize(11).TextColor(tk.Danger).SingleLine()
-					}
-					if op.TrialFailures > 0 {
-						ui.Text(c, locales.SettingsSweetStatsOpTrial(strconv.Itoa(op.TrialFailures), formatSweetRate(op.TrialFailures, op.Count))).FontSize(11).TextColor(tk.Waiting).SingleLine()
-					}
-				}
-			})
-		})
-	})
-}
-
-func sweetTaskBarRow(c *ui.Context, tk tokens, traceDir string, task sweetTaskEntry, maxMs int64, highlight bool) {
-	prompt := strings.TrimSpace(task.Prompt)
-	if prompt == "" {
-		prompt = locales.SettingsSweetStatsNoPrompt()
-	}
-	ratio := 0.0
-	if maxMs > 0 {
-		ratio = float64(task.DurationMs) / float64(maxMs)
-	}
-	clickable := traceDir != "" && task.TraceFile != ""
-	row := ui.Row(c).FillWidth().Padding(11, 16, 11, 16).Gap(10)
-	if clickable {
-		path := filepath.Join(traceDir, task.TraceFile)
-		row = row.Cursor(ui.CursorPointer).OnClick(func() { openPath(path) })
-	}
-	row.Children(func() {
-		ui.Column(c).Grow(1).Gap(5).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				glyph, glyphColor := "✓", tk.Working
-				if !task.Success {
-					glyph, glyphColor = "✕", tk.Danger
-				}
-				ui.Text(c, glyph).FontSize(12).FontWeight(600).TextColor(glyphColor).SingleLine()
-				ui.Text(c, clipSweetText(prompt, 36)).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
-				ui.Spacer(c)
-				ui.Text(c, formatSweetDuration(task.DurationMs)).FontSize(13).FontWeight(600).TextColor(tk.Foreground).SingleLine()
-			})
-			ui.Box(c).FillWidth().Height(6).Draw(func(p *ui.Painter, r ui.Rect) {
-				if r.W <= 0 {
-					return
-				}
-				p.Fill(r, tk.Foreground.Alpha(0.06), 3)
-				if ratio <= 0 {
-					return
-				}
-				width := r.W * float32(ratio)
-				if width < 3 {
-					width = 3
-				}
-				if width > r.W {
-					width = r.W
-				}
-				color := tk.MutedForeground.Alpha(0.55)
-				if highlight {
-					color = tk.SystemAccent
-				}
-				if !task.Success {
-					color = tk.Danger
-				}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: width, H: r.H}, color, 3)
-			})
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				status, color := locales.SettingsSweetStatsTaskOk(), tk.MutedForeground
-				if !task.Success {
-					status, color = locales.SettingsSweetStatsTaskFailed(), tk.Danger
-				}
-				when := "—"
-				if !task.StartedAt.IsZero() {
-					when = task.StartedAt.Local().Format("01-02 15:04")
-				}
-				ui.Text(c, locales.SettingsSweetStatsTaskMeta(status, when)).FontSize(11).TextColor(color).SingleLine()
-				ui.Spacer(c)
-				if clickable {
-					ui.Text(c, locales.SettingsSweetStatsOpenTrace()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-				}
-			})
-		})
-	})
-}
-
-func sweetTopOps(ops []sweetOpAggregate, limit int) []sweetOpAggregate {
-	if len(ops) > limit {
-		return ops[:limit]
-	}
-	return ops
-}
-
-func sweetTopTasks(tasks []sweetTaskEntry, limit int) []sweetTaskEntry {
-	if len(tasks) > limit {
-		return tasks[:limit]
-	}
-	return tasks
-}
-
 func sweetStatsNote(c *ui.Context, tk tokens, msg string, warn bool) {
 	color := tk.MutedForeground
 	if warn {
@@ -1249,6 +1116,21 @@ func clipSweetText(s string, max int) string {
 		return s
 	}
 	return string(r[:max]) + "…"
+}
+
+// formatSweetCost keeps small amounts readable without trailing zeros.
+func formatSweetCost(usd float64) string {
+	if usd <= 0 {
+		return "$0"
+	}
+	switch {
+	case usd >= 100:
+		return fmt.Sprintf("$%.0f", usd)
+	case usd >= 1:
+		return fmt.Sprintf("$%.2f", usd)
+	default:
+		return fmt.Sprintf("$%.4f", usd)
+	}
 }
 
 func formatSweetDuration(ms int64) string {

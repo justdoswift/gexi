@@ -767,14 +767,12 @@ func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
 
 func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
 	title := locales.SettingsSweet()
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).Children(func() {
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).AlignItems(ui.Center).Children(func() {
 		if src := agentLogoSource(agentSweet, tk); src != nil {
 			ui.Image(c, src).Width(16).Height(16).IgnoreInput(true)
 		}
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, w.sweetAgentDetail()).FontSize(11).TextColor(tk.MutedForeground)
-		})
+		ui.Text(c, title).FontSize(13).TextColor(tk.Foreground).SingleLine()
+		ui.Text(c, w.sweetAgentDetail()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 		ui.Spacer(c)
 		switch {
 		case w.sweetInstalling:

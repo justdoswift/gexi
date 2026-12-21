@@ -99,8 +99,8 @@ func TestSweetStatsClearAsksWithDestructiveAndCancelDefault(t *testing.T) {
 	tester := ui.NewTester(w.settingsView, 880, 900)
 	tester.Frame()
 	tester.Frame()
-	if !tester.HasText(locales.SettingsSweetStatsClearLogs()) {
-		t.Fatalf("stats page does not show Clear logs: %q", tester.Texts())
+	if !tester.HasText(locales.SettingsSweetStatsClear()) {
+		t.Fatalf("stats page does not show the short Clear label: %q", tester.Texts())
 	}
 
 	asked := make(chan mygo.MessageOptions, 1)
@@ -110,7 +110,7 @@ func TestSweetStatsClearAsksWithDestructiveAndCancelDefault(t *testing.T) {
 		return mygo.MessageResult{Button: -1}, nil
 	}
 	defer func() { askNative = prev }()
-	if err := tester.Click(locales.SettingsSweetStatsClearLogs()); err != nil {
+	if err := tester.Click(locales.SettingsSweetStatsClear()); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()

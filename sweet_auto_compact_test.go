@@ -32,12 +32,14 @@ func TestAgentPageSweetAutoCompactSetting(t *testing.T) {
 	tester := renderAgentSettings(w)
 	for _, want := range []string{
 		locales.SettingsSweetAutoCompact(),
-		locales.SettingsSweetAutoCompactDetail(),
 		locales.SettingsSweetAutoCompactOff(),
 	} {
 		if !tester.HasText(want) {
 			t.Fatalf("Agent page missing %q; shows %q", want, tester.Texts())
 		}
+	}
+	if tester.HasText(locales.SettingsSweetAutoCompactDetail()) {
+		t.Fatalf("Agent page still shows the long auto-compact detail: %q", tester.Texts())
 	}
 
 	if err := writeSweetAutoCompact(path, 70); err != nil {

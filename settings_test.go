@@ -30,9 +30,11 @@ func TestAutoMergePRSetting(t *testing.T) {
 	w := &workspace{settingsTab: settingsWorktrees, settings: defaultSettings()}
 	tester := ui.NewTester(w.settingsView, 880, 700)
 	tester.Frame()
-	if !tester.HasText(locales.SettingsAutoMergePR()) ||
-		!tester.HasText(locales.SettingsAutoMergePRDetail()) {
+	if !tester.HasText(locales.SettingsAutoMergePR()) {
 		t.Fatalf("the merging settings have no automatic row; the page shows %q", tester.Texts())
+	}
+	if tester.HasText(locales.SettingsAutoMergePRDetail()) {
+		t.Fatalf("the merging row still shows its long detail: %q", tester.Texts())
 	}
 }
 
