@@ -79,7 +79,7 @@ func (s *session) title() string {
 	}
 	p := ps[0]
 	if p.sweet != nil {
-		return locales.NewSweetApp()
+		return sweetPaneTitle(p)
 	}
 	if p.term == nil {
 		return locales.Terminal()

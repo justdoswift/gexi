@@ -106,6 +106,33 @@ type sweetTurnMetrics struct {
 	Usage      sweetTurnUsage
 }
 
+// sweetPaneTitle is the sidebar/title name for a Sweet App pane: a name set
+// by hand (or /name), Pi's session name, else the first prompt, matching how
+// TUI sessions are named.
+func sweetPaneTitle(p *pane) string {
+	if p == nil {
+		return locales.NewSweetApp()
+	}
+	if title := strings.TrimSpace(p.Label); title != "" {
+		return title
+	}
+	if p.sweet != nil {
+		if name := strings.TrimSpace(p.sweet.sessionName); name != "" {
+			return name
+		}
+		for _, m := range p.sweet.msgs {
+			if m.FromUser && strings.TrimSpace(m.Text) != "" {
+				title := strings.Join(strings.Fields(m.Text), " ")
+				if r := []rune(title); len(r) > 36 {
+					title = string(r[:36]) + "…"
+				}
+				return title
+			}
+		}
+	}
+	return locales.NewSweetApp()
+}
+
 // sweetAttachment is one file or image picked for the next prompt.
 type sweetAttachment struct {
 	Path  string
@@ -141,9 +168,10 @@ type sweetApp struct {
 	errText  string
 	rpc      *piClient
 
-	msgs      []paneMessage
-	stream    paneMessage
-	streaming string
+	msgs        []paneMessage
+	stream      paneMessage
+	streaming   string
+	sessionName string
 	// turnText accumulates the assistant text of the steps already finished
 	// in the current turn; the turn becomes one reply only when it settles.
 	turnText  string
@@ -311,6 +339,7 @@ func (a *sweetApp) loadState() {
 			Provider      string `json:"provider"`
 			ContextWindow int    `json:"contextWindow"`
 		} `json:"model"`
+		SessionName string `json:"sessionName"`
 	}
 	if json.Unmarshal(resp.Data, &state) != nil || state.Model == nil {
 		return
@@ -328,6 +357,9 @@ func (a *sweetApp) loadState() {
 		a.modelProvider = state.Model.Provider
 		a.modelVendor = vendor
 		a.contextWindow = window
+		if state.SessionName != "" {
+			a.sessionName = state.SessionName
+		}
 		w.invalidate()
 	})
 	a.prefetchModels()
@@ -1054,6 +1086,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				return
 			}
 			w.onMain(func() {
+				a.sessionName = args
 				if a.pane != nil {
 					a.pane.Label = args
 				}
@@ -1760,12 +1793,7 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a := p.sweet
 	a.ensureStarted()
 	size := w.replyReaderSize()
-	if size < 14 {
-		size = 14
-	}
-	if size > 16 {
-		size = 16
-	}
+	family := w.replyReaderFont()
 	if a.toEnd && a.scroll.MaxY > 0 {
 		a.toEnd = false
 		a.scroll.Y = a.scroll.MaxY
@@ -1785,9 +1813,9 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 		if a.isEmpty() {
 			w.sweetAppWelcome(c, tk, a)
 		} else {
-			w.sweetAppTranscript(c, tk, a, p, size)
+			w.sweetAppTranscript(c, tk, a, p, size, family)
 		}
-		w.sweetAppComposer(c, tk, a, p, w, size)
+		w.sweetAppComposer(c, tk, a, p, w, size, family)
 	})
 	return col
 }
@@ -1823,17 +1851,17 @@ func (w *workspace) sweetAppWelcome(c *ui.Context, tk tokens, a *sweetApp) {
 	})
 }
 
-func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, p *pane, size float32) {
+func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, p *pane, size float32, family string) {
 	scroll := ui.Scroll(c.Key("sweet-scroll-" + p.ID)).FillWidth().Grow(1).Shrink(1).MinHeight(0).TrackScroll(&a.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(0, 30, 0, 30).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(sweetAppMeasure()).
 				Padding(26, 18, 16, 18).Selectable().Children(func() {
 				for i := range a.msgs {
-					w.sweetAppMessage(c, tk, a, &a.msgs[i], size, false, "")
+					w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
 				}
 				if a.busy {
-					w.sweetAppMessage(c, tk, a, &a.stream, size, true, a.statusText())
+					w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
 				}
 				if a.exited {
 					ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
@@ -2133,7 +2161,7 @@ func (w *workspace) sweetAppFork(a *sweetApp, m *paneMessage) {
 	}()
 }
 
-func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, streaming bool, status string) {
+func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, family string, streaming bool, status string) {
 	if m.FromUser {
 		alpha := float32(0.10)
 		if tk.Dark {
@@ -2143,7 +2171,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).
 				Background(sweetAppAccent(c, tk).Alpha(alpha))
 			bubble.Children(func() {
-				ui.Text(c, m.Text).FontSize(size + 0.5).LineHeight(1.55).TextColor(tk.Foreground)
+				ui.Text(c, m.Text).Font(family).FontSize(size).LineHeight(1.45).TextColor(tk.Foreground)
 			})
 			if !m.At.IsZero() {
 				ui.Row(c).AlignItems(ui.Center).Gap(6).Margin(7, 4, 0, 0).Children(func() {
@@ -2180,7 +2208,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 			})
 			if hasContent && !m.Collapsed {
 				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
-				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: "", color: tk.Foreground, syntax: true}, true)
+				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true}, true)
 			}
 		})
 		return
@@ -2204,8 +2232,9 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		})
 		if hasContent && !m.Collapsed {
 			ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
-			replyBlocks(c, tk, source, doc, replyStyle{size: size, family: "", color: tk.Foreground, syntax: true}, true)
+			replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true}, true)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(10, 0, 0, 0).Children(func() {
+				ui.Spacer(c)
 				w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
 					mygo.Clipboard.WriteText(m.Text)
 					w.flash(locales.ReplyCopied())
@@ -2247,7 +2276,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 	})
 }
 
-func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32) {
+func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32, family string) {
 	accent := sweetAppAccent(c, tk)
 	measure := sweetAppMeasure()
 	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
@@ -2300,7 +2329,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					})
 				}
 				in = ui.TextAreaBase(c, &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
-					FontSize(15).LineHeight(1.55).Padding(2, 2).Radius(10).
+					Font(family).FontSize(size).LineHeight(1.45).Padding(2, 2).Radius(10).
 					Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
 					TextColor(tk.Foreground)
 				if p.ID == ws.FocusedPane && (!a.focusedOnce || a.wantFocus) {

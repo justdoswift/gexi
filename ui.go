@@ -1083,6 +1083,7 @@ func (w *workspace) sessionRow(c *ui.Context, tk tokens, pr *project, s *session
 		mark := func(child func()) {
 			ui.Box(c).Width(markSize).Height(markSize).Center().OnClick(pick).Children(child)
 		}
+		sweetPane := s.sweetApp()
 		switch {
 		case activity == activityWorking:
 			// A spinner where the session's mark sits, so a glance reads the
@@ -1090,6 +1091,12 @@ func (w *workspace) sessionRow(c *ui.Context, tk tokens, pr *project, s *session
 			mark(func() {
 				loading.Dual(c, loading.Options{Size: 15, Color: tk.Foreground}).IgnoreInput(true)
 			})
+		case sweetPane != nil:
+			if src := agentLogoSource(agentSweet, tk); src != nil {
+				mark(func() {
+					ui.Image(c, src).Width(sidebarRowMark).Height(sidebarRowMark).IgnoreInput(true)
+				})
+			}
 		case agent != nil:
 			if src := agentLogoSource(agent.Kind, tk); src != nil {
 				mark(func() {
@@ -1151,6 +1158,20 @@ func (w *workspace) sessionRow(c *ui.Context, tk tokens, pr *project, s *session
 // it, else its branch, its agent when one runs there, or the terminal title.
 // The manual name comes first, so an agent renaming the branch or the title
 // cannot change a name the user set.
+// sessionHasSweetApp reports whether any pane of the session is a native
+// Sweet App pane, so the sidebar uses the Sweet mark and title.
+func (s *session) sweetApp() *pane {
+	if s == nil || s.Root == nil {
+		return nil
+	}
+	for _, p := range s.Root.panes() {
+		if p != nil && p.sweet != nil {
+			return p
+		}
+	}
+	return nil
+}
+
 func sessionLabel(s *session) string {
 	if s.Label != "" {
 		return s.Label
