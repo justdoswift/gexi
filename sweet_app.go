@@ -1695,7 +1695,6 @@ func (a *sweetApp) finalizeTurn() {
 	a.turnSpeed, a.turnSpeedOK = 0, false
 	a.turnUsage = sweetTurnUsage{}
 	a.toolStarts = nil
-	a.toEnd = true
 }
 
 // handle applies one Pi record to the pane's state. Main thread.
@@ -1748,7 +1747,6 @@ func (a *sweetApp) handle(rec piRecord) {
 				a.stream.Text = sweetAppendTurnText(a.turnText, a.streaming)
 				a.stream.doc = nil
 				a.stream.source = nil
-				a.toEnd = true
 			}
 		}
 	case "message_end":
@@ -1782,7 +1780,6 @@ func (a *sweetApp) handle(rec piRecord) {
 		a.stream.Text = a.turnText
 		a.stream.doc = nil
 		a.stream.source = nil
-		a.toEnd = true
 		if msg.Provider != "" {
 			a.turnUsage.Provider = msg.Provider
 		}
@@ -1897,7 +1894,6 @@ func (a *sweetApp) handle(rec piRecord) {
 		}
 		a.busy = false
 		a.status = ""
-		a.toEnd = true
 	case "extension_ui_request":
 		if a.rpc != nil && (rec.Method == "select" || rec.Method == "confirm" || rec.Method == "input" || rec.Method == "editor") {
 			_ = a.rpc.AnswerExtension(rec.ID, map[string]any{"cancelled": true})
@@ -1940,7 +1936,15 @@ func sweetAppAccent(c *ui.Context, tk tokens) ui.Color {
 	return tk.SystemAccent
 }
 
-func sweetAppMeasure() float32 { return 760 }
+// Sweet App prose reads as prose, not terminal output: the system's sans
+// (SF Pro Text / PingFang SC) at 15 with a generous leading, and a reading
+// column that follows the size. Code blocks stay in the terminal's mono.
+const (
+	sweetAppReadingSize float32 = 15
+	sweetAppReadingFont         = "system-ui, PingFang SC, sans-serif"
+)
+
+func sweetAppMeasure() float32 { return sweetAppReadingSize * 46.7 }
 
 const sweetTextShimmerPeriod = 1600 * time.Millisecond
 
@@ -1993,9 +1997,7 @@ func sweetAppSurface(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 // chrome, a lifted paper chip with the app's hairline otherwise.
 func sweetAppChip(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 	if liquid(c) {
-		// A quiet control on glass, as the dialog's quiet button: a thin ink
-		// wash and hairline, not an opaque block.
-		return e.Background(tk.Foreground.Alpha(0.07)).Border(1, tk.Foreground.Alpha(0.12))
+		return e.Material(noticeGlass(tk))
 	}
 	return lit(lifted(e.Background(tk.Background), tk), tk)
 }
@@ -2003,8 +2005,8 @@ func sweetAppChip(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a := p.sweet
 	a.ensureStarted()
-	size := w.replyReaderSize()
-	family := w.replyReaderFont()
+	size := sweetAppReadingSize
+	family := sweetAppReadingFont
 	// Follow the end while the view sits at it, or a message just asked to:
 	// the container clamps Y to the new frame's MaxY, and a growing reply or
 	// a newly sent message keeps pulling it down. Scrolling up leaves it.
@@ -2460,6 +2462,9 @@ func (w *workspace) sweetAppMessageImage(c *ui.Context, tk tokens, img sweetMess
 		}
 		width, height := prev.w*scale, prev.h*scale
 		el := ui.Image(c, prev.src).Width(width).Height(height).Radius(12).Fit(ui.Contain).IgnoreInput(true)
+		if liquid(c) {
+			el = el.Material(noticeGlass(tk))
+		}
 		if img.Name != "" {
 			el = el.Tooltip(img.Name)
 		}
@@ -2516,8 +2521,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					})
 				}
 				if strings.TrimSpace(m.Text) != "" {
-					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.45).TextColor(tk.Foreground).Children(func() {
-						replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground})
+					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.6).TextColor(tk.Foreground).Children(func() {
+						replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground, reading: true})
 					})
 				}
 			})
@@ -2560,12 +2565,13 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						TextColor(tk.MutedForeground).SingleLine()
 				}
 			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+			if hasContent && !m.Collapsed {
+				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+					reading: true, lineHeight: 1.65, paraGap: 13}, true)
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(4, 0, 6, 0).Children(func() {
 				loading.BouncingDots(c, loading.Options{Size: 12, Color: tk.MutedForeground}).IgnoreInput(true)
 			})
-			if hasContent && !m.Collapsed {
-				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true}, true)
-			}
 		})
 		return
 	}
@@ -2588,7 +2594,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		})
 		if hasContent && !m.Collapsed {
 			ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
-			replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true}, true)
+			replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+				reading: true, lineHeight: 1.65, paraGap: 13}, true)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(10, 0, 0, 0).Children(func() {
 				ui.Spacer(c)
 				w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
@@ -2635,6 +2642,27 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 	measure := sweetAppMeasure()
 	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
+			// While the reader is scrolled up from the end, a small centered
+			// button over the editor returns to the bottom and resumes
+			// following the reply.
+			if a.scroll.MaxY > 0 && a.scroll.Y < a.scroll.MaxY-0.5 {
+				ui.Row(c).FillWidth().Justify(ui.Center).Margin(0, 0, 8, 0).Children(func() {
+					b := ui.ButtonBase(c).Width(28).Height(28).Radius(14).Center().
+						Cursor(ui.CursorPointer).Tooltip(locales.SweetAppScrollToBottom()).
+						Label(locales.SweetAppScrollToBottom()).OnClick(func() {
+						a.toEnd = true
+						w.invalidate()
+					})
+					b = sweetAppChip(c, b, tk)
+					b = hoverWash(c, b, tk)
+					b = pressFeedback(b)
+					b.Children(func() {
+						if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+							ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+						}
+					})
+				})
+			}
 			var in ui.Element
 			card := ui.Column(c).FillWidth().Gap(4).Padding(16, 18, 12, 18).Radius(22)
 			card.Children(func() {
@@ -2679,7 +2707,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					})
 				}
 				in = ui.TextAreaBase(c, &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
-					Font(family).FontSize(size).LineHeight(1.45).Padding(2, 2).Radius(10).
+					Font(family).FontSize(size).LineHeight(1.5).Padding(2, 2).Radius(10).
 					Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
 					TextColor(tk.Foreground)
 				if p.ID == ws.FocusedPane && (!a.focusedOnce || a.wantFocus) {
@@ -2792,7 +2820,8 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						a.wantFocus = true
 						w.invalidate()
 					})
-					if a.busy {
+					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0) && a.started && a.rpc != nil
+					if a.busy && !ready {
 						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
 							Cursor(ui.CursorPointer).Label(locales.SweetAppStop()).OnClick(a.abort)
 						if glassChrome() && liquid(c) {
@@ -2808,33 +2837,37 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						b.Children(func() {
 							ui.Box(c).Width(10).Height(10).Radius(2).Background(tk.Foreground)
 						})
-					}
-					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0) && a.started && a.rpc != nil
-					b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
-						Cursor(ui.CursorPointer).Label(locales.SweetAppSend()).Disabled(!ready).
-						OnClick(func() { a.submit(a.draft) })
-					if ready {
-						glyph := ui.RGB(255, 255, 255)
-						if glassChrome() && liquid(c) {
-							b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
-							b = hoverWash(c, b, tk)
-							glyph = accent
-						} else {
-							fill := accent
-							if b.Hovered() {
-								fill = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
-							}
-							b = b.Background(fill)
-						}
-						b = pressFeedback(b)
-						b.Children(func() {
-							ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(glyph)
-						})
 					} else {
-						b = b.Background(tk.Foreground.Alpha(0.06))
-						b.Children(func() {
-							ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(tk.MutedForeground.Alpha(0.6))
-						})
+						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
+							Cursor(ui.CursorPointer).Label(locales.SweetAppSend()).Disabled(!ready).
+							OnClick(func() { a.submit(a.draft) })
+						if ready {
+							glyph := ui.RGB(255, 255, 255)
+							if glassChrome() && liquid(c) {
+								b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
+								b = hoverWash(c, b, tk)
+								glyph = accent
+							} else {
+								fill := accent
+								if b.Hovered() {
+									fill = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
+								}
+								b = b.Background(fill)
+							}
+							b = pressFeedback(b)
+							b.Children(func() {
+								ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(glyph)
+							})
+						} else {
+							if liquid(c) {
+								b = b.Material(noticeGlass(tk))
+							} else {
+								b = b.Background(tk.Foreground.Alpha(0.06))
+							}
+							b.Children(func() {
+								ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(tk.MutedForeground.Alpha(0.6))
+							})
+						}
 					}
 				})
 			})

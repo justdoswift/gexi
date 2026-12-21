@@ -617,6 +617,7 @@
   "sweetAppGreeting": "What can Sweet help you with today?",
   "sweetAppGreetingSub": "It reads code, edits files, runs tests, and asks before important actions.",
   "sweetAppSend": "Send",
+  "sweetAppScrollToBottom": "Scroll to bottom",
   "sweetAppStop": "Stop",
   "sweetAppHint": "Enter to send · Shift+Enter for a new line",
   "sweetAppPlan": "Plan",

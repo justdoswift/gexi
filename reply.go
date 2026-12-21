@@ -611,6 +611,12 @@ type replyStyle struct {
 	// syntax turns on source colouring (chroma for fenced code, semantic
 	// colours for inline code) the way Sweet's own markdown renderer does.
 	syntax bool
+	// reading marks prose set in a proportional reading font: it takes no
+	// terminal grid correction or kern=0, and uses lineHeight and paraGap
+	// when they are set.
+	reading    bool
+	lineHeight float32
+	paraGap    float32
 }
 
 // replyEmphasisFont returns the family a weighted run should use. The
@@ -706,6 +712,7 @@ func replyHeading(c *ui.Context, tk tokens, source []byte, n *ast.Heading, base 
 	el.Children(func() {
 		replyInlineChildren(c, tk, source, n, replyStyle{
 			size: size, family: family, weight: weight, color: tk.Foreground,
+			reading: base.reading, lineHeight: base.lineHeight, paraGap: base.paraGap,
 		})
 	})
 }
@@ -722,13 +729,21 @@ func replyParagraph(c *ui.Context, tk tokens, source []byte, n ast.Node, base re
 	if style.color.A == 0 {
 		style.color = tk.Foreground
 	}
+	lh := style.lineHeight
+	if lh <= 0 {
+		lh = 1.6
+	}
 	el := ui.RichText(c).FontSize(style.size).TextColor(style.color).
-		LineHeight(1.6)
+		LineHeight(lh)
 	if style.family != "" {
 		el = el.Font(style.family)
 	}
 	if _, tight := n.Parent().(*ast.ListItem); !tight {
-		el = el.Margin(0, 0, 8, 0)
+		gap := style.paraGap
+		if gap <= 0 {
+			gap = 8
+		}
+		el = el.Margin(0, 0, gap, 0)
 	}
 	if style.weight > 0 {
 		el.FontWeight(style.weight)
@@ -779,9 +794,16 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 		}
 	}
 	markerLabel := func(label string, color ui.Color) {
-		el := ui.Text(c, label).FontSize(size).LineHeight(1.6).TextColor(color)
+		lh := base.lineHeight
+		if lh <= 0 {
+			lh = 1.6
+		}
+		el := ui.Text(c, label).FontSize(size).LineHeight(lh).TextColor(color)
 		if base.family != "" {
-			el = el.Font(base.family).FontFeatures("kern=0")
+			el = el.Font(base.family)
+			if !base.reading {
+				el = el.FontFeatures("kern=0")
+			}
 		}
 	}
 	number := n.Start
@@ -1176,7 +1198,7 @@ func replyTable(c *ui.Context, tk tokens, source []byte, n *gast.Table, base rep
 						el.Children(func() {
 							replyInlineChildren(c, tk, source, tc, replyStyle{
 								size: size, family: base.family, weight: weight,
-								color: tk.Foreground,
+								color: tk.Foreground, reading: base.reading,
 							})
 						})
 					})
@@ -1339,7 +1361,7 @@ func replyInlineText(c *ui.Context, value string, style replyStyle) {
 	if value == "" {
 		return
 	}
-	grid := style.code || style.family != ""
+	grid := style.code || style.family != "" && !style.reading
 	if !grid || !hasUniformWide(value) {
 		replyInlineTextRun(c, value, style, 0)
 		return
@@ -1409,7 +1431,7 @@ func replyInlineTextRun(c *ui.Context, value string, style replyStyle, spacing f
 			el = el.TextBackground(style.codeBg)
 		}
 	}
-	if style.code || style.family != "" {
+	if style.code || style.family != "" && !style.reading {
 		el = el.FontFeatures("kern=0")
 	}
 	if spacing != 0 {

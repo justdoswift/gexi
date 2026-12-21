@@ -608,6 +608,7 @@
   "sweetAppGreeting": "想让 Sweet 帮你做点什么？",
   "sweetAppGreetingSub": "它会读代码、改文件、跑测试，重要操作先向你确认。",
   "sweetAppSend": "发送",
+  "sweetAppScrollToBottom": "回到底部",
   "sweetAppStop": "停止",
   "sweetAppHint": "Enter 发送 · Shift+Enter 换行",
   "sweetAppPlan": "计划",

@@ -6284,6 +6284,16 @@ func (msgs Messages) SweetAppSend() string {
 	return Catalog.Format(msgs.locale, "sweetAppSend", nil)
 }
 
+// SweetAppScrollToBottom says "Scroll to bottom"
+// in the language the app shows.
+func SweetAppScrollToBottom() string { return In(i18n.Locale()).SweetAppScrollToBottom() }
+
+// SweetAppScrollToBottom says "Scroll to bottom"
+// in the language of msgs.
+func (msgs Messages) SweetAppScrollToBottom() string {
+	return Catalog.Format(msgs.locale, "sweetAppScrollToBottom", nil)
+}
+
 // SweetAppStop says "Stop"
 // in the language the app shows.
 func SweetAppStop() string { return In(i18n.Locale()).SweetAppStop() }
