@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 // idleSessionSleepAfter is how long a hidden session may sit quiet before it
@@ -35,14 +37,52 @@ func (w *workspace) sleepIdleSessions(now time.Time) {
 	if w == nil || w.quitting {
 		return
 	}
+	changed := false
 	for _, pr := range w.Projects {
 		for _, s := range pr.Sessions {
 			if s == nil || s.ID == w.SelectedSession {
 				continue
 			}
-			w.sleepIdleSession(s, now)
+			if w.sleepIdleSession(s, now, false) {
+				changed = true
+			}
 		}
 	}
+	if changed {
+		w.invalidate()
+		w.scheduleSave()
+		releaseGoHeap()
+	}
+}
+
+// reclaimIdleMemory puts every hidden session with no running agent turn,
+// subagent or foreground command to sleep now, ignoring the idle delay. It is
+// the manual reclaim button in the resource usage popover.
+func (w *workspace) reclaimIdleMemory() bool {
+	if w == nil || w.quitting {
+		return false
+	}
+	now := time.Now()
+	changed := false
+	for _, pr := range w.Projects {
+		for _, s := range pr.Sessions {
+			if s == nil || s.ID == w.SelectedSession {
+				continue
+			}
+			if w.sleepIdleSession(s, now, true) {
+				changed = true
+			}
+		}
+	}
+	if changed {
+		w.invalidate()
+		w.scheduleSave()
+		releaseGoHeap()
+		w.flash(locales.ResourceReclaimed())
+	} else {
+		w.flash(locales.ResourceReclaimNone())
+	}
+	return changed
 }
 
 // sessionOutputTotal sums the live terminal output of a session, so the
@@ -64,9 +104,9 @@ func (w *workspace) sessionOutputTotal(s *session) int64 {
 // sleepIdleSession puts one hidden session to sleep when every pane is
 // dormant-safe: no agent turn, subagent, foreground command or worktree
 // operation is running, and the session has been unused for the full period.
-func (w *workspace) sleepIdleSession(s *session, now time.Time) {
+func (w *workspace) sleepIdleSession(s *session, now time.Time, force bool) bool {
 	if s == nil || s.Root == nil || s.remote != nil {
-		return
+		return false
 	}
 	panes := s.Root.panes()
 	live := 0
@@ -76,12 +116,12 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time) {
 		}
 	}
 	if live == 0 {
-		return
+		return false
 	}
-	if s.lastActive.IsZero() {
+	if s.lastActive.IsZero() && !force {
 		s.lastActive = now
 		s.idleOutput = w.sessionOutputTotal(s)
-		return
+		return false
 	}
 	if out := w.sessionOutputTotal(s); out != s.idleOutput {
 		s.idleOutput = out
@@ -99,10 +139,10 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time) {
 	}
 	if busy {
 		s.lastActive = now
-		return
+		return false
 	}
-	if now.Sub(s.lastActive) < w.idleSessionSleepAfter() {
-		return
+	if !force && now.Sub(s.lastActive) < w.idleSessionSleepAfter() {
+		return false
 	}
 	for _, p := range panes {
 		if p != nil && !p.dormant && p.remote == nil {
@@ -110,9 +150,7 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time) {
 		}
 	}
 	s.idleOutput = 0
-	w.invalidate()
-	w.scheduleSave()
-	releaseGoHeap()
+	return true
 }
 
 // busyForSleep reports whether a pane has work that must not be interrupted

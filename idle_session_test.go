@@ -175,3 +175,36 @@ func TestIdleSessionSleepSettingDefaultsAndClamps(t *testing.T) {
 		}
 	}
 }
+
+func TestReclaimIdleMemorySleepsHiddenIdleImmediatelyAndSkipsBusy(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	base := time.Now()
+	hidden := &pane{ID: "hidden", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"}, initialDir: t.TempDir(), conn: newPTYConn(), ws: w}
+	busyPane := &pane{
+		ID: "busy", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"},
+		initialDir: t.TempDir(), conn: newPTYConn(), ws: w,
+		agent: &agentDetection{Kind: agentClaude}, activity: &agentActivity{State: activityWorking},
+	}
+	shown := &pane{ID: "shown", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"}, initialDir: t.TempDir(), conn: newPTYConn(), ws: w}
+	hiddenSession := &session{ID: "hidden", Root: leaf(hidden), lastActive: base}
+	busySession := &session{ID: "busy", Root: leaf(busyPane), lastActive: base}
+	shownSession := &session{ID: "shown", Root: leaf(shown), lastActive: base}
+	w.Projects = []*project{{ID: "pr", Dir: t.TempDir(), Sessions: []*session{hiddenSession, busySession, shownSession}}}
+	w.SelectedSession = "shown"
+	if !w.reclaimIdleMemory() {
+		t.Fatal("reclaimIdleMemory reported nothing reclaimed")
+	}
+	if !hidden.dormant {
+		t.Fatal("hidden idle session was not reclaimed immediately")
+	}
+	if busyPane.dormant {
+		t.Fatal("session with a working agent was reclaimed")
+	}
+	if shown.dormant {
+		t.Fatal("selected session was reclaimed")
+	}
+	if w.reclaimIdleMemory() {
+		t.Fatal("second reclaim should not sleep anything")
+	}
+}

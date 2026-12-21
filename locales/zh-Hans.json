@@ -582,5 +582,8 @@
   "resourceNoTerminals": "没有运行中的终端",
   "resourceTotal": "合计",
   "resourceFailed": "无法读取进程占用",
-  "resourceNote": "内存为物理占用；CPU 100% 为单核满载。"
+  "resourceNote": "内存为物理占用；CPU 100% 为单核满载。",
+  "resourceReclaim": "回收空闲内存",
+  "resourceReclaimed": "已释放空闲会话内存",
+  "resourceReclaimNone": "没有可回收的空闲会话"
 }

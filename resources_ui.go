@@ -64,7 +64,7 @@ func (w *workspace) resourcePanel(c *ui.Context, tk tokens) {
 		}
 		resourceTotalStrip(c, tk, m)
 		resourceProcesses(c, tk, m)
-		resourceFooter(c, tk)
+		w.resourceFooter(c, tk)
 	})
 }
 
@@ -261,12 +261,14 @@ func resourceCPURatio(p float64) float32 {
 	return float32(ratio)
 }
 
-func resourceFooter(c *ui.Context, tk tokens) {
+func (w *workspace) resourceFooter(c *ui.Context, tk tokens) {
 	ui.Column(c).FillWidth().Children(func() {
 		ui.Box(c).FillWidth().Height(1).Background(tk.Border)
-		ui.Column(c).FillWidth().Padding(10, resourceInset, 12, resourceInset).Children(func() {
+		ui.Row(c).FillWidth().Padding(10, resourceInset, 10, resourceInset).
+			AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Text(c, locales.ResourceNote()).FontSize(12).TextColor(tk.MutedForeground).
-				LineHeight(1.5).Width(0).MinWidthPercent(100)
+				LineHeight(1.5).Shrink(1).Grow(1)
+			outlineButton(c, tk, locales.ResourceReclaim(), func() { w.reclaimIdleMemory() })
 		})
 	})
 }

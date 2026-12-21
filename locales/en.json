@@ -591,5 +591,8 @@
   "resourceNoTerminals": "No running terminals",
   "resourceTotal": "Total",
   "resourceFailed": "Could not read process usage",
-  "resourceNote": "Memory is physical footprint; CPU 100% means one core is fully busy."
+  "resourceNote": "Memory is physical footprint; CPU 100% means one core is fully busy.",
+  "resourceReclaim": "Free idle memory",
+  "resourceReclaimed": "Freed idle session memory",
+  "resourceReclaimNone": "No idle sessions to reclaim"
 }

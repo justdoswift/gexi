@@ -194,6 +194,7 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 		locales.ResourceTerminals(), "1", "201 MB", "15.0%",
 		"claude",
 		locales.ResourceNote(),
+		locales.ResourceReclaim(),
 	} {
 		if !tester.HasText(want) {
 			t.Errorf("popover does not show %q; texts = %q", want, tester.Texts())

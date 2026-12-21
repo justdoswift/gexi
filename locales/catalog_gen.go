@@ -6015,3 +6015,33 @@ func ResourceNote() string { return In(i18n.Locale()).ResourceNote() }
 func (msgs Messages) ResourceNote() string {
 	return Catalog.Format(msgs.locale, "resourceNote", nil)
 }
+
+// ResourceReclaim says "Free idle memory"
+// in the language the app shows.
+func ResourceReclaim() string { return In(i18n.Locale()).ResourceReclaim() }
+
+// ResourceReclaim says "Free idle memory"
+// in the language of msgs.
+func (msgs Messages) ResourceReclaim() string {
+	return Catalog.Format(msgs.locale, "resourceReclaim", nil)
+}
+
+// ResourceReclaimed says "Freed idle session memory"
+// in the language the app shows.
+func ResourceReclaimed() string { return In(i18n.Locale()).ResourceReclaimed() }
+
+// ResourceReclaimed says "Freed idle session memory"
+// in the language of msgs.
+func (msgs Messages) ResourceReclaimed() string {
+	return Catalog.Format(msgs.locale, "resourceReclaimed", nil)
+}
+
+// ResourceReclaimNone says "No idle sessions to reclaim"
+// in the language the app shows.
+func ResourceReclaimNone() string { return In(i18n.Locale()).ResourceReclaimNone() }
+
+// ResourceReclaimNone says "No idle sessions to reclaim"
+// in the language of msgs.
+func (msgs Messages) ResourceReclaimNone() string {
+	return Catalog.Format(msgs.locale, "resourceReclaimNone", nil)
+}
