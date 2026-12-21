@@ -168,6 +168,14 @@ type sweetApp struct {
 	errText  string
 	rpc      *piClient
 
+	// sessionID/sessionFile name the Pi session this pane resumes, persisted
+	// with the transcript so sleep and app restarts continue the same chat.
+	sessionID   string
+	sessionFile string
+	persist     bool
+	// gen invalidates callbacks from an older Pi process after sleep/close.
+	gen uint64
+
 	msgs        []paneMessage
 	stream      paneMessage
 	streaming   string
@@ -231,7 +239,14 @@ type sweetApp struct {
 }
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
-	return &sweetApp{ws: ws, pane: p}
+	a := &sweetApp{ws: ws, pane: p}
+	if p != nil {
+		if p.ID == "" {
+			p.ID = newID()
+		}
+		a.sessionID = p.ID
+	}
+	return a
 }
 
 func newSweetAppPane(ws *workspace, id, dir string) *pane {
@@ -248,6 +263,8 @@ func newSweetAppPane(ws *workspace, id, dir string) *pane {
 		ws:         ws,
 	}
 	p.sweet = newSweetApp(ws, p)
+	p.sweet.persist = true
+	p.sweet.loadHistory()
 	return p
 }
 
@@ -285,16 +302,37 @@ func (a *sweetApp) ensureStarted() {
 }
 
 func (a *sweetApp) start() {
-	if a.starting || a.started {
+	if a == nil || a.starting || a.started {
 		return
 	}
+	if a.rpc != nil {
+		old := a.rpc
+		a.rpc = nil
+		go func() { _ = old.Close() }()
+	}
+	if !sweetSessionIDValid(a.sessionID) && a.pane != nil && sweetSessionIDValid(a.pane.ID) {
+		a.sessionID = a.pane.ID
+	}
+	a.gen++
+	gen := a.gen
 	a.starting = true
 	a.errText = ""
 	dir := a.pane.dir()
+	sessionID, sessionFile := a.sessionID, a.sessionFile
 	w := a.ws
+	if w == nil {
+		a.starting = false
+		return
+	}
 	go func() {
-		rpc, err := startPiClient(dir)
+		rpc, err := startPiClient(dir, sessionID, sessionFile)
 		w.onMain(func() {
+			if a.gen != gen {
+				if rpc != nil {
+					go func() { _ = rpc.Close() }()
+				}
+				return
+			}
 			a.starting = false
 			if err != nil {
 				a.errText = err.Error()
@@ -305,88 +343,124 @@ func (a *sweetApp) start() {
 			a.started = true
 			a.exited = false
 			w.invalidate()
-			go a.loadState()
-			go a.pump()
+			go a.loadState(gen, rpc)
+			go a.pump(gen, rpc)
 		})
 	}()
 }
 
 func (a *sweetApp) retry() {
-	if a.starting {
+	if a == nil || a.starting {
 		return
 	}
-	a.started = false
-	a.exited = false
+	a.stop()
 	a.errText = ""
 	a.start()
 }
 
-func (a *sweetApp) loadState() {
-	rpc := a.rpc
+type sweetPiState struct {
+	Model *struct {
+		ID            string `json:"id"`
+		Name          string `json:"name"`
+		Provider      string `json:"provider"`
+		ContextWindow int    `json:"contextWindow"`
+	} `json:"model"`
+	SessionName string `json:"sessionName"`
+	SessionID   string `json:"sessionId"`
+	SessionFile string `json:"sessionFile"`
+}
+
+func fetchSweetPiState(ctx context.Context, rpc *piClient) (*sweetPiState, error) {
+	if rpc == nil {
+		return nil, fmt.Errorf("no pi session")
+	}
+	resp, err := rpc.Call(ctx, map[string]any{"type": "get_state"})
+	if err != nil {
+		return nil, err
+	}
+	if !resp.Success {
+		if resp.Error != "" {
+			return nil, fmt.Errorf("%s", resp.Error)
+		}
+		return nil, fmt.Errorf("get_state failed")
+	}
+	var state sweetPiState
+	if json.Unmarshal(resp.Data, &state) != nil {
+		return nil, fmt.Errorf("invalid state")
+	}
+	if state.Model == nil {
+		return nil, fmt.Errorf("missing model")
+	}
+	return &state, nil
+}
+
+func (a *sweetApp) loadState(gen uint64, rpc *piClient) {
 	if rpc == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	resp, err := rpc.Call(ctx, map[string]any{"type": "get_state"})
-	if err != nil || !resp.Success {
-		return
-	}
-	var state struct {
-		Model *struct {
-			ID            string `json:"id"`
-			Name          string `json:"name"`
-			Provider      string `json:"provider"`
-			ContextWindow int    `json:"contextWindow"`
-		} `json:"model"`
-		SessionName string `json:"sessionName"`
-	}
-	if json.Unmarshal(resp.Data, &state) != nil || state.Model == nil {
+	state, err := fetchSweetPiState(ctx, rpc)
+	if err != nil {
 		return
 	}
 	rawName := state.Model.Name
 	model, window := sweetModelDisplayName(rawName, state.Model.ID), state.Model.ContextWindow
 	vendor := sweetModelVendor(state.Model.Provider, state.Model.ID, rawName)
 	w := a.ws
-	if w.win == nil {
+	if w == nil || w.win == nil {
 		return
 	}
 	w.onMain(func() {
+		if a.gen != gen || a.rpc != rpc {
+			return
+		}
 		a.model = model
 		a.modelID = state.Model.ID
 		a.modelProvider = state.Model.Provider
 		a.modelVendor = vendor
 		a.contextWindow = window
-		if state.SessionName != "" {
-			a.sessionName = state.SessionName
+		a.sessionName = state.SessionName
+		if sweetSessionIDValid(state.SessionID) {
+			a.sessionID = state.SessionID
 		}
+		a.sessionFile = state.SessionFile
+		a.saveHistory()
 		w.invalidate()
+		a.prefetchModels(gen, rpc)
+		a.prefetchCommands(gen, rpc)
 	})
-	a.prefetchModels()
-	a.prefetchCommands()
 }
 
-func (a *sweetApp) pump() {
-	rpc := a.rpc
+func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 	w := a.ws
+	if rpc == nil {
+		return
+	}
 	for {
 		select {
 		case rec, ok := <-rpc.Events():
 			if !ok {
 				return
 			}
-			if w.win == nil {
+			if w == nil || w.win == nil {
 				continue
 			}
 			w.onMain(func() {
+				if a.gen != gen || a.rpc != rpc {
+					return
+				}
 				a.handle(rec)
 				w.invalidate()
 			})
 		case <-rpc.Done():
-			if w.win == nil {
+			if w == nil || w.win == nil {
 				return
 			}
 			w.onMain(func() {
+				if a.gen != gen || a.rpc != rpc {
+					return
+				}
 				if strings.TrimSpace(a.streaming) != "" {
 					a.turnText = sweetAppendTurnText(a.turnText, a.streaming)
 					a.streaming = ""
@@ -394,12 +468,14 @@ func (a *sweetApp) pump() {
 				if a.turnText != "" {
 					a.finalizeTurn()
 				}
+				a.rpc = nil
 				a.exited = true
 				a.busy = false
 				a.status = ""
 				if a.errText == "" {
 					a.errText = strings.TrimSpace(rpc.stderrText())
 				}
+				a.saveHistory()
 				w.invalidate()
 			})
 			return
@@ -408,11 +484,11 @@ func (a *sweetApp) pump() {
 }
 
 func (a *sweetApp) close() {
-	if a == nil || a.rpc == nil {
+	if a == nil {
 		return
 	}
-	rpc := a.rpc
-	go func() { _ = rpc.Close() }()
+	a.saveHistory()
+	a.stop()
 }
 
 func (a *sweetApp) isEmpty() bool {
@@ -681,8 +757,7 @@ func (a *sweetApp) toggleModelPicker() {
 
 // prefetchModels warms the selector's model list once the pane has started,
 // so the first open is instant instead of waiting on an RPC round trip.
-func (a *sweetApp) prefetchModels() {
-	rpc := a.rpc
+func (a *sweetApp) prefetchModels(gen uint64, rpc *piClient) {
 	if rpc == nil {
 		return
 	}
@@ -704,6 +779,9 @@ func (a *sweetApp) prefetchModels() {
 			return
 		}
 		w.onMain(func() {
+			if a.gen != gen || a.rpc != rpc {
+				return
+			}
 			a.models = data.Models
 			if a.modelOpen {
 				a.modelLoading = false
@@ -876,8 +954,7 @@ func sweetSlashBuiltins() []sweetSlashCommand {
 
 // prefetchCommands refreshes the palette with Pi's extension, prompt-template
 // and skill commands alongside the built-ins.
-func (a *sweetApp) prefetchCommands() {
-	rpc := a.rpc
+func (a *sweetApp) prefetchCommands(gen uint64, rpc *piClient) {
 	if rpc == nil {
 		return
 	}
@@ -916,6 +993,9 @@ func (a *sweetApp) prefetchCommands() {
 			return
 		}
 		w.onMain(func() {
+			if a.gen != gen || a.rpc != rpc {
+				return
+			}
 			a.slashExtra = extra
 			w.invalidate()
 		})
@@ -1014,6 +1094,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 		if rpc == nil {
 			return
 		}
+		gen := a.gen
 		w := a.ws
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1031,7 +1112,13 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				w.onMain(func() { w.flash(locales.SweetAppError() + msg) })
 				return
 			}
+			sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+			state, _ := fetchSweetPiState(sctx, rpc)
+			scancel()
 			w.onMain(func() {
+				if a.gen != gen || a.rpc != rpc {
+					return
+				}
 				a.msgs = nil
 				a.stream = paneMessage{Agent: agentSweet}
 				a.streaming = ""
@@ -1041,6 +1128,14 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				a.files = nil
 				a.fileSet = nil
 				a.contextTokens = 0
+				if state != nil {
+					if sweetSessionIDValid(state.SessionID) {
+						a.sessionID = state.SessionID
+					}
+					a.sessionFile = state.SessionFile
+					a.sessionName = state.SessionName
+				}
+				a.saveHistory()
 				a.toEnd = true
 				w.flash(locales.SweetAppSlashNewDone())
 				w.invalidate()
@@ -1343,6 +1438,7 @@ func (a *sweetApp) submit(text string) {
 		promptText += ctx
 	}
 	a.msgs = append(a.msgs, paneMessage{FromUser: true, Agent: agentSweet, Text: display, At: time.Now()})
+	a.saveHistory()
 	a.modelOpen = false
 	a.modelSeq++
 	a.turnStart = time.Now()
@@ -1497,6 +1593,7 @@ func (a *sweetApp) finalizeTurn() {
 		}
 		msg := paneMessage{Agent: agentSweet, Text: text, At: time.Now(), Elapsed: elapsed, SweetMeta: meta}
 		a.msgs = append(a.msgs, msg)
+		a.saveHistory()
 	}
 	a.turnText = ""
 	a.streaming = ""
@@ -2052,6 +2149,7 @@ func (w *workspace) sweetAppFork(a *sweetApp, m *paneMessage) {
 	if rpc == nil || a.busy {
 		return
 	}
+	gen := a.gen
 	idx := -1
 	for i := range a.msgs {
 		if &a.msgs[i] == m {
@@ -2083,8 +2181,30 @@ func (w *workspace) sweetAppFork(a *sweetApp, m *paneMessage) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		fail := func(msg string) {
+			sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+			state, _ := fetchSweetPiState(sctx, rpc)
+			scancel()
 			w.onMain(func() {
-				w.flash(locales.SweetAppForkFailed() + msg)
+				if a.gen != gen || a.rpc != rpc {
+					return
+				}
+				if userIdx+1 <= len(a.msgs) {
+					a.msgs = append([]paneMessage(nil), a.msgs[:userIdx+1]...)
+				}
+				a.streaming = ""
+				a.turnText = ""
+				a.stream = paneMessage{Agent: agentSweet}
+				if state != nil {
+					if sweetSessionIDValid(state.SessionID) {
+						a.sessionID = state.SessionID
+					}
+					a.sessionFile = state.SessionFile
+					a.sessionName = state.SessionName
+				}
+				a.saveHistory()
+				a.toEnd = true
+				w.flash(locales.SweetAppForkDone())
+				w.invalidate()
 			})
 		}
 		resp, err := rpc.Call(ctx, map[string]any{"type": "get_fork_messages"})
@@ -2171,7 +2291,9 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).
 				Background(sweetAppAccent(c, tk).Alpha(alpha))
 			bubble.Children(func() {
-				ui.Text(c, m.Text).Font(family).FontSize(size).LineHeight(1.45).TextColor(tk.Foreground)
+				ui.RichText(c).Font(family).FontSize(size).LineHeight(1.45).TextColor(tk.Foreground).Children(func() {
+					replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground})
+				})
 			})
 			if !m.At.IsZero() {
 				ui.Row(c).AlignItems(ui.Center).Gap(6).Margin(7, 4, 0, 0).Children(func() {

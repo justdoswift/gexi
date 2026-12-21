@@ -38,7 +38,7 @@ done
 	}
 	t.Setenv("SWEET_PI", script)
 
-	client, err := startPiClient(t.TempDir())
+	client, err := startPiClient(t.TempDir(), "sweet-roundtrip", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,5 +76,63 @@ done
 	}
 	if delta.String() != "你好" {
 		t.Fatalf("delta = %q", delta.String())
+	}
+}
+
+// TestStartPiClientSessionArgs checks that a pane resumes by explicit session
+// file when it exists, else by the stable session id.
+func TestStartPiClientSessionArgs(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
+	t.Setenv("SWEET_PI", "")
+
+	script := filepath.Join(t.TempDir(), "fake-pi")
+	body := `#!/bin/sh
+printf '%s\n' "$@" > "$SWEET_PI_ARGS_FILE"
+cat >/dev/null
+`
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SWEET_PI", script)
+
+	argsFile := filepath.Join(t.TempDir(), "args-id")
+	t.Setenv("SWEET_PI_ARGS_FILE", argsFile)
+	c, err := startPiClient(t.TempDir(), "sweet-session-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+	data, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "--session-id\nsweet-session-1\n") {
+		t.Fatalf("startPiClient args = %q, want --session-id", data)
+	}
+	if strings.Contains(string(data), "--session\n") {
+		t.Fatalf("startPiClient passed --session unexpectedly: %q", data)
+	}
+
+	sessionFile := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(sessionFile, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	argsFile2 := filepath.Join(t.TempDir(), "args-file")
+	t.Setenv("SWEET_PI_ARGS_FILE", argsFile2)
+	c2, err := startPiClient(t.TempDir(), "sweet-session-1", sessionFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c2.Close()
+	data, err = os.ReadFile(argsFile2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "--session\n"+sessionFile+"\n") {
+		t.Fatalf("startPiClient args = %q, want --session file", data)
+	}
+	if strings.Contains(string(data), "--session-id") {
+		t.Fatalf("startPiClient passed both session flags: %q", data)
 	}
 }

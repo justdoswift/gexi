@@ -735,6 +735,34 @@ func listTask(li *ast.ListItem) (checked, ok bool) {
 // the item's own column, so its markers step in with the content.
 func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyStyle) {
 	ordered := n.IsOrdered()
+	size := base.size
+	if size <= 0 {
+		size = 13
+	}
+	// The gutter fits the widest marker at the body's size. A marker shares
+	// the paragraph's font, size and line height so its baseline sits with the
+	// first line instead of riding above it.
+	markerW := float32(18)
+	if ordered {
+		items := 0
+		for item := n.FirstChild(); item != nil; item = item.NextSibling() {
+			if _, ok := item.(*ast.ListItem); ok {
+				items++
+			}
+		}
+		if items > 0 {
+			widest := fmt.Sprintf("%d.", n.Start+items-1)
+			if need := size * 0.65 * float32(utf8.RuneCountInString(widest)); need > markerW {
+				markerW = need
+			}
+		}
+	}
+	markerLabel := func(label string, color ui.Color) {
+		el := ui.Text(c, label).FontSize(size).LineHeight(1.6).TextColor(color)
+		if base.family != "" {
+			el = el.Font(base.family).FontFeatures("kern=0")
+		}
+	}
 	number := n.Start
 	list := ui.Column(c).Gap(4).Margin(2, 0, 4, 0)
 	list.Children(func() {
@@ -745,7 +773,7 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 			}
 			row := ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8)
 			row.Children(func() {
-				marker := ui.Column(c).Width(18).Shrink(0).AlignItems(ui.End)
+				marker := ui.Column(c).Width(markerW).Shrink(0).AlignItems(ui.End)
 				marker.Children(func() {
 					if checked, task := listTask(li); task {
 						// A task's box is its marker; the checkbox itself
@@ -754,7 +782,7 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 						if checked {
 							label, color = "✓", tk.Working
 						}
-						ui.Text(c, label).FontSize(13).TextColor(color)
+						markerLabel(label, color)
 						return
 					}
 					label := "•"
@@ -762,7 +790,7 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 						label = fmt.Sprintf("%d.", number)
 						number++
 					}
-					ui.Text(c, label).FontSize(13).TextColor(tk.MutedForeground)
+					markerLabel(label, tk.MutedForeground)
 				})
 				content := ui.Column(c).Grow(1).Shrink(1).Gap(4)
 				content.Children(func() {
@@ -1290,9 +1318,45 @@ func replyInlineText(c *ui.Context, value string, style replyStyle) {
 	if value == "" {
 		return
 	}
+	grid := style.code || style.family != ""
+	if !grid || !hasUniformWide(value) {
+		replyInlineTextRun(c, value, style, 0)
+		return
+	}
+	family := style.family
+	if style.code {
+		family = replyMonoFont
+	}
+	size := style.size
+	if size <= 0 {
+		size = 13
+	}
+	metrics := terminalGridFor(family, size, style.weight, style.italic)
+	spacing := metrics.room - metrics.han
+	if spacing < 0 {
+		spacing = 0
+	}
+	for _, chunk := range splitTerminalText(value) {
+		if chunk.kind == terminalWideRun {
+			// LetterSpacing adds after every character, so n full-width
+			// characters take n * room: the same two cells each takes in
+			// the terminal.
+			replyInlineTextRun(c, chunk.text, style, spacing)
+		} else {
+			replyInlineTextRun(c, chunk.text, style, 0)
+		}
+	}
+}
+
+// replyInlineTextRun emits one inline text element. spacing is the terminal
+// grid correction for a CJK run, zero when it needs none.
+func replyInlineTextRun(c *ui.Context, value string, style replyStyle, spacing float32) {
+	if value == "" {
+		return
+	}
 	el := ui.Text(c, value)
 	if style.size > 0 {
-		el.FontSize(style.size)
+		el = el.FontSize(style.size)
 	}
 	family := style.family
 	if style.weight >= 600 {
@@ -1304,24 +1368,30 @@ func replyInlineText(c *ui.Context, value string, style replyStyle) {
 		el = el.Font(family)
 	}
 	if style.weight > 0 {
-		el.FontWeight(style.weight)
+		el = el.FontWeight(style.weight)
 	}
 	if style.italic {
-		el.Italic()
+		el = el.Italic()
 	}
 	if style.color.A > 0 {
-		el.TextColor(style.color)
+		el = el.TextColor(style.color)
 	}
 	if style.underline {
-		el.Underline()
+		el = el.Underline()
 	}
 	if style.strike {
-		el.Strikethrough()
+		el = el.Strikethrough()
 	}
 	if style.code {
-		el.Font(replyMonoFont)
+		el = el.Font(replyMonoFont)
 		if style.codeBg.A > 0 {
-			el.TextBackground(style.codeBg)
+			el = el.TextBackground(style.codeBg)
 		}
+	}
+	if style.code || style.family != "" {
+		el = el.FontFeatures("kern=0")
+	}
+	if spacing != 0 {
+		el = el.LetterSpacing(spacing)
 	}
 }

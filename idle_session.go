@@ -111,12 +111,16 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time, force bool) bool
 	panes := s.Root.panes()
 	live := 0
 	for _, p := range panes {
-		// Sweet App panes are native RPC views, not terminals: they have no
-		// process tree or saved resume command to put to sleep, so only real
-		// terminal panes count as sleepable and only they are slept below.
-		if p != nil && !p.dormant && p.remote == nil && p.sweet == nil {
-			live++
+		if p == nil || p.dormant || p.remote != nil {
+			continue
 		}
+		if p.sweet != nil {
+			if p.sweet.running() {
+				live++
+			}
+			continue
+		}
+		live++
 	}
 	if live == 0 {
 		return false
@@ -148,9 +152,16 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time, force bool) bool
 		return false
 	}
 	for _, p := range panes {
-		if p != nil && !p.dormant && p.remote == nil && p.sweet == nil {
-			w.sleepPane(p)
+		if p == nil || p.dormant || p.remote != nil {
+			continue
 		}
+		if p.sweet != nil {
+			if p.sweet.running() {
+				w.sleepSweetAppPane(p)
+			}
+			continue
+		}
+		w.sleepPane(p)
 	}
 	s.idleOutput = 0
 	return true
@@ -167,8 +178,9 @@ func (p *pane) busyForSleep() bool {
 		return true
 	}
 	if p.sweet != nil {
-		// A Sweet App pane cannot sleep, but its active turn or startup must
-		// also keep sibling terminal panes in the same hidden session awake.
+		// A Sweet App pane sleeps only between turns; its active turn or
+		// startup must also keep sibling terminal panes in the same hidden
+		// session awake.
 		return p.sweet.busy || p.sweet.starting || p.working()
 	}
 	if p.working() || p.subagentCount() > 0 {
@@ -218,10 +230,26 @@ func foregroundAgentKind(pgid int) agentKind {
 // the screen is saved as a snapshot, the resume command is kept for the next
 // wake, and the process and terminal are closed. The pane becomes dormant
 // and wakes automatically when its session is drawn again.
+// sleepSweetAppPane closes a hidden Sweet App pane's idle Pi process while
+// keeping its transcript and session pointer for the next frame that shows it.
+func (w *workspace) sleepSweetAppPane(p *pane) {
+	if p == nil || p.dormant || p.remote != nil || p.sweet == nil {
+		return
+	}
+	if !p.sweet.running() || p.sweet.busy || p.sweet.starting {
+		return
+	}
+	p.dormant = true
+	p.wakeErr = nil
+	p.sweet.sleep()
+}
+
 func (w *workspace) sleepPane(p *pane) {
-	if p == nil || p.dormant || p.remote != nil || p.sweet != nil {
-		// A Sweet App pane owns a live Pi RPC conversation and has no terminal
-		// to close or command to resume; sleeping it would lose the session.
+	if p == nil || p.dormant || p.remote != nil {
+		return
+	}
+	if p.sweet != nil {
+		w.sleepSweetAppPane(p)
 		return
 	}
 	if w.settings.RestoreScreen {

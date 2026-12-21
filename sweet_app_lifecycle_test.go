@@ -8,10 +8,9 @@ import (
 	"time"
 )
 
-// A Sweet App pane is a native RPC view, not a terminal. Idle session sleep
-// and manual memory reclaim must leave it alone, and even a stale dormant flag
-// must never route it through terminal wake/launch.
-func TestSweetAppPaneNeverSleepsOrWakesAsTerminal(t *testing.T) {
+// A Sweet App pane with no running Pi process has nothing to sleep; a stale
+// dormant flag must never route it through terminal wake/launch.
+func TestSweetAppPaneWithoutProcessIsNotTreatedAsTerminal(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	w := &workspace{settings: defaultSettings()}
 	base := time.Now()
@@ -30,7 +29,7 @@ func TestSweetAppPaneNeverSleepsOrWakesAsTerminal(t *testing.T) {
 	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter() + time.Minute))
 	w.sleepPane(sweet)
 	if sweet.dormant || sweet.term != nil || sweet.cmd != nil || sweet.ptmx != nil {
-		t.Fatalf("Sweet App pane was put to sleep as a terminal: %+v", sweet)
+		t.Fatalf("Sweet App pane without a process was decorated as terminal: %+v", sweet)
 	}
 	if sweet.conn != nil {
 		t.Fatal("sleeping a Sweet App pane fabricated a PTY connection")
@@ -39,7 +38,7 @@ func TestSweetAppPaneNeverSleepsOrWakesAsTerminal(t *testing.T) {
 		t.Fatal("Sweet App pane lost its conversation state")
 	}
 	if w.reclaimIdleMemory() {
-		t.Fatal("reclaimIdleMemory reported a Sweet App-only session as reclaimed")
+		t.Fatal("reclaimIdleMemory reported an idle Sweet App pane with no process as reclaimed")
 	}
 
 	// Simulate a stale dormant bit left by an older build: waking must clear
@@ -64,9 +63,95 @@ func TestSweetAppPaneNeverSleepsOrWakesAsTerminal(t *testing.T) {
 	}
 }
 
+// A hidden running Sweet App pane sleeps when idle: its Pi process is stopped,
+// its markdown caches released, and its transcript and session pointer kept
+// on disk for restore and for the next wake.
+func TestSweetAppIdleSleepReclaimsPiAndRestoresHistory(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	base := time.Now()
+	dir := t.TempDir()
+
+	sweet := newSweetAppPane(w, "sweet-idle", dir)
+	a := sweet.sweet
+	a.sessionID = "sweet-session-id"
+	a.sessionFile = filepath.Join(dir, "pi-session.jsonl")
+	a.msgs = []paneMessage{
+		{FromUser: true, Agent: agentSweet, Text: "你好"},
+		{Agent: agentSweet, Text: "回复正文"},
+	}
+	a.msgs[1].document()
+	a.started = true
+
+	shown := &pane{
+		ID: "shown", command: []string{"/bin/zsh", "-l"}, restoreCommand: []string{"/bin/zsh", "-l"},
+		initialDir: t.TempDir(), conn: newPTYConn(), ws: w,
+	}
+	hiddenSession := &session{ID: "s-sweet", Root: leaf(sweet), lastActive: base}
+	shownSession := &session{ID: "s-shown", Root: leaf(shown), lastActive: base}
+	w.Projects = []*project{{ID: "pr", Dir: t.TempDir(), Sessions: []*session{hiddenSession, shownSession}}}
+	w.SelectedSession = "s-shown"
+
+	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter() + time.Minute))
+	if !sweet.dormant {
+		t.Fatal("idle running Sweet App pane was not put to sleep")
+	}
+	if a.started || a.running() || a.rpc != nil {
+		t.Fatalf("sleeping Sweet App pane kept its Pi process: started=%v rpc=%v", a.started, a.rpc)
+	}
+	if len(a.msgs) != 2 || a.msgs[1].Text != "回复正文" {
+		t.Fatalf("sleeping Sweet App pane lost its transcript: %+v", a.msgs)
+	}
+	if a.msgs[1].doc != nil || a.msgs[1].source != nil {
+		t.Fatal("sleeping Sweet App pane kept parsed markdown")
+	}
+	raw, err := os.ReadFile(sweetChatPath("sweet-idle"))
+	if err != nil {
+		t.Fatalf("sleeping Sweet App pane did not persist history: %v", err)
+	}
+	var saved sweetSavedChat
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.SessionID != "sweet-session-id" || saved.SessionFile != a.sessionFile || len(saved.Msgs) != 2 {
+		t.Fatalf("saved Sweet App chat = %+v", saved)
+	}
+
+	// Waking clears dormant without ever creating a terminal.
+	sweet.wakeErr = nil
+	w.wakePane(sweet)
+	if sweet.dormant || sweet.term != nil || sweet.cmd != nil {
+		t.Fatalf("wakePane treated sleeping Sweet App pane as a terminal: %+v", sweet)
+	}
+
+	// A fresh pane with the same id restores the transcript and Pi session.
+	restored := newSweetAppPane(w, "sweet-idle", dir)
+	if restored.sweet == nil {
+		t.Fatal("restored Sweet App pane has no app state")
+	}
+	ra := restored.sweet
+	if ra.sessionID != "sweet-session-id" || ra.sessionFile != a.sessionFile || !ra.toEnd {
+		t.Fatalf("restored session state = id:%q file:%q toEnd:%v", ra.sessionID, ra.sessionFile, ra.toEnd)
+	}
+	if len(ra.msgs) != 2 || ra.msgs[1].Text != "回复正文" {
+		t.Fatalf("restored transcript = %+v", ra.msgs)
+	}
+
+	// Manual reclaim sleeps a running hidden Sweet App pane too.
+	manual := newSweetAppPane(w, "sweet-manual", dir)
+	manual.sweet.started = true
+	w.Projects[0].Sessions = append(w.Projects[0].Sessions, &session{ID: "s-manual", Root: leaf(manual), lastActive: base})
+	if !w.reclaimIdleMemory() {
+		t.Fatal("reclaimIdleMemory did not reclaim a running hidden Sweet App pane")
+	}
+	if !manual.dormant || manual.sweet.started {
+		t.Fatal("reclaimIdleMemory left the Sweet App pane awake")
+	}
+}
+
 // In a mixed session, a busy or starting Sweet App pane keeps the terminal
-// sibling awake. Once the Sweet App is idle, only the terminal sibling sleeps
-// and the Sweet App pane stays native and intact.
+// sibling awake. Once idle, both the terminal and the Sweet App pane sleep,
+// with the Sweet App transcript preserved.
 func TestSweetAppBusyKeepsMixedSessionAwake(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	w := &workspace{settings: defaultSettings()}
@@ -77,6 +162,8 @@ func TestSweetAppBusyKeepsMixedSessionAwake(t *testing.T) {
 		initialDir: t.TempDir(), conn: newPTYConn(), ws: w,
 	}
 	sweet := newSweetAppPane(w, "sweet", t.TempDir())
+	sweet.sweet.started = true
+	sweet.sweet.msgs = []paneMessage{{FromUser: true, Agent: agentSweet, Text: "继续"}}
 	root := &splitNode{axis: axisHorizontal, ratio: 50, first: leaf(term), second: leaf(sweet)}
 	shown := &pane{
 		ID: "shown", command: []string{"/bin/zsh", "-l"}, restoreCommand: []string{"/bin/zsh", "-l"},
@@ -113,13 +200,47 @@ func TestSweetAppBusyKeepsMixedSessionAwake(t *testing.T) {
 	if !term.dormant {
 		t.Fatal("the idle terminal sibling of a Sweet App pane did not sleep")
 	}
-	if sweet.dormant || sweet.term != nil || sweet.sweet == nil {
-		t.Fatalf("Sweet App pane was slept with its terminal sibling: %+v", sweet)
+	if !sweet.dormant || sweet.term != nil || sweet.sweet == nil {
+		t.Fatalf("idle Sweet App pane in a mixed session did not sleep cleanly: %+v", sweet)
+	}
+	if len(sweet.sweet.msgs) != 1 || sweet.sweet.msgs[0].Text != "继续" {
+		t.Fatalf("sleeping Sweet App pane lost its transcript: %+v", sweet.sweet.msgs)
+	}
+}
+
+// A finalized turn is written to the pane's history immediately, so an app
+// restart restores it even without a sleep.
+func TestSweetAppFinalizeTurnPersistsHistory(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	dir := t.TempDir()
+	p := newSweetAppPane(w, "sweet-final", dir)
+	p.sweet.sessionID = "sweet-session-final"
+	p.sweet.turnStart = time.Now()
+	p.sweet.turnText = "最终回答"
+	p.sweet.finalizeTurn()
+	if len(p.sweet.msgs) != 1 || p.sweet.msgs[0].Text != "最终回答" {
+		t.Fatalf("finalized messages = %+v", p.sweet.msgs)
+	}
+	raw, err := os.ReadFile(sweetChatPath("sweet-final"))
+	if err != nil {
+		t.Fatalf("finalized turn was not persisted: %v", err)
+	}
+	var saved sweetSavedChat
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.SessionID != "sweet-session-final" || len(saved.Msgs) != 1 || saved.Msgs[0].Text != "最终回答" {
+		t.Fatalf("saved chat = %+v", saved)
+	}
+	restored := newSweetAppPane(w, "sweet-final", dir)
+	if len(restored.sweet.msgs) != 1 || restored.sweet.msgs[0].Text != "最终回答" {
+		t.Fatalf("restored transcript = %+v", restored.sweet.msgs)
 	}
 }
 
 // A legacy layout saved with "sweetApp": true and no command (or command:null)
-// must restore as a native app pane and survive idle sleep checks untouched.
+// must restore as a native app pane and not start Pi just because it is hidden.
 func TestLegacySweetAppLayoutWithoutCommandRestoresNative(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("GEXI_HOME", home)
@@ -168,7 +289,7 @@ func TestLegacySweetAppLayoutWithoutCommandRestoresNative(t *testing.T) {
 	if saved := p.saved(); !saved.SweetApp || len(saved.Command) != 0 {
 		t.Fatalf("saved legacy pane = SweetApp:%v Command:%v", saved.SweetApp, saved.Command)
 	}
-	// Nothing in a Sweet App-only session is terminal-sleepable.
+	// A restored Sweet App pane with no running Pi is not started by the sleeper.
 	w.SelectedSession = "another-session"
 	base := time.Now()
 	for _, pr := range w.Projects {
@@ -179,7 +300,7 @@ func TestLegacySweetAppLayoutWithoutCommandRestoresNative(t *testing.T) {
 	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter() + time.Minute))
 	w.reclaimIdleMemory()
 	if p.dormant || p.term != nil || p.sweet == nil {
-		t.Fatalf("legacy restored Sweet App pane was slept: %+v", p)
+		t.Fatalf("legacy restored Sweet App pane was slept while not running: %+v", p)
 	}
 }
 

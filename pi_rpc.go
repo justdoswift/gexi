@@ -179,8 +179,17 @@ func sweetHarnessArgs() []string {
 
 // startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
 // dir and returns a connected client.
-func startPiClient(dir string) (*piClient, error) {
+func startPiClient(dir, sessionID, sessionFile string) (*piClient, error) {
 	args := append([]string{"--mode", "rpc"}, sweetHarnessArgs()...)
+	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
+		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
+			args = append(args, "--session", sessionFile)
+		} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
+			args = append(args, "--session-id", sessionID)
+		}
+	} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
+		args = append(args, "--session-id", sessionID)
+	}
 	cmd := exec.Command(sweetAppPiPath(), args...)
 	cmd.Dir = dir
 	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
