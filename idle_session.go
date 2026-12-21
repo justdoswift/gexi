@@ -9,10 +9,10 @@ const (
 	// idleSessionSleepAfter is how long a hidden session may sit quiet before
 	// it is put to sleep: its terminals and processes are closed, saving the
 	// memory they held, and the session is resumed when it is shown again.
-	idleSessionSleepAfter = 30 * time.Minute
+	idleSessionSleepAfter = 5 * time.Minute
 	// idleSessionCheckEvery is how often the workspace checks hidden sessions
 	// for idle time.
-	idleSessionCheckEvery = 30 * time.Second
+	idleSessionCheckEvery = 15 * time.Second
 )
 
 // startIdleSessionSleeper runs the periodic check that puts hidden, idle
