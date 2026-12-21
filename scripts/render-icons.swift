@@ -35,6 +35,8 @@ let symbols: [(String, String)] = [
     ("gauge.with.dots.needle.100percent", "speed-100"),
     ("doc.on.doc", "copy"),
     ("cylinder.split.1x2", "database"),
+    ("paperclip", "paperclip"),
+    ("at", "at"),
 ]
 
 let pointSize: CGFloat = 128

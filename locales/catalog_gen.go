@@ -6693,3 +6693,253 @@ func SweetAppForkDone() string { return In(i18n.Locale()).SweetAppForkDone() }
 func (msgs Messages) SweetAppForkDone() string {
 	return Catalog.Format(msgs.locale, "sweetAppForkDone", nil)
 }
+
+// SweetAppAttach says "Attach files or images"
+// in the language the app shows.
+func SweetAppAttach() string { return In(i18n.Locale()).SweetAppAttach() }
+
+// SweetAppAttach says "Attach files or images"
+// in the language of msgs.
+func (msgs Messages) SweetAppAttach() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttach", nil)
+}
+
+// SweetAppMention says "Mention a conversation"
+// in the language the app shows.
+func SweetAppMention() string { return In(i18n.Locale()).SweetAppMention() }
+
+// SweetAppMention says "Mention a conversation"
+// in the language of msgs.
+func (msgs Messages) SweetAppMention() string {
+	return Catalog.Format(msgs.locale, "sweetAppMention", nil)
+}
+
+// SweetAppAttachRemove says "Remove attachment"
+// in the language the app shows.
+func SweetAppAttachRemove() string { return In(i18n.Locale()).SweetAppAttachRemove() }
+
+// SweetAppAttachRemove says "Remove attachment"
+// in the language of msgs.
+func (msgs Messages) SweetAppAttachRemove() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttachRemove", nil)
+}
+
+// SweetAppNoConversations says "No conversations to mention"
+// in the language the app shows.
+func SweetAppNoConversations() string { return In(i18n.Locale()).SweetAppNoConversations() }
+
+// SweetAppNoConversations says "No conversations to mention"
+// in the language of msgs.
+func (msgs Messages) SweetAppNoConversations() string {
+	return Catalog.Format(msgs.locale, "sweetAppNoConversations", nil)
+}
+
+// SweetAppAttachmentFailed says "Couldn't read attachment: "
+// in the language the app shows.
+func SweetAppAttachmentFailed() string { return In(i18n.Locale()).SweetAppAttachmentFailed() }
+
+// SweetAppAttachmentFailed says "Couldn't read attachment: "
+// in the language of msgs.
+func (msgs Messages) SweetAppAttachmentFailed() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttachmentFailed", nil)
+}
+
+// SweetAppAttachImageTag says "Image"
+// in the language the app shows.
+func SweetAppAttachImageTag() string { return In(i18n.Locale()).SweetAppAttachImageTag() }
+
+// SweetAppAttachImageTag says "Image"
+// in the language of msgs.
+func (msgs Messages) SweetAppAttachImageTag() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttachImageTag", nil)
+}
+
+// SweetAppAttachFileTag says "File"
+// in the language the app shows.
+func SweetAppAttachFileTag() string { return In(i18n.Locale()).SweetAppAttachFileTag() }
+
+// SweetAppAttachFileTag says "File"
+// in the language of msgs.
+func (msgs Messages) SweetAppAttachFileTag() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttachFileTag", nil)
+}
+
+// SweetAppAttachPromptFiles says "Attached files:"
+// in the language the app shows.
+func SweetAppAttachPromptFiles() string { return In(i18n.Locale()).SweetAppAttachPromptFiles() }
+
+// SweetAppAttachPromptFiles says "Attached files:"
+// in the language of msgs.
+func (msgs Messages) SweetAppAttachPromptFiles() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttachPromptFiles", nil)
+}
+
+// SweetAppAttachPromptImages says "Images:"
+// in the language the app shows.
+func SweetAppAttachPromptImages() string { return In(i18n.Locale()).SweetAppAttachPromptImages() }
+
+// SweetAppAttachPromptImages says "Images:"
+// in the language of msgs.
+func (msgs Messages) SweetAppAttachPromptImages() string {
+	return Catalog.Format(msgs.locale, "sweetAppAttachPromptImages", nil)
+}
+
+// SweetAppMentionUser says "User"
+// in the language the app shows.
+func SweetAppMentionUser() string { return In(i18n.Locale()).SweetAppMentionUser() }
+
+// SweetAppMentionUser says "User"
+// in the language of msgs.
+func (msgs Messages) SweetAppMentionUser() string {
+	return Catalog.Format(msgs.locale, "sweetAppMentionUser", nil)
+}
+
+// SweetAppMentionAssistant says "Assistant"
+// in the language the app shows.
+func SweetAppMentionAssistant() string { return In(i18n.Locale()).SweetAppMentionAssistant() }
+
+// SweetAppMentionAssistant says "Assistant"
+// in the language of msgs.
+func (msgs Messages) SweetAppMentionAssistant() string {
+	return Catalog.Format(msgs.locale, "sweetAppMentionAssistant", nil)
+}
+
+// SweetAppMentionContext says "Referenced conversation"
+// in the language the app shows.
+func SweetAppMentionContext() string { return In(i18n.Locale()).SweetAppMentionContext() }
+
+// SweetAppMentionContext says "Referenced conversation"
+// in the language of msgs.
+func (msgs Messages) SweetAppMentionContext() string {
+	return Catalog.Format(msgs.locale, "sweetAppMentionContext", nil)
+}
+
+// SweetAppPastedImage says "Pasted image"
+// in the language the app shows.
+func SweetAppPastedImage() string { return In(i18n.Locale()).SweetAppPastedImage() }
+
+// SweetAppPastedImage says "Pasted image"
+// in the language of msgs.
+func (msgs Messages) SweetAppPastedImage() string {
+	return Catalog.Format(msgs.locale, "sweetAppPastedImage", nil)
+}
+
+// ResourceSweetApp says "Sweet App"
+// in the language the app shows.
+func ResourceSweetApp() string { return In(i18n.Locale()).ResourceSweetApp() }
+
+// ResourceSweetApp says "Sweet App"
+// in the language of msgs.
+func (msgs Messages) ResourceSweetApp() string {
+	return Catalog.Format(msgs.locale, "resourceSweetApp", nil)
+}
+
+// SweetAppCommands says "Commands"
+// in the language the app shows.
+func SweetAppCommands() string { return In(i18n.Locale()).SweetAppCommands() }
+
+// SweetAppCommands says "Commands"
+// in the language of msgs.
+func (msgs Messages) SweetAppCommands() string {
+	return Catalog.Format(msgs.locale, "sweetAppCommands", nil)
+}
+
+// SweetAppSlashModelDesc says "Choose a model or switch by name"
+// in the language the app shows.
+func SweetAppSlashModelDesc() string { return In(i18n.Locale()).SweetAppSlashModelDesc() }
+
+// SweetAppSlashModelDesc says "Choose a model or switch by name"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashModelDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashModelDesc", nil)
+}
+
+// SweetAppSlashCompactDesc says "Compact the conversation context"
+// in the language the app shows.
+func SweetAppSlashCompactDesc() string { return In(i18n.Locale()).SweetAppSlashCompactDesc() }
+
+// SweetAppSlashCompactDesc says "Compact the conversation context"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashCompactDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashCompactDesc", nil)
+}
+
+// SweetAppSlashNewDesc says "Start a new session"
+// in the language the app shows.
+func SweetAppSlashNewDesc() string { return In(i18n.Locale()).SweetAppSlashNewDesc() }
+
+// SweetAppSlashNewDesc says "Start a new session"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashNewDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashNewDesc", nil)
+}
+
+// SweetAppSlashCopyDesc says "Copy the last reply"
+// in the language the app shows.
+func SweetAppSlashCopyDesc() string { return In(i18n.Locale()).SweetAppSlashCopyDesc() }
+
+// SweetAppSlashCopyDesc says "Copy the last reply"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashCopyDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashCopyDesc", nil)
+}
+
+// SweetAppSlashNameDesc says "Set the session display name"
+// in the language the app shows.
+func SweetAppSlashNameDesc() string { return In(i18n.Locale()).SweetAppSlashNameDesc() }
+
+// SweetAppSlashNameDesc says "Set the session display name"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashNameDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashNameDesc", nil)
+}
+
+// SweetAppSlashHelpDesc says "Show available commands"
+// in the language the app shows.
+func SweetAppSlashHelpDesc() string { return In(i18n.Locale()).SweetAppSlashHelpDesc() }
+
+// SweetAppSlashHelpDesc says "Show available commands"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashHelpDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashHelpDesc", nil)
+}
+
+// SweetAppSlashNewDone says "Started a new session"
+// in the language the app shows.
+func SweetAppSlashNewDone() string { return In(i18n.Locale()).SweetAppSlashNewDone() }
+
+// SweetAppSlashNewDone says "Started a new session"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashNewDone() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashNewDone", nil)
+}
+
+// SweetAppSlashModelNotFound says "Model not found: "
+// in the language the app shows.
+func SweetAppSlashModelNotFound() string { return In(i18n.Locale()).SweetAppSlashModelNotFound() }
+
+// SweetAppSlashModelNotFound says "Model not found: "
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashModelNotFound() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashModelNotFound", nil)
+}
+
+// SweetAppSlashNameUsage says "Usage: /name <name>"
+// in the language the app shows.
+func SweetAppSlashNameUsage() string { return In(i18n.Locale()).SweetAppSlashNameUsage() }
+
+// SweetAppSlashNameUsage says "Usage: /name <name>"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashNameUsage() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashNameUsage", nil)
+}
+
+// SweetAppSlashHelpText says "Commands: /model · /compact · /new · /copy · /name · /help"
+// in the language the app shows.
+func SweetAppSlashHelpText() string { return In(i18n.Locale()).SweetAppSlashHelpText() }
+
+// SweetAppSlashHelpText says "Commands: /model · /compact · /new · /copy · /name · /help"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashHelpText() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashHelpText", nil)
+}
