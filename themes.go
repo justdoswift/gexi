@@ -225,19 +225,38 @@ func (w *workspace) setTheme(dark bool, name string) {
 	w.invalidateSettings()
 }
 
-// updateChrome repaints the windows' own backgrounds after a theme changes,
-// so the frame behind the page matches it too, and re-tints the main window's
-// material: the tint carries the theme's paper, so a theme change that did not
-// reach it would leave the glass in the old colour.
+// chromeSurface is one of the app's windows, the part of it the theme
+// paints from the outside: its background and the tint on its material.
+type chromeSurface interface {
+	SetBackgroundColor(string) error
+	SetVibrancyTint(string) error
+}
+
+// styleChrome gives one window the current theme's paper: its background and,
+// when liquid glass is on, the tint on its material. The tint carries the
+// theme's paper, so every window that leans on the material needs it at
+// creation and again when the theme changes; the settings window's rail is
+// bare material, and a tint left from the old theme showed as its colour.
+func (w *workspace) styleChrome(win chromeSurface) {
+	if win == nil {
+		return
+	}
+	_ = win.SetBackgroundColor(w.mainBackground())
+	if sidebarMaterial {
+		_ = win.SetVibrancyTint(w.glassTint())
+	}
+}
+
+// updateChrome repaints both windows' own backgrounds after a theme changes,
+// so the frame behind the page matches it too, and re-tints their materials:
+// a theme change that did not reach the settings window would leave its
+// sidebar rail in the old theme's colour.
 func (w *workspace) updateChrome() {
 	if w.win != nil {
-		_ = w.win.SetBackgroundColor(w.mainBackground())
-		if sidebarMaterial {
-			_ = w.win.SetVibrancyTint(w.glassTint())
-		}
+		w.styleChrome(w.win)
 	}
 	if w.settingsWin != nil {
-		_ = w.settingsWin.SetBackgroundColor(w.chromeBackground())
+		w.styleChrome(w.settingsWin)
 	}
 }
 
