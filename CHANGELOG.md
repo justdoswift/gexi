@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.242
+- 其它电脑缺少 Sweet 时，打开 Sweet 会话或 Sweet App 会自动安装。
+- 安装或更新 Sweet 后自动补齐 Sweet App 所需的扩展。
+- 修复未安装 cua-driver 时出现 MCP 服务报错的问题。
+
 ## 0.0.241
 - Sweet App 支持空闲自动休眠与手动回收内存，重新打开时自动续接原对话。
 - 调整 Sweet App 正文字间距，中英文混排更接近 TUI。
