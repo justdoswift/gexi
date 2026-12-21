@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
+	"mime"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -102,6 +106,29 @@ type sweetTurnMetrics struct {
 	Usage      sweetTurnUsage
 }
 
+// sweetAttachment is one file or image picked for the next prompt.
+type sweetAttachment struct {
+	Path  string
+	Name  string
+	Image bool
+}
+
+// sweetSlashCommand is one entry in the composer's slash-command palette.
+type sweetSlashCommand struct {
+	Name        string
+	Description string
+	ArgHint     string
+	Builtin     bool
+}
+
+// sweetConversation is another Sweet App conversation the composer can
+// mention with @.
+type sweetConversation struct {
+	Pane  *pane
+	Title string
+	Msgs  []paneMessage
+}
+
 // sweetApp is the state of one native Sweet App pane. Everything in it is
 // owned by the main thread; the RPC goroutine posts back through onMain.
 type sweetApp struct {
@@ -144,9 +171,15 @@ type sweetApp struct {
 	speed         float64
 	speedOK       bool
 
-	draft       string
-	focusedOnce bool
-	wantFocus   bool
+	draft                         string
+	attachments                   []sweetAttachment
+	slashExtra                    []sweetSlashCommand
+	slashOpen, slashDismissed     bool
+	slashShown                    bool
+	mentionOpen, mentionDismissed bool
+	mentionShown                  bool
+	focusedOnce                   bool
+	wantFocus                     bool
 
 	checklist     []sweetChecklistItem
 	checklistOpen bool
@@ -298,6 +331,7 @@ func (a *sweetApp) loadState() {
 		w.invalidate()
 	})
 	a.prefetchModels()
+	a.prefetchCommands()
 }
 
 func (a *sweetApp) pump() {
@@ -794,16 +828,488 @@ func sweetProviderLogo(provider string, tk tokens) ui.ImageSource {
 	case p == "pi" || strings.HasPrefix(p, "pi-") || strings.HasPrefix(p, "pi/"):
 		return logoSource("pi", ink)
 	}
-	return iconSource("server", colorHex(tk.MutedForeground))
+	return nil
+}
+
+func sweetSlashBuiltins() []sweetSlashCommand {
+	return []sweetSlashCommand{
+		{Name: "model", Description: locales.SweetAppSlashModelDesc(), ArgHint: "[provider/model]", Builtin: true},
+		{Name: "compact", Description: locales.SweetAppSlashCompactDesc(), ArgHint: "[instructions]", Builtin: true},
+		{Name: "new", Description: locales.SweetAppSlashNewDesc(), Builtin: true},
+		{Name: "copy", Description: locales.SweetAppSlashCopyDesc(), Builtin: true},
+		{Name: "name", Description: locales.SweetAppSlashNameDesc(), ArgHint: "<name>", Builtin: true},
+		{Name: "help", Description: locales.SweetAppSlashHelpDesc(), Builtin: true},
+	}
+}
+
+// prefetchCommands refreshes the palette with Pi's extension, prompt-template
+// and skill commands alongside the built-ins.
+func (a *sweetApp) prefetchCommands() {
+	rpc := a.rpc
+	if rpc == nil {
+		return
+	}
+	w := a.ws
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		resp, err := rpc.Call(ctx, map[string]any{"type": "get_commands"})
+		if err != nil || !resp.Success {
+			return
+		}
+		var data struct {
+			Commands []struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+				Source      string `json:"source"`
+			} `json:"commands"`
+		}
+		if json.Unmarshal(resp.Data, &data) != nil || len(data.Commands) == 0 {
+			return
+		}
+		seen := map[string]bool{}
+		for _, c := range sweetSlashBuiltins() {
+			seen[strings.ToLower(c.Name)] = true
+		}
+		var extra []sweetSlashCommand
+		for _, c := range data.Commands {
+			name := strings.TrimSpace(c.Name)
+			if name == "" || seen[strings.ToLower(name)] {
+				continue
+			}
+			seen[strings.ToLower(name)] = true
+			extra = append(extra, sweetSlashCommand{Name: name, Description: c.Description})
+		}
+		if w.win == nil {
+			return
+		}
+		w.onMain(func() {
+			a.slashExtra = extra
+			w.invalidate()
+		})
+	}()
+}
+
+func sweetSlashQuery(draft string) (string, bool) {
+	if !strings.HasPrefix(draft, "/") {
+		return "", false
+	}
+	if strings.ContainsAny(draft[1:], " \t\n") {
+		return "", false
+	}
+	return draft[1:], true
+}
+
+func (a *sweetApp) slashMatches(query string) []sweetSlashCommand {
+	cmds := append(sweetSlashBuiltins(), a.slashExtra...)
+	q := strings.ToLower(query)
+	var prefix, rest []sweetSlashCommand
+	for _, c := range cmds {
+		n := strings.ToLower(c.Name)
+		if q == "" || strings.HasPrefix(n, q) {
+			prefix = append(prefix, c)
+		} else if strings.Contains(n, q) {
+			rest = append(rest, c)
+		}
+	}
+	if len(prefix) > 0 {
+		return prefix
+	}
+	return rest
+}
+
+func sweetParseSlash(text string) (string, string, bool) {
+	s := strings.TrimSpace(text)
+	if !strings.HasPrefix(s, "/") {
+		return "", "", false
+	}
+	if len(s) == 1 {
+		return "", "", true
+	}
+	body := s[1:]
+	if i := strings.IndexAny(body, " \t\n"); i >= 0 {
+		return body[:i], strings.TrimSpace(body[i+1:]), true
+	}
+	return body, "", true
+}
+
+// runSlashCommand handles the Sweet App's local built-in slash commands.
+func (a *sweetApp) runSlashCommand(name, args string) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	switch name {
+	case "model":
+		if args != "" {
+			for _, m := range a.models {
+				if strings.EqualFold(args, m.ID) || strings.EqualFold(args, m.Name) ||
+					strings.EqualFold(args, m.Provider+"/"+m.ID) {
+					a.chooseModel(m)
+					return
+				}
+			}
+			if a.ws != nil {
+				a.ws.flash(locales.SweetAppSlashModelNotFound() + args)
+			}
+			return
+		}
+		if !a.modelOpen {
+			a.toggleModelPicker()
+		}
+	case "compact":
+		rpc := a.rpc
+		if rpc == nil {
+			return
+		}
+		cmd := map[string]any{"type": "compact"}
+		if args != "" {
+			cmd["customInstructions"] = args
+		}
+		a.status = locales.SweetAppCompacting()
+		w := a.ws
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+			defer cancel()
+			resp, err := rpc.Call(ctx, cmd)
+			if err != nil {
+				w.onMain(func() { w.flash(locales.SweetAppError() + err.Error()) })
+				return
+			}
+			if !resp.Success && resp.Error != "" {
+				w.onMain(func() { w.flash(locales.SweetAppError() + resp.Error) })
+			}
+		}()
+	case "new":
+		rpc := a.rpc
+		if rpc == nil {
+			return
+		}
+		w := a.ws
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			resp, err := rpc.Call(ctx, map[string]any{"type": "new_session"})
+			if err != nil {
+				w.onMain(func() { w.flash(locales.SweetAppError() + err.Error()) })
+				return
+			}
+			if !resp.Success {
+				msg := resp.Error
+				if msg == "" {
+					msg = "new_session failed"
+				}
+				w.onMain(func() { w.flash(locales.SweetAppError() + msg) })
+				return
+			}
+			w.onMain(func() {
+				a.msgs = nil
+				a.stream = paneMessage{Agent: agentSweet}
+				a.streaming = ""
+				a.turnText = ""
+				a.attachments = nil
+				a.checklist = nil
+				a.files = nil
+				a.fileSet = nil
+				a.contextTokens = 0
+				a.toEnd = true
+				w.flash(locales.SweetAppSlashNewDone())
+				w.invalidate()
+			})
+		}()
+	case "copy":
+		for i := len(a.msgs) - 1; i >= 0; i-- {
+			m := &a.msgs[i]
+			if !m.FromUser && strings.TrimSpace(m.Text) != "" {
+				mygo.Clipboard.WriteText(m.Text)
+				if a.ws != nil {
+					a.ws.flash(locales.ReplyCopied())
+				}
+				return
+			}
+		}
+	case "name":
+		if strings.TrimSpace(args) == "" {
+			if a.ws != nil {
+				a.ws.flash(locales.SweetAppSlashNameUsage())
+			}
+			return
+		}
+		rpc := a.rpc
+		if rpc == nil {
+			return
+		}
+		w := a.ws
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			resp, err := rpc.Call(ctx, map[string]any{"type": "set_session_name", "name": args})
+			if err != nil {
+				w.onMain(func() { w.flash(locales.SweetAppError() + err.Error()) })
+				return
+			}
+			if !resp.Success {
+				msg := resp.Error
+				if msg == "" {
+					msg = "set_session_name failed"
+				}
+				w.onMain(func() { w.flash(locales.SweetAppError() + msg) })
+				return
+			}
+			w.onMain(func() {
+				if a.pane != nil {
+					a.pane.Label = args
+				}
+				w.invalidate()
+			})
+		}()
+	case "help":
+		if a.ws != nil {
+			a.ws.flash(locales.SweetAppSlashHelpText())
+		}
+	}
+}
+
+func sweetAttachmentIsImage(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".tif", ".tiff":
+		return true
+	}
+	return false
+}
+
+func sweetAttachmentMime(path string) string {
+	if t := mime.TypeByExtension(strings.ToLower(filepath.Ext(path))); strings.HasPrefix(t, "image/") {
+		return t
+	}
+	return "image/png"
+}
+
+// sweetMentionQuery reports a trailing @mention the composer is typing and
+// where its @ starts.
+func sweetMentionQuery(draft string) (string, int, bool) {
+	i := strings.LastIndex(draft, "@")
+	if i < 0 {
+		return "", 0, false
+	}
+	if i > 0 {
+		switch draft[i-1] {
+		case ' ', '\n', '\t':
+		default:
+			return "", 0, false
+		}
+	}
+	q := draft[i+1:]
+	if strings.ContainsAny(q, " \n\t") {
+		return "", 0, false
+	}
+	return q, i, true
+}
+
+// sweetAppConversations lists the other Sweet App conversations in the
+// workspace that have something to mention.
+func (w *workspace) sweetAppConversations(current *pane) []sweetConversation {
+	var out []sweetConversation
+	if w == nil {
+		return out
+	}
+	for _, pr := range w.Projects {
+		if pr == nil || pr.remote != nil {
+			continue
+		}
+		for _, ss := range pr.Sessions {
+			if ss == nil || ss.Root == nil {
+				continue
+			}
+			for _, p := range ss.Root.panes() {
+				if p == nil || p.sweet == nil || p == current {
+					continue
+				}
+				msgs := append([]paneMessage(nil), p.sweet.msgs...)
+				if len(msgs) == 0 {
+					continue
+				}
+				title := ss.Label
+				if title == "" {
+					title = p.Label
+				}
+				if title == "" {
+					for _, m := range msgs {
+						if m.FromUser && strings.TrimSpace(m.Text) != "" {
+							title = strings.Join(strings.Fields(m.Text), " ")
+							break
+						}
+					}
+				}
+				if title == "" {
+					title = locales.NewSweetApp()
+				}
+				if r := []rune(title); len(r) > 28 {
+					title = string(r[:28]) + "…"
+				}
+				out = append(out, sweetConversation{Pane: p, Title: title, Msgs: msgs})
+			}
+		}
+	}
+	return out
+}
+
+// sweetAppMentionContext turns @conversation references in a prompt into a
+// compact transcript the model can use.
+func (w *workspace) sweetAppMentionContext(current *pane, text string) string {
+	if w == nil || !strings.Contains(text, "@") {
+		return ""
+	}
+	var blocks []string
+	for _, cv := range w.sweetAppConversations(current) {
+		if !strings.Contains(text, "@"+cv.Title) {
+			continue
+		}
+		var b strings.Builder
+		for _, m := range cv.Msgs {
+			who := locales.SweetAppMentionAssistant()
+			if m.FromUser {
+				who = locales.SweetAppMentionUser()
+			}
+			txt := strings.TrimSpace(m.Text)
+			if txt == "" {
+				continue
+			}
+			b.WriteString(who + ": " + txt + "\n")
+		}
+		body := strings.TrimSpace(b.String())
+		if body == "" {
+			continue
+		}
+		if r := []rune(body); len(r) > 6000 {
+			body = string(r[len(r)-6000:])
+		}
+		blocks = append(blocks, "["+locales.SweetAppMentionContext()+"《"+cv.Title+"》]\n"+body)
+	}
+	if len(blocks) == 0 {
+		return ""
+	}
+	return "\n\n" + strings.Join(blocks, "\n\n")
+}
+
+// sweetAddAttachments appends existing local files to the composer's
+// attachments, deduplicated by path.
+func sweetAddAttachments(a *sweetApp, paths []string) bool {
+	if a == nil {
+		return false
+	}
+	added := false
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		dup := false
+		for _, at := range a.attachments {
+			if at.Path == path {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		a.attachments = append(a.attachments, sweetAttachment{
+			Path: path, Name: filepath.Base(path), Image: sweetAttachmentIsImage(path),
+		})
+		added = true
+	}
+	return added
+}
+
+// sweetSavePastedImage writes a clipboard PNG into the app's attachment
+// folder and returns its path and display name.
+func (w *workspace) sweetSavePastedImage(png []byte) (string, string, error) {
+	dir := filepath.Join(supportDir(), "sweet-attachments")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", err
+	}
+	name := fmt.Sprintf("paste-%d.png", time.Now().UnixNano())
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, png, 0o600); err != nil {
+		return "", "", err
+	}
+	return path, locales.SweetAppPastedImage() + ".png", nil
+}
+
+func (w *workspace) pickSweetAttachments(a *sweetApp) {
+	if a == nil {
+		return
+	}
+	go func() {
+		opts := mygo.OpenDialogOptions{
+			Title:    locales.SweetAppAttach(),
+			Multiple: true,
+		}
+		if w.win != nil {
+			opts.Parent = w.win
+		}
+		paths, err := mygo.Dialog.Open(opts)
+		if err != nil {
+			w.onMain(func() { w.flash(locales.SweetAppAttachmentFailed() + err.Error()) })
+			return
+		}
+		if len(paths) == 0 {
+			return
+		}
+		w.onMain(func() {
+			sweetAddAttachments(a, paths)
+			w.invalidate()
+		})
+	}()
 }
 
 func (a *sweetApp) submit(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" || a.busy || !a.started || a.rpc == nil {
+	if (text == "" && len(a.attachments) == 0) || a.busy || !a.started || a.rpc == nil {
 		return
 	}
+	if name, args, ok := sweetParseSlash(text); ok && name != "" {
+		for _, c := range sweetSlashBuiltins() {
+			if strings.EqualFold(c.Name, name) {
+				a.attachments = nil
+				a.draft = ""
+				a.ws.invalidate()
+				a.runSlashCommand(c.Name, args)
+				return
+			}
+		}
+	}
+	atts := append([]sweetAttachment(nil), a.attachments...)
+	a.attachments = nil
 	a.draft = ""
-	a.msgs = append(a.msgs, paneMessage{FromUser: true, Agent: agentSweet, Text: text, At: time.Now()})
+	display := text
+	var fileLines, imageNames []string
+	for _, at := range atts {
+		tag := locales.SweetAppAttachFileTag()
+		if at.Image {
+			tag = locales.SweetAppAttachImageTag()
+			imageNames = append(imageNames, at.Name)
+		} else {
+			fileLines = append(fileLines, "- "+at.Name+": "+at.Path)
+		}
+		if strings.TrimSpace(display) != "" {
+			display += "\n"
+		}
+		display += "[" + tag + "] " + at.Name
+	}
+	promptText := text
+	if len(fileLines) > 0 {
+		promptText += "\n\n" + locales.SweetAppAttachPromptFiles() + "\n" + strings.Join(fileLines, "\n")
+	}
+	if len(imageNames) > 0 {
+		promptText += "\n\n" + locales.SweetAppAttachPromptImages() + " " + strings.Join(imageNames, ", ")
+	}
+	if ctx := a.ws.sweetAppMentionContext(a.pane, text); ctx != "" {
+		promptText += ctx
+	}
+	a.msgs = append(a.msgs, paneMessage{FromUser: true, Agent: agentSweet, Text: display, At: time.Now()})
 	a.modelOpen = false
 	a.modelSeq++
 	a.turnStart = time.Now()
@@ -824,7 +1330,30 @@ func (a *sweetApp) submit(text string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		resp, err := rpc.Call(ctx, map[string]any{"type": "prompt", "message": text})
+		var images []map[string]any
+		for _, at := range atts {
+			if !at.Image {
+				continue
+			}
+			data, err := os.ReadFile(at.Path)
+			if err != nil {
+				name := at.Name
+				a.ws.onMain(func() {
+					a.ws.flash(locales.SweetAppAttachmentFailed() + name + ": " + err.Error())
+				})
+				continue
+			}
+			images = append(images, map[string]any{
+				"type":     "image",
+				"data":     base64.StdEncoding.EncodeToString(data),
+				"mimeType": sweetAttachmentMime(at.Path),
+			})
+		}
+		payload := map[string]any{"type": "prompt", "message": promptText}
+		if len(images) > 0 {
+			payload["images"] = images
+		}
+		resp, err := rpc.Call(ctx, payload)
 		if err != nil {
 			a.ws.onMain(func() { a.fail(err.Error()) })
 			return
@@ -1409,10 +1938,23 @@ func sweetTurnBreakdown(meta *sweetTurnMetrics) string {
 	return strings.Join(parts, " · ")
 }
 
+// sweetAppVendorGlyph draws a vendor's logo in a fixed slot; an unknown
+// vendor gets a horizontal dash instead of a made-up icon.
+func sweetAppVendorGlyph(c *ui.Context, tk tokens, vendor string) {
+	slot := ui.Box(c).Width(15).Height(15).Center()
+	slot.Children(func() {
+		if src := sweetProviderLogo(vendor, tk); src != nil {
+			ui.Image(c, src).Width(15).Height(15).IgnoreInput(true)
+			return
+		}
+		ui.Box(c).Width(11).Height(1.5).Radius(1).Background(tk.MutedForeground.Alpha(0.75))
+	})
+}
+
 // sweetAppIconAction is a small muted icon button for a message's footer.
 func (w *workspace) sweetAppIconAction(c *ui.Context, tk tokens, icon, label string, action func()) {
-	b := ui.ButtonBase(c).Width(26).Height(24).Radius(6).Center().Cursor(ui.CursorPointer).
-		Tooltip(label).Label(label).OnClick(action)
+	b := ui.Row(c).Width(26).Height(24).Radius(6).Center().Cursor(ui.CursorPointer).
+		Role(ui.RoleButton).Tooltip(label).Label(label).OnClick(action)
 	b = hoverWash(c, b, tk)
 	b = pressFeedback(b)
 	b.Children(func() {
@@ -1708,11 +2250,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32) {
 	accent := sweetAppAccent(c, tk)
 	measure := sweetAppMeasure()
-	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 4, 30).Children(func() {
+	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
-			if a.modelOpen {
-				w.sweetAppModelPicker(c, tk, a, accent)
-			}
 			if a.busy && !a.turnStart.IsZero() {
 				// The turn's elapsed time sits just above the composer.
 				ui.Row(c).FillWidth().Justify(ui.Center).Margin(0, 0, 6, 0).Children(func() {
@@ -1726,6 +2265,40 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 				if a.checklistOpen && len(a.checklist) > 0 {
 					w.sweetAppChecklist(c, tk, a, accent)
 				}
+				if len(a.attachments) > 0 {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
+						for i := range a.attachments {
+							at := a.attachments[i]
+							idx := i
+							iconName := "file"
+							if at.Image {
+								iconName = "file-image"
+							}
+							chip := ui.Row(c).Height(24).Padding(0, 6).Radius(7).AlignItems(ui.Center).Gap(5)
+							chip = sweetAppChip(c, chip, tk)
+							chip = chip.Tooltip(at.Path)
+							chip.Children(func() {
+								if src := iconSource(iconName, colorHex(tk.MutedForeground)); src != nil {
+									ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+								}
+								ui.Text(c, at.Name).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+								rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
+									Cursor(ui.CursorPointer).Tooltip(locales.SweetAppAttachRemove()).
+									Label(locales.SweetAppAttachRemove()).OnClick(func() {
+									if idx >= 0 && idx < len(a.attachments) {
+										a.attachments = append(a.attachments[:idx], a.attachments[idx+1:]...)
+									}
+									w.invalidate()
+								})
+								rm.Children(func() {
+									if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
+										ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+									}
+								})
+							})
+						}
+					})
+				}
 				in = ui.TextAreaBase(c, &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
 					FontSize(15).LineHeight(1.55).Padding(2, 2).Radius(10).
 					Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
@@ -1735,12 +2308,40 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					a.focusedOnce = true
 					a.wantFocus = false
 				}
+				svc := c.Services()
+				in = in.OnPaste(func(text string) bool {
+					// A Finder copy or a copied screenshot pastes as
+					// attachments; plain text keeps the input's own paste.
+					added := false
+					if data := svc.ReadClipboardData(transfer.FileList, transfer.URIList); len(data.Items()) > 0 {
+						if files, err := data.Files(); err == nil && len(files) > 0 {
+							added = sweetAddAttachments(a, files)
+						}
+					}
+					if !added {
+						if data := svc.ReadClipboardData(transfer.PNG); len(data.Items()) > 0 {
+							if png, err := data.Read(transfer.PNG); err == nil && len(png) > 0 {
+								if path, name, err := w.sweetSavePastedImage(png); err == nil {
+									a.attachments = append(a.attachments, sweetAttachment{
+										Path: path, Name: name, Image: true,
+									})
+									added = true
+								}
+							}
+						}
+					}
+					if added {
+						w.invalidate()
+					}
+					return added
+				})
 				in.OnTextKey(func(k ui.TextKey) bool {
+					a.slashDismissed, a.mentionDismissed = false, false
 					if k.Key != ui.KeyEnter || k.Mods != 0 {
 						return false
 					}
 					text := strings.TrimSpace(k.Text())
-					if text == "" || a.busy || !a.started || a.rpc == nil {
+					if (text == "" && len(a.attachments) == 0) || a.busy || !a.started || a.rpc == nil {
 						return true
 					}
 					k.SetText("")
@@ -1769,9 +2370,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						if vendor == "" {
 							vendor = sweetModelVendor(a.modelProvider, a.modelID, a.model)
 						}
-						if src := sweetProviderLogo(vendor, tk); src != nil {
-							ui.Image(c, src).Width(15).Height(15).IgnoreInput(true)
-						}
+						sweetAppVendorGlyph(c, tk, vendor)
 						ui.Text(c, model).FontSize(12.5).TextColor(tk.MutedForeground).SingleLine().Shrink(1)
 						icon := "chevron-down"
 						if a.modelOpen {
@@ -1785,6 +2384,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
 						}
 					})
+					w.sweetAppModelPicker(c, tk, a, accent, mbtn)
 					ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 						w.sweetAppContextGauge(c, tk, a, accent)
 						speed, ok := a.currentSpeed(time.Now())
@@ -1794,7 +2394,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							// Same five bands as Sweet's TUI speed badge.
 							color = sweetSpeedColor(speed)
 						}
-						badge := ui.ButtonBase(c).Height(22).Padding(0, 2).Radius(6).
+						badge := ui.ButtonBase(c).Height(24).Padding(0, 2).Radius(6).
 							AlignItems(ui.Center).Tooltip(label).Label(label)
 						badge = hoverWash(c, badge, tk)
 						badge.Children(func() {
@@ -1804,6 +2404,15 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						})
 					})
 					ui.Spacer(c)
+					w.sweetAppIconAction(c, tk, "paperclip", locales.SweetAppAttach(), func() {
+						w.pickSweetAttachments(a)
+					})
+					w.sweetAppIconAction(c, tk, "at", locales.SweetAppMention(), func() {
+						a.slashDismissed, a.mentionDismissed = false, false
+						a.draft += "@"
+						a.wantFocus = true
+						w.invalidate()
+					})
 					if a.busy {
 						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
 							Cursor(ui.CursorPointer).Label(locales.SweetAppStop()).OnClick(a.abort)
@@ -1821,7 +2430,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							ui.Box(c).Width(10).Height(10).Radius(2).Background(tk.Foreground)
 						})
 					} else {
-						ready := strings.TrimSpace(a.draft) != "" && a.started && a.rpc != nil
+						ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0) && a.started && a.rpc != nil
 						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
 							Cursor(ui.CursorPointer).Label(locales.SweetAppSend()).Disabled(!ready).
 							OnClick(func() { a.submit(a.draft) })
@@ -1854,6 +2463,42 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			card = sweetAppSurface(c, card, tk)
 			if (in.Focused() || a.wantFocus) && !liquid(c) {
 				card = card.Border(1, tk.Foreground.Alpha(0.22))
+			}
+			// The command and mention palettes are popovers anchored to the
+			// input, so a click anywhere outside or Escape closes them.
+			if q, ok := sweetSlashQuery(a.draft); ok && !a.modelOpen && !a.slashDismissed {
+				if matches := a.slashMatches(q); len(matches) > 0 {
+					if !a.slashOpen && a.slashShown {
+						// PopoverBase closed it from an outside click or Escape.
+						a.slashDismissed = true
+						a.slashShown = false
+					} else if !a.slashDismissed {
+						a.slashOpen = true
+						w.sweetAppSlashPicker(c, tk, a, in, q)
+						a.slashShown = a.slashOpen
+					}
+				} else {
+					a.slashOpen = false
+					a.slashShown = false
+				}
+			} else {
+				a.slashOpen = false
+				a.slashShown = false
+			}
+			mentionQuery, mentionAt, hasMention := sweetMentionQuery(a.draft)
+			if hasMention && !a.modelOpen && !a.slashOpen && !a.mentionDismissed {
+				if !a.mentionOpen && a.mentionShown {
+					// PopoverBase closed it from an outside click or Escape.
+					a.mentionDismissed = true
+					a.mentionShown = false
+				} else if !a.mentionDismissed {
+					a.mentionOpen = true
+					w.sweetAppMentionPicker(c, tk, a, in, mentionQuery, mentionAt)
+					a.mentionShown = a.mentionOpen
+				}
+			} else {
+				a.mentionOpen = false
+				a.mentionShown = false
 			}
 			w.sweetAppStats(c, tk, a, accent)
 		})
@@ -1899,63 +2544,171 @@ func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent 
 	})
 }
 
-// sweetAppModelPicker is the list of models Pi can switch to, opened from
-// the model button in the composer.
-func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	panel := ui.Column(c).FillWidth().Radius(14).Padding(6).Margin(0, 0, 8, 0).Gap(2)
-	panel.Children(func() {
-		if a.modelLoading {
-			ui.Text(c, locales.SweetAppModels()).FontSize(12).TextColor(tk.MutedForeground).
-				Padding(8, 10).SingleLine()
-		} else if a.modelErr != "" {
-			ui.Text(c, a.modelErr).FontSize(12).TextColor(systemDanger(tk)).Padding(8, 10).LineHeight(1.5)
-		} else {
-			key := "sweet-models"
+// sweetAppSlashPicker lists the slash commands matching the query being
+// typed after a leading /, in a popover anchored to the input.
+func (w *workspace) sweetAppSlashPicker(c *ui.Context, tk tokens, a *sweetApp, anchor ui.Element, query string) {
+	matches := a.slashMatches(query)
+	if len(matches) == 0 {
+		a.slashOpen = false
+		return
+	}
+	ui.PopoverBase(c, anchor, &a.slashOpen, func(panel ui.Element) {
+		panel = panel.Width(460).Padding(6).Clip().Radius(14)
+		panel = sweetAppSurface(c, panel, tk)
+		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
+		panel.Children(func() {
+			ui.Text(c, locales.SweetAppCommands()).FontSize(11.5).TextColor(tk.MutedForeground).
+				Padding(6, 8).SingleLine()
+			key := "sweet-slash"
 			if a.pane != nil {
 				key += "-" + a.pane.ID
 			}
-			scroll := ui.Scroll(c.Key(key)).FillWidth().MaxHeight(260).TrackScroll(&a.modelScroll)
+			scroll := ui.Scroll(c.Key(key)).FillWidth().MaxHeight(260)
 			scroll.Children(func() {
 				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					for _, m := range a.models {
-						mm := m
-						current := mm.ID == a.modelID && (a.modelProvider == "" || mm.Provider == a.modelProvider)
-						name := sweetModelDisplayName(mm.Name, mm.ID)
-						vendor := sweetModelVendor(mm.Provider, mm.ID, mm.Name)
-						row := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 10).Radius(9).
-							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Label(name)
-						if row.Hovered() && !current {
-							row = row.Background(tk.Foreground.Alpha(0.055))
-						}
+					for _, cmd := range matches {
+						cmdCopy := cmd
+						row := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 10).Radius(8).
+							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Label("/" + cmd.Name)
+						row = hoverWash(c, row, tk)
 						row.OnClick(func() {
-							if current {
-								a.modelSeq++
-								a.modelOpen = false
-								w.invalidate()
-								return
-							}
-							a.chooseModel(mm)
+							a.draft = "/" + cmdCopy.Name + " "
+							a.slashOpen = false
+							a.wantFocus = true
+							w.invalidate()
 						})
 						row.Children(func() {
-							if src := sweetProviderLogo(vendor, tk); src != nil {
-								ui.Image(c, src).Width(15).Height(15).IgnoreInput(true)
+							ui.Text(c, "/"+cmd.Name).FontSize(12.5).FontWeight(500).
+								TextColor(tk.Foreground).SingleLine()
+							if cmd.ArgHint != "" {
+								ui.Text(c, cmd.ArgHint).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 							}
-							ui.Text(c, name).FontSize(12.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
-							if vendor != "" {
-								ui.Text(c, vendor).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+							if cmd.Description != "" {
+								ui.Text(c, cmd.Description).FontSize(11.5).TextColor(tk.MutedForeground).
+									SingleLine().Shrink(1)
 							}
 							ui.Spacer(c)
-							if current {
-								ui.Text(c, "✓").FontSize(12).FontWeight(600).TextColor(accent)
-							}
 						})
 					}
 				})
 			})
-		}
+		})
 	})
-	panel = sweetAppSurface(c, panel, tk)
-	panel = panel.Border(1, tk.Foreground.Alpha(0.10))
+}
+
+// sweetAppMentionPicker lists the other Sweet App conversations matching the
+// @query being typed, in a popover anchored to the input.
+func (w *workspace) sweetAppMentionPicker(c *ui.Context, tk tokens, a *sweetApp, anchor ui.Element, query string, at int) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	var filtered []sweetConversation
+	for _, cv := range w.sweetAppConversations(a.pane) {
+		if q == "" || strings.Contains(strings.ToLower(cv.Title), q) {
+			filtered = append(filtered, cv)
+		}
+	}
+	ui.PopoverBase(c, anchor, &a.mentionOpen, func(panel ui.Element) {
+		panel = panel.Width(420).Padding(6).Clip().Radius(14)
+		panel = sweetAppSurface(c, panel, tk)
+		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
+		panel.Children(func() {
+			ui.Text(c, locales.SweetAppMention()).FontSize(11.5).TextColor(tk.MutedForeground).
+				Padding(6, 8).SingleLine()
+			if len(filtered) == 0 {
+				ui.Text(c, locales.SweetAppNoConversations()).FontSize(12).
+					TextColor(tk.MutedForeground).Padding(8, 10).SingleLine()
+				return
+			}
+			key := "sweet-mention"
+			if a.pane != nil {
+				key += "-" + a.pane.ID
+			}
+			scroll := ui.Scroll(c.Key(key)).FillWidth().MaxHeight(220)
+			scroll.Children(func() {
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					for _, cv := range filtered {
+						cvCopy := cv
+						row := ui.ButtonBase(c).FillWidth().Height(32).Padding(0, 10).Radius(8).
+							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Label(cv.Title)
+						row = hoverWash(c, row, tk)
+						row.OnClick(func() {
+							r := []rune(a.draft)
+							n := len([]rune(a.draft[:at]))
+							a.draft = string(r[:n]) + "@" + cvCopy.Title + " "
+							a.mentionOpen = false
+							a.wantFocus = true
+							w.invalidate()
+						})
+						row.Children(func() {
+							if src := agentLogoSource(agentSweet, tk); src != nil {
+								ui.Image(c, src).Width(16).Height(16).IgnoreInput(true)
+							}
+							ui.Text(c, cv.Title).FontSize(12.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+							ui.Spacer(c)
+						})
+					}
+				})
+			})
+		})
+	})
+}
+
+// sweetAppModelPicker is the list of models Pi can switch to, in a popover
+// anchored to the model button in the composer.
+func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color, anchor ui.Element) {
+	ui.PopoverBase(c, anchor, &a.modelOpen, func(panel ui.Element) {
+		panel = panel.Width(420).Padding(6).Clip().Radius(14)
+		panel = sweetAppSurface(c, panel, tk)
+		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
+		panel.Children(func() {
+			if a.modelLoading {
+				ui.Text(c, locales.SweetAppModels()).FontSize(12).TextColor(tk.MutedForeground).
+					Padding(8, 10).SingleLine()
+			} else if a.modelErr != "" {
+				ui.Text(c, a.modelErr).FontSize(12).TextColor(systemDanger(tk)).Padding(8, 10).LineHeight(1.5)
+			} else {
+				key := "sweet-models"
+				if a.pane != nil {
+					key += "-" + a.pane.ID
+				}
+				scroll := ui.Scroll(c.Key(key)).FillWidth().MaxHeight(260).TrackScroll(&a.modelScroll)
+				scroll.Children(func() {
+					ui.Column(c).FillWidth().Gap(2).Children(func() {
+						for _, m := range a.models {
+							mm := m
+							current := mm.ID == a.modelID && (a.modelProvider == "" || mm.Provider == a.modelProvider)
+							name := sweetModelDisplayName(mm.Name, mm.ID)
+							vendor := sweetModelVendor(mm.Provider, mm.ID, mm.Name)
+							row := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 10).Radius(9).
+								AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Label(name)
+							if row.Hovered() && !current {
+								row = row.Background(tk.Foreground.Alpha(0.055))
+							}
+							row.OnClick(func() {
+								if current {
+									a.modelSeq++
+									a.modelOpen = false
+									w.invalidate()
+									return
+								}
+								a.chooseModel(mm)
+							})
+							row.Children(func() {
+								sweetAppVendorGlyph(c, tk, vendor)
+								ui.Text(c, name).FontSize(12.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+								if vendor != "" {
+									ui.Text(c, vendor).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+								}
+								ui.Spacer(c)
+								if current {
+									ui.Text(c, "✓").FontSize(12).FontWeight(600).TextColor(accent)
+								}
+							})
+						}
+					})
+				})
+			}
+		})
+	})
 }
 
 // sweetAppContextGauge is the context window as a small ring gauge, with the
@@ -1974,7 +2727,7 @@ func (w *workspace) sweetAppContextGauge(c *ui.Context, tk tokens, a *sweetApp, 
 		tip = fmt.Sprintf("%s %d%% · %s / %s %s", locales.SweetAppContext(), pct,
 			sweetShortTokens(a.contextTokens), sweetShortTokens(a.contextWindow), locales.SweetAppTokens())
 	}
-	gauge := ui.ButtonBase(c).Height(22).Padding(0, 4).Radius(6).
+	gauge := ui.ButtonBase(c).Height(24).Padding(0, 4).Radius(6).
 		AlignItems(ui.Center).Gap(5).Tooltip(tip).Label(tip)
 	gauge = hoverWash(c, gauge, tk)
 	gauge.Children(func() {

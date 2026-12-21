@@ -147,6 +147,9 @@ func resourceProcesses(c *ui.Context, tk tokens, m resourceMeter) {
 				12.5, 500, tk.Foreground, 0.58)
 		})
 		resourceTerminalGroup(c, tk, m)
+		if len(m.sweetPanes) > 0 {
+			resourceSweetGroup(c, tk, m)
+		}
 	})
 }
 
@@ -179,21 +182,48 @@ func resourceTerminalGroup(c *ui.Context, tk tokens, m resourceMeter) {
 }
 
 func resourceTerminalHeaderRow(c *ui.Context, tk tokens, m resourceMeter, n int, height float32) {
+	resourcePaneHeaderRow(c, tk, m, locales.ResourceTerminals(), n, m.termMemory, m.termCPU, height)
+}
+
+func resourcePaneHeaderRow(c *ui.Context, tk tokens, m resourceMeter, label string, n int, memory int64, cpu float64, height float32) {
 	ui.Row(c).FillWidth().Height(height).AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(1).Grow(1).Children(func() {
-			ui.Text(c, locales.ResourceTerminals()).FontSize(12.5).FontWeight(500).
+			ui.Text(c, label).FontSize(12.5).FontWeight(500).
 				TextColor(tk.Foreground).SingleLine()
 			if n > 0 {
 				ui.Text(c, fmt.Sprintf("%d", n)).FontSize(12).FontWeight(500).
 					TextColor(tk.MutedForeground).SingleLine()
 			}
 		})
-		resourceMetricCell(c, tk, formatResourceBytes(m.termMemory),
-			resourceMemoryRatio(m.termMemory, m.totalMemory), resourceMemoryCol,
+		resourceMetricCell(c, tk, formatResourceBytes(memory),
+			resourceMemoryRatio(memory, m.totalMemory), resourceMemoryCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.38)
-		resourceMetricCell(c, tk, formatResourceCPU(m.termCPU),
-			resourceCPURatio(m.termCPU), resourceCPUCol,
+		resourceMetricCell(c, tk, formatResourceCPU(cpu),
+			resourceCPURatio(cpu), resourceCPUCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.30)
+	})
+}
+
+func resourceSweetGroup(c *ui.Context, tk tokens, m resourceMeter) {
+	const headerH float32 = 32
+	const rowH float32 = 29
+	n := len(m.sweetPanes)
+	railH := headerH + float32(n)*rowH
+	ui.Row(c).FillWidth().Padding(0, resourceInset).AlignItems(ui.Start).Children(func() {
+		ui.Box(c).Width(11).Height(railH).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			if r.H <= 32 || r.W < 8 {
+				return
+			}
+			rail := tk.Foreground.Alpha(0.16)
+			p.Fill(ui.Rect{X: r.X + 2, Y: r.Y + 16, W: 1, H: r.H - 32}, rail, 0)
+			p.Fill(ui.Rect{X: r.X + 2, Y: r.Y + 15, W: 6, H: 1}, rail, 0)
+		})
+		ui.Column(c).Grow(1).Shrink(1).Children(func() {
+			resourcePaneHeaderRow(c, tk, m, locales.ResourceSweetApp(), n, m.sweetMemory, m.sweetCPU, headerH)
+			for _, pane := range m.sweetPanes {
+				resourceTerminalRow(c, tk, m, pane, rowH)
+			}
+		})
 	})
 }
 

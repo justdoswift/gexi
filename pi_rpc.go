@@ -347,6 +347,14 @@ func (c *piClient) AnswerExtension(id string, response map[string]any) error {
 	return c.send(payload)
 }
 
+// pid is the running Pi child's process id, or 0 when not started.
+func (c *piClient) pid() int {
+	if c == nil || c.cmd == nil || c.cmd.Process == nil {
+		return 0
+	}
+	return c.cmd.Process.Pid
+}
+
 func (c *piClient) Events() <-chan piRecord { return c.events }
 func (c *piClient) Done() <-chan struct{}   { return c.done }
 

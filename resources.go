@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 // resourceProc is one process of the table the resource popover reads.
@@ -32,6 +34,8 @@ type resourceRoot struct {
 	id    string
 	title string
 	pid   int
+	// sweet marks a Sweet App pane's Pi child rather than a terminal shell.
+	sweet bool
 }
 
 // resourceRow is what one row of the popover shows: a title, memory in
@@ -47,13 +51,16 @@ type resourceRow struct {
 // terminal, the terminals' subtotal and the grand total. loading and err are
 // what the panel shows before the first reading or when ps fails.
 type resourceMeter struct {
-	loading bool
-	err     string
-	gexi    resourceRow
-	panes   []resourceRow
+	loading    bool
+	err        string
+	gexi       resourceRow
+	panes      []resourceRow
+	sweetPanes []resourceRow
 
 	termMemory  int64
 	termCPU     float64
+	sweetMemory int64
+	sweetCPU    float64
 	totalMemory int64
 	totalCPU    float64
 }
@@ -146,6 +153,15 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			continue
 		}
 		title := strings.TrimSpace(root.title)
+		if root.sweet {
+			if title == "" {
+				title = locales.NewSweetApp()
+			}
+			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n})
+			m.sweetMemory += memory
+			m.sweetCPU += cpu
+			continue
+		}
 		if title == "" {
 			title = "Terminal"
 		}
@@ -158,8 +174,8 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		memory, cpu, n := collect(selfPID, claimed)
 		m.gexi = resourceRow{title: "GEXI", memoryBytes: memory, cpu: cpu, procs: n}
 	}
-	m.totalMemory = m.gexi.memoryBytes + m.termMemory
-	m.totalCPU = m.gexi.cpu + m.termCPU
+	m.totalMemory = m.gexi.memoryBytes + m.termMemory + m.sweetMemory
+	m.totalCPU = m.gexi.cpu + m.termCPU + m.sweetCPU
 	return m
 }
 
@@ -332,7 +348,36 @@ func formatResourceCPU(p float64) string {
 func (w *workspace) resourceRoots() []resourceRoot {
 	var roots []resourceRoot
 	for _, p := range w.livePanes() {
-		if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		if p == nil {
+			continue
+		}
+		if p.sweet != nil {
+			if p.sweet.rpc == nil {
+				continue
+			}
+			pid := p.sweet.rpc.pid()
+			if pid <= 0 {
+				continue
+			}
+			title := strings.TrimSpace(p.Label)
+			if title == "" {
+				for _, m := range p.sweet.msgs {
+					if m.FromUser && strings.TrimSpace(m.Text) != "" {
+						title = strings.Join(strings.Fields(m.Text), " ")
+						break
+					}
+				}
+			}
+			if title == "" {
+				title = locales.NewSweetApp()
+			}
+			if r := []rune(title); len(r) > 28 {
+				title = string(r[:28]) + "…"
+			}
+			roots = append(roots, resourceRoot{id: p.ID, title: title, pid: pid, sweet: true})
+			continue
+		}
+		if p.cmd == nil || p.cmd.Process == nil {
 			continue
 		}
 		pid := p.cmd.Process.Pid
