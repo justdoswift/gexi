@@ -168,10 +168,42 @@ func (p *pane) busyForSleep() bool {
 	}
 	if p.ptmx != nil && p.cmd != nil && p.cmd.Process != nil {
 		if fg := p.foregroundGroup(); fg != 0 && fg != p.cmd.Process.Pid {
-			return true
+			// An interactive login shell gives its foreground job a process
+			// group of its own, so the pane's own agent at its prompt has a
+			// different pgid than the shell. That agent is not a command to
+			// protect: working() and subagentCount() above already cleared
+			// it. Any other foreground job still keeps the pane awake.
+			if p.agent == nil || foregroundAgentKind(fg) != p.agent.Kind {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// foregroundAgentKind returns the agent kind running in the foreground
+// process group pgid, if any. It reads the process table only; it never
+// looks up a session on disk.
+func foregroundAgentKind(pgid int) agentKind {
+	if pgid <= 0 {
+		return ""
+	}
+	if leader, ok := snapshotOf(pgid); ok {
+		if kind := kindOf(leader); kind != "" {
+			return kind
+		}
+	}
+	var found agentKind
+	for _, proc := range snapshotsInGroup(pgid) {
+		kind := kindOf(proc)
+		if kind == agentSweet {
+			return kind
+		}
+		if kind != "" && found == "" {
+			found = kind
+		}
+	}
+	return found
 }
 
 // sleepPane frees a live pane's memory while keeping its place in the layout:
