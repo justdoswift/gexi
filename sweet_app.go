@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/loading"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -176,9 +178,13 @@ type sweetApp struct {
 	// gen invalidates callbacks from an older Pi process after sleep/close.
 	gen uint64
 
-	msgs        []paneMessage
-	stream      paneMessage
-	streaming   string
+	msgs      []paneMessage
+	stream    paneMessage
+	streaming string
+	// steerMsgs are user messages sent while the turn is still running. They
+	// show under the streaming answer and move into msgs before the next
+	// assistant step, so the transcript keeps the order the user spoke in.
+	steerMsgs   []paneMessage
 	sessionName string
 	// turnText accumulates the assistant text of the steps already finished
 	// in the current turn; the turn becomes one reply only when it settles.
@@ -1413,12 +1419,16 @@ func (w *workspace) pickSweetAttachments(a *sweetApp) {
 
 func (a *sweetApp) submit(text string) {
 	text = strings.TrimSpace(text)
-	if (text == "" && len(a.attachments) == 0) || a.busy || !a.started || a.rpc == nil {
+	if (text == "" && len(a.attachments) == 0) || !a.started || a.rpc == nil {
 		return
 	}
+	wasBusy := a.busy
 	if name, args, ok := sweetParseSlash(text); ok && name != "" {
 		for _, c := range sweetSlashBuiltins() {
 			if strings.EqualFold(c.Name, name) {
+				if wasBusy {
+					return
+				}
 				a.attachments = nil
 				a.draft = ""
 				a.ws.invalidate()
@@ -1432,18 +1442,16 @@ func (a *sweetApp) submit(text string) {
 	a.draft = ""
 	display := text
 	var fileLines, imageNames []string
+	var images []sweetMessageImage
+	var files []sweetMessageFile
 	for _, at := range atts {
-		tag := locales.SweetAppAttachFileTag()
 		if at.Image {
-			tag = locales.SweetAppAttachImageTag()
 			imageNames = append(imageNames, at.Name)
-		} else {
-			fileLines = append(fileLines, "- "+at.Name+": "+at.Path)
+			images = append(images, sweetMessageImage{Path: at.Path, Name: at.Name})
+			continue
 		}
-		if strings.TrimSpace(display) != "" {
-			display += "\n"
-		}
-		display += "[" + tag + "] " + at.Name
+		fileLines = append(fileLines, "- "+at.Name+": "+at.Path)
+		files = append(files, sweetMessageFile{Path: at.Path, Name: at.Name})
 	}
 	promptText := text
 	if len(fileLines) > 0 {
@@ -1455,24 +1463,33 @@ func (a *sweetApp) submit(text string) {
 	if ctx := a.ws.sweetAppMentionContext(a.pane, text); ctx != "" {
 		promptText += ctx
 	}
-	a.msgs = append(a.msgs, paneMessage{FromUser: true, Agent: agentSweet, Text: display, At: time.Now()})
-	a.saveHistory()
-	a.modelOpen = false
-	a.modelSeq++
-	a.turnStart = time.Now()
-	a.stepStart, a.firstDeltaAt, a.firstTextAt, a.firstReasonAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
-	a.turnModelTime, a.turnToolTime, a.turnFirstToken = 0, 0, 0
-	a.turnSpeed, a.turnSpeedOK = 0, false
-	a.turnUsage = sweetTurnUsage{}
-	a.toolStarts = map[string]time.Time{}
-	a.busy = true
-	a.status = locales.SweetAppThinking()
-	a.streaming = ""
-	a.turnText = ""
-	a.stream = paneMessage{Agent: agentSweet, At: time.Now()}
-	a.toEnd = true
-	a.wantFocus = true
-	a.ws.invalidate()
+	userMsg := paneMessage{FromUser: true, Agent: agentSweet, Text: display, Images: images, Files: files, At: time.Now()}
+	if wasBusy {
+		a.steerMsgs = append(a.steerMsgs, userMsg)
+		a.modelOpen = false
+		a.toEnd = true
+		a.wantFocus = true
+		a.ws.invalidate()
+	} else {
+		a.msgs = append(a.msgs, userMsg)
+		a.saveHistory()
+		a.modelOpen = false
+		a.modelSeq++
+		a.turnStart = time.Now()
+		a.stepStart, a.firstDeltaAt, a.firstTextAt, a.firstReasonAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+		a.turnModelTime, a.turnToolTime, a.turnFirstToken = 0, 0, 0
+		a.turnSpeed, a.turnSpeedOK = 0, false
+		a.turnUsage = sweetTurnUsage{}
+		a.toolStarts = map[string]time.Time{}
+		a.busy = true
+		a.status = locales.SweetAppThinking()
+		a.streaming = ""
+		a.turnText = ""
+		a.stream = paneMessage{Agent: agentSweet, At: time.Now()}
+		a.toEnd = true
+		a.wantFocus = true
+		a.ws.invalidate()
+	}
 	rpc := a.rpc
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -1496,13 +1513,19 @@ func (a *sweetApp) submit(text string) {
 				"mimeType": sweetAttachmentMime(at.Path),
 			})
 		}
-		payload := map[string]any{"type": "prompt", "message": promptText}
+		payload := map[string]any{"type": "prompt", "message": promptText, "streamingBehavior": "steer"}
 		if len(images) > 0 {
 			payload["images"] = images
 		}
 		resp, err := rpc.Call(ctx, payload)
 		if err != nil {
-			a.ws.onMain(func() { a.fail(err.Error()) })
+			a.ws.onMain(func() {
+				if wasBusy {
+					a.failSteer(userMsg, text, atts, err.Error())
+				} else {
+					a.fail(err.Error())
+				}
+			})
 			return
 		}
 		if !resp.Success {
@@ -1510,9 +1533,60 @@ func (a *sweetApp) submit(text string) {
 			if msg == "" {
 				msg = "prompt failed"
 			}
-			a.ws.onMain(func() { a.fail(msg) })
+			a.ws.onMain(func() {
+				if wasBusy {
+					a.failSteer(userMsg, text, atts, msg)
+				} else {
+					a.fail(msg)
+				}
+			})
 		}
 	}()
+}
+
+// failSteer drops a steer message Pi refused and puts the user's words and
+// attachments back in the composer, leaving the running turn untouched.
+func (a *sweetApp) failSteer(msg paneMessage, text string, atts []sweetAttachment, errText string) {
+	removed := false
+	for i := range a.steerMsgs {
+		if a.steerMsgs[i].At.Equal(msg.At) && a.steerMsgs[i].Text == msg.Text {
+			a.steerMsgs = append(a.steerMsgs[:i], a.steerMsgs[i+1:]...)
+			removed = true
+			break
+		}
+	}
+	if removed {
+		if strings.TrimSpace(a.draft) != "" && text != "" {
+			a.draft += "\n" + text
+		} else if text != "" {
+			a.draft = text
+		}
+		if len(atts) > 0 {
+			a.attachments = append(append([]sweetAttachment(nil), atts...), a.attachments...)
+		}
+	}
+	if a.ws != nil {
+		a.ws.flash(locales.SweetAppError() + errText)
+	}
+}
+
+// commitSteerMsgs flushes the assistant reply that preceded queued steer
+// messages, then puts those user messages before the next assistant step so
+// the transcript keeps the order the user spoke in.
+func (a *sweetApp) commitSteerMsgs() {
+	if len(a.steerMsgs) == 0 {
+		return
+	}
+	if strings.TrimSpace(a.streaming) != "" {
+		a.turnText = sweetAppendTurnText(a.turnText, a.streaming)
+		a.streaming = ""
+	}
+	a.finalizeTurn()
+	a.msgs = append(a.msgs, a.steerMsgs...)
+	a.steerMsgs = nil
+	a.turnStart = time.Now()
+	a.status = locales.SweetAppThinking()
+	a.saveHistory()
 }
 
 func (a *sweetApp) fail(msg string) {
@@ -1632,6 +1706,7 @@ func (a *sweetApp) handle(rec piRecord) {
 			Role string `json:"role"`
 		}
 		if json.Unmarshal(rec.Message, &msg) == nil && msg.Role == "assistant" {
+			a.commitSteerMsgs()
 			a.streaming = ""
 			a.stream.Agent = agentSweet
 			if a.stream.At.IsZero() {
@@ -1815,6 +1890,11 @@ func (a *sweetApp) handle(rec piRecord) {
 			a.streaming = ""
 		}
 		a.finalizeTurn()
+		if len(a.steerMsgs) > 0 {
+			a.msgs = append(a.msgs, a.steerMsgs...)
+			a.steerMsgs = nil
+			a.saveHistory()
+		}
 		a.busy = false
 		a.status = ""
 		a.toEnd = true
@@ -1925,9 +2005,12 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a.ensureStarted()
 	size := w.replyReaderSize()
 	family := w.replyReaderFont()
-	if a.toEnd && a.scroll.MaxY > 0 {
+	// Follow the end while the view sits at it, or a message just asked to:
+	// the container clamps Y to the new frame's MaxY, and a growing reply or
+	// a newly sent message keeps pulling it down. Scrolling up leaves it.
+	if a.toEnd || a.scroll.Y >= a.scroll.MaxY {
 		a.toEnd = false
-		a.scroll.Y = a.scroll.MaxY
+		a.scroll.Y = math.MaxFloat32
 	}
 	if a.busy {
 		// The beam animates in paint frames; the shimmering status, elapsed
@@ -1993,6 +2076,9 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, p 
 				}
 				if a.busy {
 					w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
+				}
+				for i := range a.steerMsgs {
+					w.sweetAppMessage(c, tk, a, &a.steerMsgs[i], size, family, false, "")
 				}
 				if a.exited {
 					ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
@@ -2124,51 +2210,55 @@ func (w *workspace) sweetAppIconAction(c *ui.Context, tk tokens, icon, label str
 }
 
 // sweetAppUsagePanel is the popover opened by the reply's usage pill: this
-// turn's summed provider usage and cache hit rate.
-func (w *workspace) sweetAppUsagePanel(c *ui.Context, tk tokens, meta *sweetTurnMetrics) {
-	if meta == nil {
+// turn's summed provider usage and cache hit rate, anchored under the pill
+// and lined up with its right edge.
+func (w *workspace) sweetAppUsagePanel(c *ui.Context, tk tokens, anchor ui.Element, m *paneMessage) {
+	if m == nil || m.SweetMeta == nil {
 		return
 	}
-	u := meta.Usage
-	panel := ui.Column(c).FillWidth().MaxWidth(420).Gap(0).Padding(13, 16).Radius(12).Margin(8, 0, 0, 0)
-	panel.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			if src := iconSource("database", colorHex(tk.Foreground)); src != nil {
-				ui.Image(c, src).Width(15).Height(15).IgnoreInput(true)
-			}
-			ui.Text(c, locales.SweetAppTurnUsage()).FontSize(12.5).FontWeight(500).
-				TextColor(tk.Foreground).SingleLine()
-			ui.Spacer(c)
-			ui.Text(c, fmt.Sprintf("%s tok", sweetCommaInt(u.Total))).FontSize(12.5).
-				TextColor(tk.Foreground).SingleLine()
-		})
-		ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(10, 0, 10, 0)
-		hits := 0
-		if denom := u.Input + u.CacheRead + u.CacheWrite; denom > 0 {
-			hits = int(math.Round(float64(u.CacheRead) / float64(denom) * 100))
-		}
-		providerModel := u.Model
-		if u.Provider != "" && u.Model != "" {
-			providerModel = u.Provider + "/" + u.Model
-		}
-		rows := []struct{ label, value string }{
-			{locales.SweetAppUsageProviderModel(), providerModel},
-			{locales.SweetAppUsageCacheHit(), fmt.Sprintf("%d%%", hits)},
-			{locales.SweetAppUsageUncachedInput(), fmt.Sprintf("%s tok", sweetCommaInt(u.Input))},
-			{locales.SweetAppUsageCacheRead(), fmt.Sprintf("%s tok", sweetCommaInt(u.CacheRead))},
-			{locales.SweetAppUsageCacheWrite(), fmt.Sprintf("%s tok", sweetCommaInt(u.CacheWrite))},
-			{locales.SweetAppUsageOutput(), fmt.Sprintf("%s tok", sweetCommaInt(u.Output))},
-		}
-		for _, row := range rows {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Margin(0, 0, 7, 0).Children(func() {
-				ui.Text(c, row.label).FontSize(12).TextColor(tk.MutedForeground).SingleLine()
+	u := m.SweetMeta.Usage
+	ui.PopoverBase(c, anchor, &m.UsageOpen, func(panel ui.Element) {
+		panel = panel.Width(420).Gap(0).Padding(13, 16).Radius(12).Clip().
+			AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
+		panel.Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				if src := iconSource("database", colorHex(tk.Foreground)); src != nil {
+					ui.Image(c, src).Width(15).Height(15).IgnoreInput(true)
+				}
+				ui.Text(c, locales.SweetAppTurnUsage()).FontSize(12.5).FontWeight(500).
+					TextColor(tk.Foreground).SingleLine()
 				ui.Spacer(c)
-				ui.Text(c, row.value).FontSize(12).TextColor(tk.Foreground).SingleLine()
+				ui.Text(c, fmt.Sprintf("%s tok", sweetCommaInt(u.Total))).FontSize(12.5).
+					TextColor(tk.Foreground).SingleLine()
 			})
-		}
+			ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(10, 0, 10, 0)
+			hits := 0
+			if denom := u.Input + u.CacheRead + u.CacheWrite; denom > 0 {
+				hits = int(math.Round(float64(u.CacheRead) / float64(denom) * 100))
+			}
+			providerModel := u.Model
+			if u.Provider != "" && u.Model != "" {
+				providerModel = u.Provider + "/" + u.Model
+			}
+			rows := []struct{ label, value string }{
+				{locales.SweetAppUsageProviderModel(), providerModel},
+				{locales.SweetAppUsageCacheHit(), fmt.Sprintf("%d%%", hits)},
+				{locales.SweetAppUsageUncachedInput(), fmt.Sprintf("%s tok", sweetCommaInt(u.Input))},
+				{locales.SweetAppUsageCacheRead(), fmt.Sprintf("%s tok", sweetCommaInt(u.CacheRead))},
+				{locales.SweetAppUsageCacheWrite(), fmt.Sprintf("%s tok", sweetCommaInt(u.CacheWrite))},
+				{locales.SweetAppUsageOutput(), fmt.Sprintf("%s tok", sweetCommaInt(u.Output))},
+			}
+			for _, row := range rows {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Margin(0, 0, 7, 0).Children(func() {
+					ui.Text(c, row.label).FontSize(12).TextColor(tk.MutedForeground).SingleLine()
+					ui.Spacer(c)
+					ui.Text(c, row.value).FontSize(12).TextColor(tk.Foreground).SingleLine()
+				})
+			}
+		})
+		panel = sweetAppSurface(c, panel, tk)
+		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
 	})
-	panel = sweetAppSurface(c, panel, tk)
-	panel = panel.Border(1, tk.Foreground.Alpha(0.10))
 }
 
 type sweetForkMessage struct {
@@ -2315,6 +2405,92 @@ func (w *workspace) sweetAppFork(a *sweetApp, m *paneMessage) {
 	}()
 }
 
+// sweetImagePreview is one user message picture decoded for the bubble.
+type sweetImagePreview struct {
+	src  ui.ImageSource
+	w, h float32
+}
+
+var sweetImagePreviewCache sync.Map // path -> sweetImagePreview (zero src on failure)
+
+// sweetMessageImagePreview loads and caches a picture attached to a user
+// prompt, scaled down to a thumbnail's worth of pixels.
+func sweetMessageImagePreview(path string) *sweetImagePreview {
+	if v, ok := sweetImagePreviewCache.Load(path); ok {
+		prev := v.(sweetImagePreview)
+		if prev.src == nil {
+			return nil
+		}
+		return &prev
+	}
+	var out sweetImagePreview
+	if data, err := os.ReadFile(path); err == nil {
+		var src ui.ImageSource
+		if s, err := ui.DecodeBitmapScaled(data, 960); err == nil {
+			src = s
+		} else if s, err := ui.DecodeImage(data); err == nil {
+			src = s
+		}
+		if src != nil {
+			if w, h := ui.ImageSize(src); w > 0 && h > 0 {
+				out = sweetImagePreview{src: src, w: w, h: h}
+			}
+		}
+	}
+	sweetImagePreviewCache.Store(path, out)
+	if out.src == nil {
+		return nil
+	}
+	return &out
+}
+
+// sweetAppMessageImage draws one picture attached to a user prompt as a
+// rounded thumbnail, keeping its aspect ratio inside a compact box. A picture
+// that cannot be read or decoded falls back to a file chip, not a placeholder
+// line in the message text.
+func (w *workspace) sweetAppMessageImage(c *ui.Context, tk tokens, img sweetMessageImage) {
+	const maxW, maxH float32 = 320, 240
+	if prev := sweetMessageImagePreview(img.Path); prev != nil {
+		scale := maxW / prev.w
+		if h := maxH / prev.h; h < scale {
+			scale = h
+		}
+		if scale > 1 {
+			scale = 1
+		}
+		width, height := prev.w*scale, prev.h*scale
+		el := ui.Image(c, prev.src).Width(width).Height(height).Radius(12).Fit(ui.Contain).IgnoreInput(true)
+		if img.Name != "" {
+			el = el.Tooltip(img.Name)
+		}
+		return
+	}
+	chip := ui.Row(c).Height(24).Padding(0, 7).Radius(7).AlignItems(ui.Center).Gap(5)
+	chip = sweetAppChip(c, chip, tk)
+	chip.Children(func() {
+		if src := iconSource("file-image", colorHex(tk.MutedForeground)); src != nil {
+			ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+		}
+		ui.Text(c, img.Name).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+	})
+}
+
+// sweetAppMessageFile draws one file attached to a user prompt as a compact
+// file card with its name, not a "[文件] name" placeholder line in the text.
+func (w *workspace) sweetAppMessageFile(c *ui.Context, tk tokens, file sweetMessageFile) {
+	chip := ui.Row(c).Height(28).Padding(0, 9).Radius(8).AlignItems(ui.Center).Gap(6)
+	chip = sweetAppChip(c, chip, tk)
+	if file.Path != "" {
+		chip = chip.Tooltip(file.Path)
+	}
+	chip.Children(func() {
+		if src := iconSource("file", colorHex(tk.MutedForeground)); src != nil {
+			ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
+		}
+		ui.Text(c, file.Name).FontSize(12).TextColor(tk.Foreground).SingleLine().Shrink(1)
+	})
+}
+
 func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, family string, streaming bool, status string) {
 	if m.FromUser {
 		alpha := float32(0.10)
@@ -2322,20 +2498,38 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 			alpha = 0.16
 		}
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 22, 0).Children(func() {
-			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).
+			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8).
 				Background(sweetAppAccent(c, tk).Alpha(alpha))
 			bubble.Children(func() {
-				ui.RichText(c).Font(family).FontSize(size).LineHeight(1.45).TextColor(tk.Foreground).Children(func() {
-					replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground})
-				})
+				if len(m.Images) > 0 {
+					ui.Row(c).Wrap().Gap(6).Children(func() {
+						for _, img := range m.Images {
+							w.sweetAppMessageImage(c, tk, img)
+						}
+					})
+				}
+				if len(m.Files) > 0 {
+					ui.Row(c).Wrap().Gap(6).Children(func() {
+						for _, file := range m.Files {
+							w.sweetAppMessageFile(c, tk, file)
+						}
+					})
+				}
+				if strings.TrimSpace(m.Text) != "" {
+					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.45).TextColor(tk.Foreground).Children(func() {
+						replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground})
+					})
+				}
 			})
 			if !m.At.IsZero() {
 				ui.Row(c).AlignItems(ui.Center).Gap(6).Margin(7, 4, 0, 0).Children(func() {
 					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-					w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
-						mygo.Clipboard.WriteText(m.Text)
-						w.flash(locales.ReplyCopied())
-					})
+					if strings.TrimSpace(m.Text) != "" {
+						w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
+							mygo.Clipboard.WriteText(m.Text)
+							w.flash(locales.ReplyCopied())
+						})
+					}
 				})
 			}
 		})
@@ -2356,14 +2550,20 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		title = strings.TrimRight(title, "…. ")
 		hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 		ui.Column(c).FillWidth().Margin(0, 0, 26, 0).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			// Thinking and the turn's elapsed time share one left-aligned line;
+			// the loading dots sit in the answer area, right before the text
+			// about to appear.
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now())
-				if hasContent {
-					w.sweetAppCollapseButton(c, tk, m)
+				if !a.turnStart.IsZero() {
+					ui.Text(c, sweetElapsed(time.Since(a.turnStart))).FontSize(11.5).
+						TextColor(tk.MutedForeground).SingleLine()
 				}
 			})
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+				loading.BouncingDots(c, loading.Options{Size: 12, Color: tk.MutedForeground}).IgnoreInput(true)
+			})
 			if hasContent && !m.Collapsed {
-				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
 				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true}, true)
 			}
 		})
@@ -2419,15 +2619,13 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						}
 						ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 					})
+					w.sweetAppUsagePanel(c, tk, ub, m)
 				}
 				if !m.At.IsZero() {
 					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
 						Margin(2, 0, 0, 0).SingleLine()
 				}
 			})
-			if m.UsageOpen && m.SweetMeta != nil {
-				w.sweetAppUsagePanel(c, tk, m.SweetMeta)
-			}
 		}
 	})
 }
@@ -2437,13 +2635,6 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 	measure := sweetAppMeasure()
 	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
-			if a.busy && !a.turnStart.IsZero() {
-				// The turn's elapsed time sits just above the composer.
-				ui.Row(c).FillWidth().Justify(ui.Center).Margin(0, 0, 6, 0).Children(func() {
-					ui.Text(c, sweetElapsed(time.Since(a.turnStart))).FontSize(11.5).
-						TextColor(tk.MutedForeground).SingleLine()
-				})
-			}
 			var in ui.Element
 			card := ui.Column(c).FillWidth().Gap(4).Padding(16, 18, 12, 18).Radius(22)
 			card.Children(func() {
@@ -2529,7 +2720,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return false
 					}
 					text := strings.TrimSpace(k.Text())
-					if (text == "" && len(a.attachments) == 0) || a.busy || !a.started || a.rpc == nil {
+					if (text == "" && len(a.attachments) == 0) || !a.started || a.rpc == nil {
 						return true
 					}
 					k.SetText("")
@@ -2617,34 +2808,33 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						b.Children(func() {
 							ui.Box(c).Width(10).Height(10).Radius(2).Background(tk.Foreground)
 						})
-					} else {
-						ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0) && a.started && a.rpc != nil
-						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
-							Cursor(ui.CursorPointer).Label(locales.SweetAppSend()).Disabled(!ready).
-							OnClick(func() { a.submit(a.draft) })
-						if ready {
-							glyph := ui.RGB(255, 255, 255)
-							if glassChrome() && liquid(c) {
-								b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
-								b = hoverWash(c, b, tk)
-								glyph = accent
-							} else {
-								fill := accent
-								if b.Hovered() {
-									fill = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
-								}
-								b = b.Background(fill)
-							}
-							b = pressFeedback(b)
-							b.Children(func() {
-								ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(glyph)
-							})
+					}
+					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0) && a.started && a.rpc != nil
+					b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
+						Cursor(ui.CursorPointer).Label(locales.SweetAppSend()).Disabled(!ready).
+						OnClick(func() { a.submit(a.draft) })
+					if ready {
+						glyph := ui.RGB(255, 255, 255)
+						if glassChrome() && liquid(c) {
+							b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
+							b = hoverWash(c, b, tk)
+							glyph = accent
 						} else {
-							b = b.Background(tk.Foreground.Alpha(0.06))
-							b.Children(func() {
-								ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(tk.MutedForeground.Alpha(0.6))
-							})
+							fill := accent
+							if b.Hovered() {
+								fill = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
+							}
+							b = b.Background(fill)
 						}
+						b = pressFeedback(b)
+						b.Children(func() {
+							ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(glyph)
+						})
+					} else {
+						b = b.Background(tk.Foreground.Alpha(0.06))
+						b.Children(func() {
+							ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(tk.MutedForeground.Alpha(0.6))
+						})
 					}
 				})
 			})

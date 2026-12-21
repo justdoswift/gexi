@@ -2020,7 +2020,7 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 		// A working pane's light rides the bottom edge of its card. It paints
 		// after the terminal so the glow sits over the last rows, as the
 		// library's does, instead of under the terminal's opaque background.
-		if p.working() && p.sweet == nil {
+		if p.working() {
 			// Reduced motion holds the light still, and so does a background
 			// app: nobody sees a moving border there, and the frames it asks
 			// for would keep the window presenting while the user is away.

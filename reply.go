@@ -54,6 +54,20 @@ const (
 	replyMonoFont = terminalFont + terminalFallbacks
 )
 
+// sweetMessageImage is one picture attached to a user prompt. It stays in
+// the saved history so the bubble still shows the picture after a restart.
+type sweetMessageImage struct {
+	Path string `json:"path"`
+	Name string `json:"name,omitempty"`
+}
+
+// sweetMessageFile is one file attached to a user prompt. Like an image it
+// stays in the saved history so the bubble keeps showing its file card.
+type sweetMessageFile struct {
+	Path string `json:"path"`
+	Name string `json:"name,omitempty"`
+}
+
 // paneMessage is one side of a conversation, kept with the pane it belongs to.
 // Session is the conversation that said it, so a reconnect of the same one
 // does not throw the log away.
@@ -73,8 +87,15 @@ type paneMessage struct {
 	// SweetMeta carries one Sweet App turn's timing and usage breakdown for
 	// the reply footer's tooltip and usage popover.
 	SweetMeta *sweetTurnMetrics
-	// UsageOpen shows the usage breakdown below the reply's action row.
+	// UsageOpen shows the usage breakdown in a popover anchored under the
+	// reply's usage pill.
 	UsageOpen bool
+	// Images are the pictures attached to a user prompt, shown as thumbnails
+	// in the bubble instead of a "[图片] name" placeholder line.
+	Images []sweetMessageImage
+	// Files are the files attached to a user prompt, shown as file cards in
+	// the bubble instead of a "[文件] name" placeholder line.
+	Files []sweetMessageFile
 	// doc is the parsed markdown, made when the reader first shows this
 	// message and kept for the frames after it.
 	doc    ast.Node
