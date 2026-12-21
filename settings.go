@@ -75,6 +75,9 @@ type appSettings struct {
 	TerminalFont       string  `json:"terminalFont"`
 	TerminalFontSize   float32 `json:"terminalFontSize"`
 	TerminalScrollback int     `json:"terminalScrollback"`
+	// IdleSessionSleepMinutes is how long a hidden session may sit idle
+	// before its terminals sleep and free memory; 0 means the default 1.
+	IdleSessionSleepMinutes int `json:"idleSessionSleepMinutes"`
 
 	// Remote access on the local network: whether this Mac can be reached,
 	// the six-digit code a client pairs with, the devices paired so far, and
@@ -109,6 +112,22 @@ const (
 // terminalScrollbackChoices are the values the picker shows, in order.
 var terminalScrollbackChoices = []string{"2", "4", "8", "16"}
 
+const (
+	idleSessionSleepMinMinutes     = 1
+	idleSessionSleepMaxMinutes     = 60
+	idleSessionSleepDefaultMinutes = 1
+)
+
+// idleSessionSleepChoices are the idle-sleep durations the settings picker shows.
+var idleSessionSleepChoices = []string{"1", "2", "5", "10", "15", "30", "60"}
+
+func (s appSettings) idleSessionSleepMinutes() int {
+	if s.IdleSessionSleepMinutes < idleSessionSleepMinMinutes || s.IdleSessionSleepMinutes > idleSessionSleepMaxMinutes {
+		return idleSessionSleepDefaultMinutes
+	}
+	return s.IdleSessionSleepMinutes
+}
+
 // terminalScrollback is the history a pane keeps, in megabytes.
 func (s appSettings) terminalScrollback() int {
 	if s.TerminalScrollback < terminalScrollbackMin || s.TerminalScrollback > terminalScrollbackMax {
@@ -124,11 +143,12 @@ func (w *workspace) terminalScrollbackBytes() int {
 
 func defaultSettings() appSettings {
 	return appSettings{
-		RestoreScreen: true,
-		PaneStyle:     paneComfortable,
-		Notifications: true,
-		AutoMergePR:   true,
-		Island:        true,
+		RestoreScreen:           true,
+		PaneStyle:               paneComfortable,
+		Notifications:           true,
+		AutoMergePR:             true,
+		Island:                  true,
+		IdleSessionSleepMinutes: idleSessionSleepDefaultMinutes,
 	}
 }
 
@@ -167,6 +187,9 @@ func loadSettings() appSettings {
 	// back to the default rather than leaving a pane with a hand-edited one.
 	if s.TerminalScrollback < terminalScrollbackMin || s.TerminalScrollback > terminalScrollbackMax {
 		s.TerminalScrollback = 0
+	}
+	if s.IdleSessionSleepMinutes < idleSessionSleepMinMinutes || s.IdleSessionSleepMinutes > idleSessionSleepMaxMinutes {
+		s.IdleSessionSleepMinutes = idleSessionSleepDefaultMinutes
 	}
 	// Remote access needs the code clients pair with; a settings file from
 	// before the feature, or a hand-edited one, gets a fresh code.
@@ -521,6 +544,8 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 				w.scheduleSave()
 			},
 		})
+		cardDivider(c, tk)
+		w.idleSessionSleepRow(c, tk)
 	})
 
 	sectionLabel(c, tk, locales.SettingsGeneralInterface())
@@ -1333,6 +1358,31 @@ func (w *workspace) terminalScrollbackRow(c *ui.Context, tk tokens) {
 		return
 	}
 	w.settings.TerminalScrollback = mb
+	w.settings.save()
+}
+
+// idleSessionSleepRow picks how long hidden sessions stay in memory before
+// they sleep and free their terminals. The sleeper reads this setting on its
+// next check, so a change applies without restarting.
+func (w *workspace) idleSessionSleepRow(c *ui.Context, tk tokens) {
+	if w.idleSleepSeen == "" {
+		w.idleSleepChoice = strconv.Itoa(w.settings.idleSessionSleepMinutes())
+		w.idleSleepSeen = w.idleSleepChoice
+	}
+	w.settingActionRow(c, tk,
+		locales.SettingsIdleSleep(),
+		locales.SettingsIdleSleepDetail(), func() {
+			settingSelect(c, tk, &w.idleSleepChoice, idleSessionSleepChoices)
+		})
+	if w.idleSleepChoice == w.idleSleepSeen {
+		return
+	}
+	w.idleSleepSeen = w.idleSleepChoice
+	minutes, err := strconv.Atoi(w.idleSleepChoice)
+	if err != nil {
+		return
+	}
+	w.settings.IdleSessionSleepMinutes = minutes
 	w.settings.save()
 }
 

@@ -5,15 +5,16 @@ import (
 	"time"
 )
 
-const (
-	// idleSessionSleepAfter is how long a hidden session may sit quiet before
-	// it is put to sleep: its terminals and processes are closed, saving the
-	// memory they held, and the session is resumed when it is shown again.
-	idleSessionSleepAfter = 5 * time.Minute
-	// idleSessionCheckEvery is how often the workspace checks hidden sessions
-	// for idle time.
-	idleSessionCheckEvery = 15 * time.Second
-)
+// idleSessionSleepAfter is how long a hidden session may sit quiet before it
+// is put to sleep: its terminals and processes are closed, saving the memory
+// they held, and the session is resumed when it is shown again.
+func (w *workspace) idleSessionSleepAfter() time.Duration {
+	return time.Duration(w.settings.idleSessionSleepMinutes()) * time.Minute
+}
+
+// idleSessionCheckEvery is how often the workspace checks hidden sessions
+// for idle time.
+const idleSessionCheckEvery = 15 * time.Second
 
 // startIdleSessionSleeper runs the periodic check that puts hidden, idle
 // sessions to sleep so their terminals and agents do not keep memory all day.
@@ -100,7 +101,7 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time) {
 		s.lastActive = now
 		return
 	}
-	if now.Sub(s.lastActive) < idleSessionSleepAfter {
+	if now.Sub(s.lastActive) < w.idleSessionSleepAfter() {
 		return
 	}
 	for _, p := range panes {
@@ -172,7 +173,8 @@ func (w *workspace) sleepPane(p *pane) {
 	p.conn.activity = &w.lastActivity
 	p.exited = false
 	p.wakeErr = nil
-	p.agent = nil
+	// p.agent stays so the sidebar and pane header keep showing the agent's
+	// logo while the pane is asleep; wake resumes the same conversation.
 	p.activity = nil
 	p.subagents = nil
 	p.outSeen = 0

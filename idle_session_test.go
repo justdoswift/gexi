@@ -19,6 +19,7 @@ func TestHiddenIdleSessionSleepsAndKeepsResumeCommand(t *testing.T) {
 		baseRestore:      []string{"/bin/zsh", "-l"},
 		lastAgentRestore: []string{"claude", "--resume", "abc"},
 		sawAgent:         true,
+		agent:            &agentDetection{Kind: agentClaude, SessionID: "abc"},
 		initialDir:       t.TempDir(),
 		conn:             newPTYConn(),
 		ws:               w,
@@ -29,7 +30,7 @@ func TestHiddenIdleSessionSleepsAndKeepsResumeCommand(t *testing.T) {
 	w.Projects = []*project{{ID: "pr", Dir: t.TempDir(), Sessions: []*session{hiddenSession, shownSession}}}
 	w.SelectedSession = "s-shown"
 
-	w.sleepIdleSessions(base.Add(idleSessionSleepAfter))
+	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter()))
 	if !hidden.dormant || hidden.term != nil || hidden.cmd != nil || hidden.ptmx != nil {
 		t.Fatalf("hidden idle session did not sleep: %+v", hidden)
 	}
@@ -45,6 +46,9 @@ func TestHiddenIdleSessionSleepsAndKeepsResumeCommand(t *testing.T) {
 	if shown.dormant {
 		t.Fatal("the selected session was put to sleep")
 	}
+	if got := hiddenSession.agent(); got == nil || got.Kind != agentClaude {
+		t.Fatalf("sleeping session lost its agent icon: %+v", got)
+	}
 }
 
 func TestWorkingOrBusySessionDoesNotSleep(t *testing.T) {
@@ -59,7 +63,7 @@ func TestWorkingOrBusySessionDoesNotSleep(t *testing.T) {
 	}
 	s := &session{ID: "s", Root: leaf(p), lastActive: base}
 	w.Projects = []*project{{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}}
-	now := base.Add(idleSessionSleepAfter + time.Minute)
+	now := base.Add(w.idleSessionSleepAfter() + time.Minute)
 	w.sleepIdleSessions(now)
 	if p.dormant {
 		t.Fatal("a working agent session was put to sleep")
@@ -77,11 +81,11 @@ func TestRecentHiddenSessionDoesNotSleepUntilIdlePeriodPasses(t *testing.T) {
 	s := &session{ID: "s", Root: leaf(p), lastActive: base}
 	w.Projects = []*project{{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}}
 	w.SelectedSession = "other"
-	w.sleepIdleSessions(base.Add(idleSessionSleepAfter - time.Second))
+	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter() - time.Second))
 	if p.dormant {
 		t.Fatal("session slept before the idle period passed")
 	}
-	w.sleepIdleSessions(base.Add(idleSessionSleepAfter))
+	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter()))
 	if !p.dormant {
 		t.Fatal("session did not sleep after the idle period passed")
 	}
@@ -97,7 +101,7 @@ func TestWakingSleepingPaneContinuesWithResumeCommand(t *testing.T) {
 		baseRestore: []string{"/bin/sh", "-l"}, lastAgentRestore: resume,
 		initialDir: dir, conn: newPTYConn(), ws: w, sawAgent: true,
 	}
-	s := &session{ID: "s", Root: leaf(p), lastActive: time.Now().Add(-idleSessionSleepAfter - time.Minute)}
+	s := &session{ID: "s", Root: leaf(p), lastActive: time.Now().Add(-w.idleSessionSleepAfter() - time.Minute)}
 	w.Projects = []*project{{ID: "pr", Dir: dir, Sessions: []*session{s}}}
 	w.SelectedSession = "other"
 	w.sleepIdleSessions(time.Now())
@@ -119,4 +123,55 @@ func TestWakingSleepingPaneContinuesWithResumeCommand(t *testing.T) {
 	}
 	b, _ := os.ReadFile(path)
 	t.Fatalf("woken pane did not run its resume command; resumed.txt = %q", string(b))
+}
+
+func TestIdleSessionSleepUsesSettingsAndDefaultsToOneMinute(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	if got := w.idleSessionSleepAfter(); got != time.Minute {
+		t.Fatalf("default sleep after = %v, want 1 minute", got)
+	}
+	w.settings.IdleSessionSleepMinutes = 15
+	if got := w.idleSessionSleepAfter(); got != 15*time.Minute {
+		t.Fatalf("configured sleep after = %v, want 15 minutes", got)
+	}
+	base := time.Now()
+	p := &pane{ID: "p", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"}, initialDir: t.TempDir(), conn: newPTYConn(), ws: w}
+	s := &session{ID: "s", Root: leaf(p), lastActive: base}
+	w.Projects = []*project{{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}}
+	w.SelectedSession = "other"
+	w.sleepIdleSessions(base.Add(5 * time.Minute))
+	if p.dormant {
+		t.Fatal("session slept before the configured 15 minutes")
+	}
+	w.sleepIdleSessions(base.Add(15 * time.Minute))
+	if !p.dormant {
+		t.Fatal("session did not sleep at the configured 15 minutes")
+	}
+}
+
+func TestIdleSessionSleepSettingDefaultsAndClamps(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	if err := os.MkdirAll(supportDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := defaultSettings().idleSessionSleepMinutes(); got != 1 {
+		t.Fatalf("default setting = %d, want 1", got)
+	}
+	for _, tc := range []struct {
+		saved string
+		want  int
+	}{
+		{`{}`, 1},
+		{`{"idleSessionSleepMinutes":15}`, 15},
+		{`{"idleSessionSleepMinutes":999}`, 1},
+		{`{"idleSessionSleepMinutes":0}`, 1},
+	} {
+		if err := os.WriteFile(settingsPath(), []byte(tc.saved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := loadSettings().idleSessionSleepMinutes(); got != tc.want {
+			t.Errorf("loadSettings(%s) = %d, want %d", tc.saved, got, tc.want)
+		}
+	}
 }

@@ -1744,6 +1744,26 @@ func (msgs Messages) SettingsTerminalScrollbackDetail() string {
 	return Catalog.Format(msgs.locale, "settingsTerminalScrollbackDetail", nil)
 }
 
+// SettingsIdleSleep says "Auto sleep (minutes)"
+// in the language the app shows.
+func SettingsIdleSleep() string { return In(i18n.Locale()).SettingsIdleSleep() }
+
+// SettingsIdleSleep says "Auto sleep (minutes)"
+// in the language of msgs.
+func (msgs Messages) SettingsIdleSleep() string {
+	return Catalog.Format(msgs.locale, "settingsIdleSleep", nil)
+}
+
+// SettingsIdleSleepDetail says "Hidden sessions release memory after this idle time and resume when opened."
+// in the language the app shows.
+func SettingsIdleSleepDetail() string { return In(i18n.Locale()).SettingsIdleSleepDetail() }
+
+// SettingsIdleSleepDetail says "Hidden sessions release memory after this idle time and resume when opened."
+// in the language of msgs.
+func (msgs Messages) SettingsIdleSleepDetail() string {
+	return Catalog.Format(msgs.locale, "settingsIdleSleepDetail", nil)
+}
+
 // SettingsThemes says "Themes"
 // in the language the app shows.
 func SettingsThemes() string { return In(i18n.Locale()).SettingsThemes() }

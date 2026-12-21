@@ -163,6 +163,8 @@
   "settingsTerminalFontSize": "Terminal size",
   "settingsTerminalScrollback": "History (MB)",
   "settingsTerminalScrollbackDetail": "Panes opened from now on keep this much history.",
+  "settingsIdleSleep": "Auto sleep (minutes)",
+  "settingsIdleSleepDetail": "Hidden sessions release memory after this idle time and resume when opened.",
   "settingsThemes": "Themes",
   "themesLightMode": "Light Mode",
   "themesDarkMode": "Dark Mode",

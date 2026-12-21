@@ -244,6 +244,10 @@ type workspace struct {
 	// the same Seen pair.
 	terminalScrollbackChoice string
 	terminalScrollbackSeen   string
+	// idleSleepChoice is the general page's automatic sleep picker, with the
+	// same Seen pair.
+	idleSleepChoice string
+	idleSleepSeen   string
 	// usageStyleChoice is the settings page's display picker, with the same
 	// Seen pair.
 	usageStyleChoice string
