@@ -53,6 +53,12 @@ type session struct {
 	// finished while another session was selected. Selecting the session
 	// clears it.
 	unread bool
+	// lastActive is when the session was last selected or showed output;
+	// hidden sessions idle past idleSessionSleepAfter go dormant to free
+	// memory and resume when opened again.
+	lastActive time.Time
+	// idleOutput is the terminal output total last seen by the idle sleeper.
+	idleOutput int64
 	// remote is set on a session that lives on another Mac; title is the
 	// name its host gives it.
 	remote *remoteSessionLink
@@ -645,7 +651,7 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	if err != nil {
 		return nil, err
 	}
-	s := &session{ID: newID(), Root: leaf(p)}
+	s := &session{ID: newID(), Root: leaf(p), lastActive: time.Now()}
 	pr.Sessions = append(pr.Sessions, s)
 	w.SelectedSession = s.ID
 	w.trimWorkspaceCaches()
@@ -1141,9 +1147,15 @@ func (w *workspace) removeProject(pr *project) {
 // setSelectedSession makes id the selected session and marks it read: a
 // session the window is showing is not unread.
 func (w *workspace) setSelectedSession(id string) {
+	now := time.Now()
+	if prev := w.sessionByID(w.SelectedSession); prev != nil && prev.ID != id {
+		prev.lastActive = now
+		prev.idleOutput = w.sessionOutputTotal(prev)
+	}
 	w.SelectedSession = id
 	if s := w.sessionByID(id); s != nil {
 		s.unread = false
+		s.lastActive = now
 	}
 	// Selecting another session is also when the app stops being what the
 	// user is looking at for the session left behind: bring back any cold
@@ -1446,7 +1458,7 @@ func (w *workspace) paneExited(p *pane) {
 	w.onMain(func() {
 		// A pane moved into a worktree is replaced by a new pane with the
 		// same id; the old process exiting must not close its successor.
-		if w.quitting || w.paneByID(p.ID) != p {
+		if w.quitting || p.dormant || w.paneByID(p.ID) != p {
 			return
 		}
 		// The worktree button stops the agent before it moves or leaves the
@@ -1533,7 +1545,7 @@ func (w *workspace) releaseKeepRunning() {
 // started inside its shell. Main thread.
 func (w *workspace) agentPaneRunning() bool {
 	for _, p := range w.livePanes() {
-		if p.exited {
+		if p.dormant || p.exited {
 			continue
 		}
 		if p.agent != nil || paneRunsAgent(p.command) {

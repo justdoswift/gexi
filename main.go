@@ -165,6 +165,7 @@ func main() {
 		w.revealPendingNotification()
 		w.refreshGit()
 		w.startHeapReclaimer()
+		w.startIdleSessionSleeper()
 		w.startAgentMonitor()
 		w.startWorktreeMonitor()
 		w.startGitMonitor()

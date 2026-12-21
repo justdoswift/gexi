@@ -315,6 +315,9 @@ type pane struct {
 	// builds the terminal and starts the program the first time the pane is
 	// drawn, and the pane is an ordinary one from then on.
 	dormant bool
+	// launchID identifies the current process launch; a waiter from an earlier
+	// launch (a pane put to sleep and woken again) must not mark it exited.
+	launchID atomic.Uint64
 	// wakeErr is why a dormant pane could not come up, kept so the pane can
 	// say so instead of looking like a shell that printed nothing.
 	wakeErr error
@@ -628,6 +631,7 @@ func (p *pane) start(argv []string, dir string) error {
 	)
 	cmd.Env = append(cmd.Env, p.ws.agentThemeEnv()...)
 
+	launchID := p.launchID.Add(1)
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 100, Rows: 30})
 	if err != nil {
 		return err
@@ -636,11 +640,14 @@ func (p *pane) start(argv []string, dir string) error {
 	p.ptmx = f
 	p.conn.attach(f)
 
-	go func() {
+	go func(cmd *exec.Cmd, launchID uint64) {
 		_ = cmd.Wait()
+		if p.launchID.Load() != launchID {
+			return
+		}
 		p.exited = true
 		p.ws.paneExited(p)
-	}()
+	}(cmd, launchID)
 	return nil
 }
 
@@ -1099,6 +1106,8 @@ func (w *workspace) wakePane(p *pane) {
 		return
 	}
 	p.dormant = false
+	p.exited = false
+	p.wakeErr = nil
 	resolved := resolveAgentCommand(p.command)
 	resolved = renamePiRestore(resolved, p.initialDir)
 	launch := resolved.launch

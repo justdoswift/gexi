@@ -1,0 +1,183 @@
+package main
+
+import (
+	"os"
+	"time"
+)
+
+const (
+	// idleSessionSleepAfter is how long a hidden session may sit quiet before
+	// it is put to sleep: its terminals and processes are closed, saving the
+	// memory they held, and the session is resumed when it is shown again.
+	idleSessionSleepAfter = 30 * time.Minute
+	// idleSessionCheckEvery is how often the workspace checks hidden sessions
+	// for idle time.
+	idleSessionCheckEvery = 30 * time.Second
+)
+
+// startIdleSessionSleeper runs the periodic check that puts hidden, idle
+// sessions to sleep so their terminals and agents do not keep memory all day.
+func (w *workspace) startIdleSessionSleeper() {
+	go func() {
+		ticker := time.NewTicker(idleSessionCheckEvery)
+		defer ticker.Stop()
+		for range ticker.C {
+			now := time.Now()
+			w.onMain(func() { w.sleepIdleSessions(now) })
+		}
+	}()
+}
+
+// sleepIdleSessions puts every hidden session that has been quiet long enough
+// to sleep. The selected session and sessions still working are left alone.
+func (w *workspace) sleepIdleSessions(now time.Time) {
+	if w == nil || w.quitting {
+		return
+	}
+	for _, pr := range w.Projects {
+		for _, s := range pr.Sessions {
+			if s == nil || s.ID == w.SelectedSession {
+				continue
+			}
+			w.sleepIdleSession(s, now)
+		}
+	}
+}
+
+// sessionOutputTotal sums the live terminal output of a session, so the
+// sleeper notices a hidden pane that is still producing output.
+func (w *workspace) sessionOutputTotal(s *session) int64 {
+	if s == nil || s.Root == nil {
+		return 0
+	}
+	var total int64
+	for _, p := range s.Root.panes() {
+		if p == nil || p.dormant || p.remote != nil || p.conn == nil {
+			continue
+		}
+		total += p.conn.outputTotal()
+	}
+	return total
+}
+
+// sleepIdleSession puts one hidden session to sleep when every pane is
+// dormant-safe: no agent turn, subagent, foreground command or worktree
+// operation is running, and the session has been unused for the full period.
+func (w *workspace) sleepIdleSession(s *session, now time.Time) {
+	if s == nil || s.Root == nil || s.remote != nil {
+		return
+	}
+	panes := s.Root.panes()
+	live := 0
+	for _, p := range panes {
+		if p != nil && !p.dormant && p.remote == nil {
+			live++
+		}
+	}
+	if live == 0 {
+		return
+	}
+	if s.lastActive.IsZero() {
+		s.lastActive = now
+		s.idleOutput = w.sessionOutputTotal(s)
+		return
+	}
+	if out := w.sessionOutputTotal(s); out != s.idleOutput {
+		s.idleOutput = out
+		s.lastActive = now
+	}
+	busy := false
+	for _, p := range panes {
+		if p == nil || p.dormant || p.remote != nil {
+			continue
+		}
+		if p.busyForSleep() {
+			busy = true
+			break
+		}
+	}
+	if busy {
+		s.lastActive = now
+		return
+	}
+	if now.Sub(s.lastActive) < idleSessionSleepAfter {
+		return
+	}
+	for _, p := range panes {
+		if p != nil && !p.dormant && p.remote == nil {
+			w.sleepPane(p)
+		}
+	}
+	s.idleOutput = 0
+	w.invalidate()
+	w.scheduleSave()
+	releaseGoHeap()
+}
+
+// busyForSleep reports whether a pane has work that must not be interrupted
+// by automatic sleeping. An agent at its prompt is idle and may sleep; a
+// running turn, subagent, foreground command or worktree operation is not.
+func (p *pane) busyForSleep() bool {
+	if p == nil {
+		return false
+	}
+	if p.closing || p.worktreeBusy != "" || p.remote != nil {
+		return true
+	}
+	if p.working() || p.subagentCount() > 0 {
+		return true
+	}
+	if p.ptmx != nil && p.cmd != nil && p.cmd.Process != nil {
+		if fg := p.foregroundGroup(); fg != 0 && fg != p.cmd.Process.Pid {
+			return true
+		}
+	}
+	return false
+}
+
+// sleepPane frees a live pane's memory while keeping its place in the layout:
+// the screen is saved as a snapshot, the resume command is kept for the next
+// wake, and the process and terminal are closed. The pane becomes dormant
+// and wakes automatically when its session is drawn again.
+func (w *workspace) sleepPane(p *pane) {
+	if p == nil || p.dormant || p.remote != nil {
+		return
+	}
+	if w.settings.RestoreScreen {
+		w.saveSnapshot(p)
+	}
+	if p.coldHistoryPath != "" {
+		_ = os.Remove(p.coldHistoryPath)
+		p.coldHistoryPath = ""
+		p.coldHistoryBytes = 0
+		p.coldHistoryOutput = 0
+	}
+	if dir := p.dir(); dir != "" {
+		p.initialDir = dir
+	}
+	// Wake should continue what was running here: an agent's resume command,
+	// or the pane's own command for a plain shell.
+	if cmd := p.savedCommand(); len(cmd) > 0 {
+		p.command = append([]string(nil), cmd...)
+	}
+	p.dormant = true
+	// Invalidate the launch before closing so its Wait goroutine cannot treat
+	// the old process exiting as the pane finishing and close the slot.
+	p.launchID.Add(1)
+	p.close()
+	p.term = nil
+	p.ptmx = nil
+	p.cmd = nil
+	p.conn = newPTYConn()
+	p.conn.activity = &w.lastActivity
+	p.exited = false
+	p.wakeErr = nil
+	p.agent = nil
+	p.activity = nil
+	p.subagents = nil
+	p.outSeen = 0
+	p.outAt = time.Time{}
+	p.titleSeen = ""
+	p.titleSeenAt = time.Time{}
+	p.beamStart = time.Time{}
+}
