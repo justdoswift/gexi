@@ -11,9 +11,13 @@ import (
 // sweetSavedChat is the transcript and Pi session pointer persisted for a
 // Sweet App pane, so sleep and app restarts resume the same conversation.
 type sweetSavedChat struct {
-	SessionID   string        `json:"sessionId,omitempty"`
-	SessionFile string        `json:"sessionFile,omitempty"`
-	Msgs        []paneMessage `json:"msgs,omitempty"`
+	SessionID     string               `json:"sessionId,omitempty"`
+	SessionFile   string               `json:"sessionFile,omitempty"`
+	Msgs          []paneMessage        `json:"msgs,omitempty"`
+	Checklist     []sweetChecklistItem `json:"checklist,omitempty"`
+	ChecklistOpen bool                 `json:"checklistOpen,omitempty"`
+	Subagents     []sweetSubagentCall  `json:"subagents,omitempty"`
+	SubagentsOpen bool                 `json:"subagentsOpen,omitempty"`
 }
 
 func sweetChatPath(id string) string {
@@ -66,6 +70,11 @@ func (a *sweetApp) loadHistory() {
 		a.msgs = saved.Msgs
 		a.toEnd = true
 	}
+	a.checklist = saved.Checklist
+	a.checklistOpen = saved.ChecklistOpen
+	a.subagentCalls = saved.Subagents
+	a.subagentsOpen = saved.SubagentsOpen
+	a.expireRestoredSubagents()
 }
 
 func (a *sweetApp) saveHistory() {
@@ -77,9 +86,13 @@ func (a *sweetApp) saveHistory() {
 		return
 	}
 	data, err := json.Marshal(sweetSavedChat{
-		SessionID:   a.sessionID,
-		SessionFile: a.sessionFile,
-		Msgs:        a.msgs,
+		SessionID:     a.sessionID,
+		SessionFile:   a.sessionFile,
+		Msgs:          a.msgs,
+		Checklist:     a.checklist,
+		ChecklistOpen: a.checklistOpen,
+		Subagents:     a.subagentCalls,
+		SubagentsOpen: a.subagentsOpen,
 	})
 	if err != nil {
 		return
@@ -130,6 +143,9 @@ func (a *sweetApp) stop() {
 	a.toolStarts = nil
 	a.turnStart = time.Time{}
 	a.errText = ""
+	if a.pane != nil {
+		a.pane.clearSubagents()
+	}
 	if rpc != nil {
 		go func() { _ = rpc.Close() }()
 	}

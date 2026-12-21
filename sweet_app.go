@@ -219,6 +219,8 @@ type sweetApp struct {
 
 	checklist     []sweetChecklistItem
 	checklistOpen bool
+	subagentCalls []sweetSubagentCall
+	subagentsOpen bool
 	files         []string
 	fileSet       map[string]bool
 	model         string
@@ -1138,6 +1140,11 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				a.checklist = nil
 				a.files = nil
 				a.fileSet = nil
+				a.subagentCalls = nil
+				a.subagentsOpen = false
+				if a.pane != nil {
+					a.pane.clearSubagents()
+				}
 				a.contextTokens = 0
 				if state != nil {
 					if sweetSessionIDValid(state.SessionID) {
@@ -1741,7 +1748,17 @@ func (a *sweetApp) handle(rec piRecord) {
 		if msg.StopReason == "error" && msg.ErrorMessage != "" {
 			a.ws.flash(locales.SweetAppError() + msg.ErrorMessage)
 		}
+	case "tool_execution_update":
+		if rec.ParentToolCallID == "" && rec.ToolName == "subagent" {
+			if a.applySubagentUpdate(rec.ToolCallID, rec.PartialResult) {
+				a.syncSubagents()
+			}
+		}
 	case "tool_execution_start":
+		if rec.ParentToolCallID == "" && rec.ToolName == "subagent" {
+			a.startSubagentCall(rec.ToolCallID, rec.Args)
+			a.saveHistory()
+		}
 		if rec.ParentToolCallID == "" && rec.ToolCallID != "" {
 			if a.toolStarts == nil {
 				a.toolStarts = map[string]time.Time{}
@@ -1751,6 +1768,7 @@ func (a *sweetApp) handle(rec piRecord) {
 		if rec.ToolName == "checklist" {
 			if items, ok := parseSweetChecklist(rec.Args); ok {
 				a.checklist = items
+				a.saveHistory()
 			}
 		}
 		a.noteToolFile(rec.ToolName, rec.Args)
@@ -1777,9 +1795,14 @@ func (a *sweetApp) handle(rec piRecord) {
 			}
 			delete(a.toolStarts, rec.ToolCallID)
 		}
+		if rec.ParentToolCallID == "" && rec.ToolName == "subagent" {
+			a.finishSubagentCall(rec.ToolCallID, rec.Result, rec.IsError, rec.DurationMs)
+			a.saveHistory()
+		}
 		if rec.ToolName == "checklist" && !rec.IsError {
 			if items, ok := parseSweetChecklist(rec.Result); ok {
 				a.checklist = items
+				a.saveHistory()
 			}
 		}
 		if rec.ParentToolCallID != "" {
@@ -2424,6 +2447,9 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			var in ui.Element
 			card := ui.Column(c).FillWidth().Gap(4).Padding(16, 18, 12, 18).Radius(22)
 			card.Children(func() {
+				if a.subagentsOpen && len(a.subagentCalls) > 0 {
+					w.sweetAppSubagentPanel(c, tk, a, accent)
+				}
 				if a.checklistOpen && len(a.checklist) > 0 {
 					w.sweetAppChecklist(c, tk, a, accent)
 				}
@@ -2668,7 +2694,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 }
 
 func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	if len(a.checklist) == 0 && !a.starting {
+	if len(a.checklist) == 0 && len(a.subagentCalls) == 0 && !a.starting {
 		return
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Margin(10, 0, 0, 0).Children(func() {
@@ -2685,6 +2711,7 @@ func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent 
 			chip := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).AlignItems(ui.Center).Gap(6).
 				Cursor(ui.CursorPointer).Label(label).OnClick(func() {
 				a.checklistOpen = !a.checklistOpen
+				a.saveHistory()
 				w.invalidate()
 			})
 			chip = chip.Border(1, ui.Transparent)
@@ -2697,6 +2724,31 @@ func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent 
 						ui.Box(c).Width(max(30*pct, 3)).Height(4).Radius(2).Background(accent)
 					}
 				})
+				ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+					ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
+				}
+			})
+		}
+		if len(a.subagentCalls) > 0 {
+			total := sweetSubagentCount(a)
+			label := fmt.Sprintf("%s %d", locales.SweetAppSubagents(), total)
+			chip := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).AlignItems(ui.Center).Gap(6).
+				Cursor(ui.CursorPointer).Label(label).OnClick(func() {
+				a.subagentsOpen = !a.subagentsOpen
+				a.saveHistory()
+				w.invalidate()
+			})
+			chip = chip.Border(1, ui.Transparent)
+			if chip.Hovered() {
+				chip = chip.Background(tk.Foreground.Alpha(0.055))
+			}
+			chip.Children(func() {
+				dot := tk.MutedForeground
+				if sweetSubagentHasActive(a) {
+					dot = tk.Working
+				}
+				ui.Box(c).Width(6).Height(6).Radius(3).Background(dot)
 				ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
 					ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)

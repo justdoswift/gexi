@@ -6314,6 +6314,126 @@ func (msgs Messages) SweetAppPlan() string {
 	return Catalog.Format(msgs.locale, "sweetAppPlan", nil)
 }
 
+// SweetAppSubagents says "Subagents"
+// in the language the app shows.
+func SweetAppSubagents() string { return In(i18n.Locale()).SweetAppSubagents() }
+
+// SweetAppSubagents says "Subagents"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagents() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagents", nil)
+}
+
+// SweetAppSubagent says "Subagent"
+// in the language the app shows.
+func SweetAppSubagent() string { return In(i18n.Locale()).SweetAppSubagent() }
+
+// SweetAppSubagent says "Subagent"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagent() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagent", nil)
+}
+
+// SweetAppSubagentQueued says "Queued"
+// in the language the app shows.
+func SweetAppSubagentQueued() string { return In(i18n.Locale()).SweetAppSubagentQueued() }
+
+// SweetAppSubagentQueued says "Queued"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentQueued() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentQueued", nil)
+}
+
+// SweetAppSubagentRunning says "Running"
+// in the language the app shows.
+func SweetAppSubagentRunning() string { return In(i18n.Locale()).SweetAppSubagentRunning() }
+
+// SweetAppSubagentRunning says "Running"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentRunning() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentRunning", nil)
+}
+
+// SweetAppSubagentCompleted says "Done"
+// in the language the app shows.
+func SweetAppSubagentCompleted() string { return In(i18n.Locale()).SweetAppSubagentCompleted() }
+
+// SweetAppSubagentCompleted says "Done"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentCompleted() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentCompleted", nil)
+}
+
+// SweetAppSubagentFailed says "Failed"
+// in the language the app shows.
+func SweetAppSubagentFailed() string { return In(i18n.Locale()).SweetAppSubagentFailed() }
+
+// SweetAppSubagentFailed says "Failed"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentFailed() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentFailed", nil)
+}
+
+// SweetAppSubagentCancelled says "Cancelled"
+// in the language the app shows.
+func SweetAppSubagentCancelled() string { return In(i18n.Locale()).SweetAppSubagentCancelled() }
+
+// SweetAppSubagentCancelled says "Cancelled"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentCancelled() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentCancelled", nil)
+}
+
+// SweetAppSubagentTools says "tools"
+// in the language the app shows.
+func SweetAppSubagentTools() string { return In(i18n.Locale()).SweetAppSubagentTools() }
+
+// SweetAppSubagentTools says "tools"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentTools() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentTools", nil)
+}
+
+// SweetAppSubagentRecentTools says "Recent tools"
+// in the language the app shows.
+func SweetAppSubagentRecentTools() string { return In(i18n.Locale()).SweetAppSubagentRecentTools() }
+
+// SweetAppSubagentRecentTools says "Recent tools"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentRecentTools() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentRecentTools", nil)
+}
+
+// SweetAppSubagentRecentOutput says "Recent output"
+// in the language the app shows.
+func SweetAppSubagentRecentOutput() string { return In(i18n.Locale()).SweetAppSubagentRecentOutput() }
+
+// SweetAppSubagentRecentOutput says "Recent output"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentRecentOutput() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentRecentOutput", nil)
+}
+
+// SweetAppSubagentError says "Error"
+// in the language the app shows.
+func SweetAppSubagentError() string { return In(i18n.Locale()).SweetAppSubagentError() }
+
+// SweetAppSubagentError says "Error"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentError() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentError", nil)
+}
+
+// SweetAppSubagentOutput says "Output"
+// in the language the app shows.
+func SweetAppSubagentOutput() string { return In(i18n.Locale()).SweetAppSubagentOutput() }
+
+// SweetAppSubagentOutput says "Output"
+// in the language of msgs.
+func (msgs Messages) SweetAppSubagentOutput() string {
+	return Catalog.Format(msgs.locale, "sweetAppSubagentOutput", nil)
+}
+
 // SweetAppFiles says "Changed"
 // in the language the app shows.
 func SweetAppFiles() string { return In(i18n.Locale()).SweetAppFiles() }

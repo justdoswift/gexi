@@ -81,6 +81,16 @@ func TestSweetAppIdleSleepReclaimsPiAndRestoresHistory(t *testing.T) {
 		{Agent: agentSweet, Text: "回复正文"},
 	}
 	a.msgs[1].document()
+	a.checklist = []sweetChecklistItem{
+		{Text: "第一步", Status: "completed"},
+		{Text: "第二步", Status: "in_progress"},
+	}
+	a.checklistOpen = true
+	a.subagentCalls = []sweetSubagentCall{{
+		ToolCallID: "call-1", Ended: true,
+		Children: []sweetSubagent{{Agent: "sweet-worker", Task: "分析", Status: "completed"}},
+	}}
+	a.subagentsOpen = true
 	a.started = true
 
 	shown := &pane{
@@ -116,6 +126,9 @@ func TestSweetAppIdleSleepReclaimsPiAndRestoresHistory(t *testing.T) {
 	if saved.SessionID != "sweet-session-id" || saved.SessionFile != a.sessionFile || len(saved.Msgs) != 2 {
 		t.Fatalf("saved Sweet App chat = %+v", saved)
 	}
+	if len(saved.Checklist) != 2 || !saved.ChecklistOpen || len(saved.Subagents) != 1 || !saved.SubagentsOpen {
+		t.Fatalf("saved checklist/subagents = %+v / %+v", saved.Checklist, saved.Subagents)
+	}
 
 	// Waking clears dormant without ever creating a terminal.
 	sweet.wakeErr = nil
@@ -135,6 +148,12 @@ func TestSweetAppIdleSleepReclaimsPiAndRestoresHistory(t *testing.T) {
 	}
 	if len(ra.msgs) != 2 || ra.msgs[1].Text != "回复正文" {
 		t.Fatalf("restored transcript = %+v", ra.msgs)
+	}
+	if len(ra.checklist) != 2 || !ra.checklistOpen || len(ra.subagentCalls) != 1 || !ra.subagentsOpen {
+		t.Fatalf("restored checklist/subagents = %+v / %+v", ra.checklist, ra.subagentCalls)
+	}
+	if len(ra.subagentCalls[0].Children) != 1 || ra.subagentCalls[0].Children[0].Status != "completed" {
+		t.Fatalf("restored subagent = %+v", ra.subagentCalls)
 	}
 
 	// Manual reclaim sleeps a running hidden Sweet App pane too.
