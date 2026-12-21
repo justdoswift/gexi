@@ -577,16 +577,50 @@ func rollingPeriod(oldest string, span time.Duration) (time.Time, time.Time) {
 
 // Vercel AI Gateway
 
-// vercelTokenPassUSD is the monthly Token Pass allowance: $150 of credit.
+// vercelTokenPassUSD is the fallback monthly Token Pass allowance when the
+// credits response does not state one.
 const vercelTokenPassUSD = 150
 
+type vercelTokenPass struct {
+	Granted   string `json:"granted"`
+	Remaining string `json:"remaining"`
+	ResetsAt  string `json:"resets_at"`
+}
+
 type vercelCreditsResponse struct {
-	Balance   string `json:"balance"`
-	TotalUsed string `json:"total_used"`
-	TokenPass *struct {
-		Remaining string `json:"remaining"`
-		ResetsAt  string `json:"resets_at"`
-	} `json:"token_pass"`
+	Balance   string           `json:"balance"`
+	TotalUsed string           `json:"total_used"`
+	TokenPass *vercelTokenPass `json:"token_pass"`
+}
+
+// vercelTokenPassWindow builds the Token Pass window from the credits API.
+// The granted amount is what the plan actually allows ($5, $150, ...), so
+// the percentage and overage must use it rather than a fixed allowance.
+func vercelTokenPassWindow(tp *vercelTokenPass) (usageWindow, bool) {
+	if tp == nil {
+		return usageWindow{}, false
+	}
+	remaining, err := strconv.ParseFloat(tp.Remaining, 64)
+	if err != nil || remaining < 0 {
+		return usageWindow{}, false
+	}
+	limit := float64(vercelTokenPassUSD)
+	if granted, err := strconv.ParseFloat(tp.Granted, 64); err == nil && granted > 0 {
+		limit = granted
+	}
+	used := nonNegative(limit - remaining)
+	w := usageWindow{
+		Label:    "Token Pass",
+		Used:     nonNegative(used / limit * 100),
+		HasMoney: true,
+		UsedUSD:  used,
+		LimitUSD: limit,
+		ResetsAt: parseUsageTime(tp.ResetsAt),
+	}
+	if !w.ResetsAt.IsZero() {
+		w.StartsAt = w.ResetsAt.AddDate(0, -1, 0)
+	}
+	return w, true
 }
 
 func fetchVercelUsage(p usageProvider, key string) usageProvider {
@@ -596,25 +630,8 @@ func fetchVercelUsage(p usageProvider, key string) usageProvider {
 		p.Err = err.Error()
 		return p
 	}
-	if tp := resp.TokenPass; tp != nil {
-		if remaining, err := strconv.ParseFloat(tp.Remaining, 64); err == nil && remaining >= 0 {
-			used := vercelTokenPassUSD - remaining
-			if used < 0 {
-				used = 0
-			}
-			w := usageWindow{
-				Label:    "Token Pass",
-				Used:     nonNegative(used / vercelTokenPassUSD * 100),
-				HasMoney: true,
-				UsedUSD:  used,
-				LimitUSD: vercelTokenPassUSD,
-				ResetsAt: parseUsageTime(tp.ResetsAt),
-			}
-			if !w.ResetsAt.IsZero() {
-				w.StartsAt = w.ResetsAt.AddDate(0, -1, 0)
-			}
-			p.Windows = append(p.Windows, w)
-		}
+	if w, ok := vercelTokenPassWindow(resp.TokenPass); ok {
+		p.Windows = append(p.Windows, w)
 	}
 	if balance, err := strconv.ParseFloat(resp.Balance, 64); err == nil && balance > 0 {
 		p.Balance = fmt.Sprintf("$%.2f credit", balance)
