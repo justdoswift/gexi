@@ -78,6 +78,9 @@ func (s *session) title() string {
 		return locales.Terminal()
 	}
 	p := ps[0]
+	if p.sweet != nil {
+		return locales.NewSweetApp()
+	}
 	if p.term == nil {
 		return locales.Terminal()
 	}

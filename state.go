@@ -105,6 +105,9 @@ type savedPane struct {
 	Label string `json:"label,omitempty"`
 	// Agent says an agent was running in the pane when the layout was saved.
 	Agent bool `json:"agent,omitempty"`
+	// SweetApp marks a native Sweet App pane, which comes back as the same
+	// app view rather than as a terminal running a command.
+	SweetApp bool `json:"sweetApp,omitempty"`
 }
 
 func statePath() string {
@@ -123,6 +126,7 @@ func (p *pane) saved() savedPane {
 		Worktree:         p.Worktree,
 		Label:            p.Label,
 		Agent:            p.agent != nil,
+		SweetApp:         p.sweet != nil,
 	}
 }
 
@@ -315,9 +319,11 @@ func (n *savedNode) restoreAs(w *workspace, dormant bool) (*splitNode, error) {
 		}
 		var p *pane
 		var err error
-		// A pane in a session nobody has opened comes back as layout only,
-		// and starts its program when it is first drawn.
-		if dormant {
+		// A Sweet App pane has no terminal to lay out dormant: its app state
+		// starts its Pi process on the first frame it is drawn.
+		if n.Pane.SweetApp {
+			p = newSweetAppPane(w, n.Pane.ID, n.Pane.WorkingDirectory)
+		} else if dormant {
 			p, err = newDormantPane(w, n.Pane.ID, n.Pane.Command, n.Pane.WorkingDirectory)
 		} else {
 			snapshot := ""

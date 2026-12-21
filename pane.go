@@ -269,6 +269,9 @@ type pane struct {
 	restoreCommand []string // what the next launch should run
 	baseRestore    []string // restoreCommand with no agent running
 	agent          *agentDetection
+	// sweet is the state of a native Sweet App pane: a conversation drawn by
+	// Gexi's own views over Pi RPC instead of a terminal.
+	sweet *sweetApp
 	// lastAgentRestore is the resume command of the last agent seen in this
 	// pane. It outlives the agent: the next launch brings the conversation
 	// back even when the agent had already exited when the layout was saved.
@@ -919,6 +922,9 @@ func (p *pane) text() string {
 func (p *pane) close() {
 	if p.ws != nil {
 		p.ws.stopStageMirror(p)
+	}
+	if p.sweet != nil {
+		p.sweet.close()
 	}
 	if p.cmd != nil && p.cmd.Process != nil {
 		_ = p.cmd.Process.Signal(syscall.SIGHUP)

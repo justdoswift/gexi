@@ -28,6 +28,13 @@ let symbols: [(String, String)] = [
     ("arrow.clockwise", "refresh"),
     ("leaf", "leaf"),
     ("gauge.with.dots.needle.33percent", "gauge"),
+    ("gauge.with.dots.needle.0percent", "speed-0"),
+    ("gauge.with.dots.needle.33percent", "speed-33"),
+    ("gauge.with.dots.needle.50percent", "speed-50"),
+    ("gauge.with.dots.needle.67percent", "speed-67"),
+    ("gauge.with.dots.needle.100percent", "speed-100"),
+    ("doc.on.doc", "copy"),
+    ("cylinder.split.1x2", "database"),
 ]
 
 let pointSize: CGFloat = 128

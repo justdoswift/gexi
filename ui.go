@@ -906,6 +906,14 @@ func (w *workspace) newSessionMenu(m *ui.Menu, pr *project) {
 		_, _ = w.newSession(pr, nil, pr.Dir)
 		return
 	}
+	app := m.Item(locales.NewSweetApp()).ID("sweet-app").Disabled(w.agentCreateBusy)
+	if icon := agentMenuIcon(agentSweet); icon != nil {
+		app = app.Icon(icon)
+	}
+	if app.Chosen() {
+		w.newSweetAppSession(pr)
+		return
+	}
 	m.Separator()
 	for _, kind := range agentKinds() {
 		item := m.Item(kind.name()).ID(string(kind)).
@@ -1302,6 +1310,7 @@ const activityQuiet = 90 * time.Second
 // beam both read it.
 func (p *pane) working() bool {
 	working := p.subagentCount() > 0 || p.titleWorking() ||
+		p.sweet != nil && p.sweet.busy ||
 		p.activity != nil && p.activity.State == activityWorking && !p.activityLapsed()
 	if !working {
 		p.beamStart = time.Time{}
@@ -1631,7 +1640,12 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 				// does not say, which checkout the agent works in.
 				agent := p.agent
 				title := p.title()
-				if agent != nil && p.Label == "" {
+				if p.sweet != nil {
+					title = locales.NewSweetApp()
+					if p.Label != "" {
+						title = p.Label
+					}
+				} else if agent != nil && p.Label == "" {
 					title = agent.Kind.name()
 				}
 				if p.exited {
@@ -1643,7 +1657,7 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 				markW := float32(0)
 				if showMark {
 					markW = 16
-					if agent != nil {
+					if agent != nil || p.sweet != nil {
 						markW = 13
 					}
 					markW += 4 // the gap before the title
@@ -1727,7 +1741,11 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 					}
 					strip = badge(c, strip, tk, strip.Hovered())
 					strip.Children(func() {
-						if agent != nil {
+						if p.sweet != nil {
+							if src := agentLogoSource(agentSweet, tk); src != nil && showMark {
+								ui.Image(c, src).Width(13).Height(13)
+							}
+						} else if agent != nil {
 							if src := agentLogoSource(agent.Kind, tk); src != nil && showMark {
 								ui.Image(c, src).Width(13).Height(13)
 							}
@@ -1888,7 +1906,11 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 				w.wakePane(p)
 			}
 			var el ui.Element
-			if p.term == nil {
+			if p.sweet != nil {
+				// A native Sweet App pane: its conversation and composer are
+				// drawn by Gexi's own views, not a terminal grid.
+				el = w.sweetAppView(c, tk, p)
+			} else if p.term == nil {
 				// A pane that has no terminal yet, or one whose program
 				// would not start: the card is there and says so, rather
 				// than the view reading a nil terminal.
@@ -1974,7 +1996,7 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 		// A working pane's light rides the bottom edge of its card. It paints
 		// after the terminal so the glow sits over the last rows, as the
 		// library's does, instead of under the terminal's opaque background.
-		if p.working() {
+		if p.working() && p.sweet == nil {
 			// Reduced motion holds the light still, and so does a background
 			// app: nobody sees a moving border there, and the frames it asks
 			// for would keep the window presenting while the user is away.

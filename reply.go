@@ -8,6 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuin/goldmark"
@@ -62,6 +65,16 @@ type paneMessage struct {
 	Text      string
 	At        time.Time
 	Truncated bool
+	// Elapsed is how long the turn that produced an assistant message took,
+	// for the Sweet App pane's completed line. Zero when not measured.
+	Elapsed time.Duration
+	// Collapsed hides this assistant message's body under its header.
+	Collapsed bool
+	// SweetMeta carries one Sweet App turn's timing and usage breakdown for
+	// the reply footer's tooltip and usage popover.
+	SweetMeta *sweetTurnMetrics
+	// UsageOpen shows the usage breakdown below the reply's action row.
+	UsageOpen bool
 	// doc is the parsed markdown, made when the reader first shows this
 	// message and kept for the frames after it.
 	doc    ast.Node
@@ -574,6 +587,9 @@ type replyStyle struct {
 	strike    bool
 	code      bool
 	codeBg    ui.Color
+	// syntax turns on source colouring (chroma for fenced code, semantic
+	// colours for inline code) the way Sweet's own markdown renderer does.
+	syntax bool
 }
 
 // replyBlocks lays out the block children of n in order. first marks the one
@@ -773,6 +789,10 @@ func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language str
 				ui.Text(c, lang).Font(replyMonoFont).FontSize(mono-1).
 					TextColor(tk.MutedForeground).Margin(0, 0, 6, 0)
 			}
+			if base.syntax {
+				replyCodeHighlighted(c, tk, value, language, mono)
+				return
+			}
 			for _, line := range strings.Split(value, "\n") {
 				if line == "" {
 					// An empty Text measures nothing; a space keeps the
@@ -783,6 +803,216 @@ func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language str
 					TextColor(tk.Foreground).FixedLineHeight(mono * 1.5)
 			}
 		})
+}
+
+// replySyntaxStyle is the chroma style the code colours come from: One
+// Dark for dark panes, GitHub for light ones so the colours stay readable on
+// paper.
+func replySyntaxStyle(dark bool) *chroma.Style {
+	name := "github"
+	if dark {
+		name = "onedark"
+	}
+	if st := styles.Get(name); st != nil {
+		return st
+	}
+	return styles.Get("onedark")
+}
+
+type replyCodeSpan struct {
+	text   string
+	color  ui.Color
+	weight int
+	italic bool
+}
+
+// replyCodeHighlighted draws one fenced code block with chroma's tokens,
+// keeping the same one-element-per-line layout as the plain path. Unknown
+// languages, or a lexer error, fall back to the plain foreground.
+func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono float32) {
+	style := replySyntaxStyle(tk.Dark)
+	lang := strings.TrimSpace(strings.ToLower(language))
+	var lines [][]replyCodeSpan
+	cur := []replyCodeSpan{}
+	push := func(text string, col ui.Color, weight int, italic bool) {
+		if text == "" {
+			return
+		}
+		for i, part := range strings.Split(text, "\n") {
+			if i > 0 {
+				lines = append(lines, cur)
+				cur = nil
+			}
+			if part == "" {
+				continue
+			}
+			cur = append(cur, replyCodeSpan{text: part, color: col, weight: weight, italic: italic})
+		}
+	}
+	if lang != "" && style != nil {
+		if lexer := lexers.Get(lang); lexer != nil {
+			if toks, err := chroma.Tokenise(chroma.Coalesce(lexer), nil, value); err == nil && len(toks) > 0 {
+				for _, tok := range toks {
+					if tok.Value == "" {
+						continue
+					}
+					entry := style.Get(tok.Type)
+					col := tk.Foreground
+					if entry.Colour.IsSet() {
+						col = ui.RGB(entry.Colour.Red(), entry.Colour.Green(), entry.Colour.Blue())
+					}
+					weight := 0
+					if entry.Bold == chroma.Yes {
+						weight = 600
+					}
+					push(tok.Value, col, weight, entry.Italic == chroma.Yes)
+				}
+			}
+		}
+	}
+	if len(lines) == 0 && len(cur) == 0 {
+		push(value, tk.Foreground, 0, false)
+	}
+	lines = append(lines, cur)
+	lineH := mono * 1.5
+	for _, line := range lines {
+		if len(line) == 0 {
+			// An empty row measures nothing; a space keeps its height.
+			ui.Text(c, " ").Font(replyMonoFont).FontSize(mono).
+				TextColor(tk.Foreground).FixedLineHeight(lineH)
+			continue
+		}
+		spans := make([]ui.Span, 0, len(line))
+		for _, sp := range line {
+			spans = append(spans, ui.Span{
+				Text: sp.text, Font: replyMonoFont, Size: mono,
+				Color: sp.color, Weight: sp.weight, Italic: sp.italic,
+			})
+		}
+		ui.RichText(c, spans...).FixedLineHeight(lineH)
+	}
+}
+
+var replyCommandPrefixes = []string{
+	"go ", "git ", "gh ", "npm ", "pnpm ", "yarn ", "bun ", "node ", "python", "pip ",
+	"make ", "cargo ", "docker ", "kubectl ", "brew ", "ls ", "cat ", "cd ", "cp ",
+	"mv ", "rm ", "mkdir ", "grep ", "rg ", "sed ", "awk ", "curl ", "wget ", "ssh ",
+	"scp ", "tar ", "zip ", "unzip ", "open ", "defaults ", "plutil ", "codesign ",
+	"xcrun ", "spctl ", "hdiutil ", "mygo ", "sweet ", "pi ", "swift ", "xcodebuild ",
+	"gofmt ", "sh ", "bash ", "zsh ", "env ", "sudo ", "chmod ", "kill ", "ps ",
+	"lsof ", "df ", "du ",
+}
+
+// replyInlineCodeColor gives inline code a semantic colour the way Sweet's
+// markdown does: URLs blue, versions and hashes purple, paths green, commands
+// and shortcuts cyan, and everything else warm orange.
+func replyInlineCodeColor(tk tokens, raw string) ui.Color {
+	s := strings.TrimSpace(raw)
+	orange := ui.RGB(0xd1, 0x9a, 0x66)
+	green := ui.RGB(0x98, 0xc3, 0x79)
+	cyan := ui.RGB(0x56, 0xb6, 0xc2)
+	purple := ui.RGB(0xc6, 0x78, 0xdd)
+	blue := ui.RGB(0x61, 0xaf, 0xef)
+	if !tk.Dark {
+		orange = ui.RGB(0xa8, 0x54, 0x00)
+		green = ui.RGB(0x2e, 0x7d, 0x32)
+		cyan = ui.RGB(0x00, 0x6d, 0x80)
+		purple = ui.RGB(0x7b, 0x2d, 0xa8)
+		blue = ui.RGB(0x1d, 0x4e, 0xd8)
+	}
+	if s == "" {
+		return orange
+	}
+	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "ftp://") {
+		return blue
+	}
+	if replyLooksVersion(s) || replyLooksHash(s) {
+		return purple
+	}
+	if replyLooksPath(s) {
+		return green
+	}
+	if replyLooksCommand(s) {
+		return cyan
+	}
+	return orange
+}
+
+func replyLooksVersion(s string) bool {
+	t := strings.TrimPrefix(s, "v")
+	if t == s {
+		t = strings.TrimPrefix(s, "V")
+	}
+	if len(t) < 3 {
+		return false
+	}
+	dots, digits := 0, 0
+	for _, r := range t {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case r == '.' && digits > 0:
+			dots++
+		case r == '-' || r == '+':
+			return digits > 0 && dots >= 1
+		default:
+			return false
+		}
+	}
+	return digits > 0 && dots >= 1
+}
+
+func replyLooksHash(s string) bool {
+	if len(s) < 7 || len(s) > 40 {
+		return false
+	}
+	letters, digits := 0, 0
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F':
+			letters++
+		default:
+			return false
+		}
+	}
+	return digits > 0 && letters > 0
+}
+
+func replyLooksPath(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t\n") {
+		return false
+	}
+	if strings.Contains(s, "/") {
+		return true
+	}
+	l := strings.ToLower(s)
+	for _, ext := range []string{
+		".go", ".md", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".txt", ".sh",
+		".py", ".js", ".ts", ".tsx", ".jsx", ".css", ".html", ".rs", ".java",
+		".swift", ".sql", ".png", ".jpg", ".jpeg", ".svg", ".pdf", ".lock", ".log",
+		".mod", ".sum",
+	} {
+		if strings.HasSuffix(l, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func replyLooksCommand(s string) bool {
+	for _, prefix := range replyCommandPrefixes {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	for _, mod := range []string{"Ctrl+", "Cmd+", "Command+", "Alt+", "Option+", "Shift+", "Meta+", "⌘", "⌥", "⇧", "⌃"} {
+		if strings.HasPrefix(s, mod) || strings.Contains(s, mod) {
+			return true
+		}
+	}
+	return false
 }
 
 // replyTable draws a GFM table as a static grid: equal columns, a tinted
@@ -926,6 +1156,10 @@ func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style repl
 		code.codeBg = tk.Muted.MixOklab(ui.RGB(0, 0, 0), 0.04)
 		code.size = style.size - 0.5
 		code.color = tk.Foreground
+		if style.syntax {
+			code.codeBg = tk.Foreground.Alpha(0.06)
+			code.color = replyInlineCodeColor(tk, string(n.Text(source)))
+		}
 		replyInlineText(c, string(n.Text(source)), code)
 	case *ast.Emphasis:
 		next := style

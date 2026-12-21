@@ -6233,3 +6233,463 @@ func ResourceReclaimNone() string { return In(i18n.Locale()).ResourceReclaimNone
 func (msgs Messages) ResourceReclaimNone() string {
 	return Catalog.Format(msgs.locale, "resourceReclaimNone", nil)
 }
+
+// NewSweetApp says "Sweet App"
+// in the language the app shows.
+func NewSweetApp() string { return In(i18n.Locale()).NewSweetApp() }
+
+// NewSweetApp says "Sweet App"
+// in the language of msgs.
+func (msgs Messages) NewSweetApp() string {
+	return Catalog.Format(msgs.locale, "newSweetApp", nil)
+}
+
+// SweetAppPlaceholder says "Message or create a task, / for commands, @ for files or chats"
+// in the language the app shows.
+func SweetAppPlaceholder() string { return In(i18n.Locale()).SweetAppPlaceholder() }
+
+// SweetAppPlaceholder says "Message or create a task, / for commands, @ for files or chats"
+// in the language of msgs.
+func (msgs Messages) SweetAppPlaceholder() string {
+	return Catalog.Format(msgs.locale, "sweetAppPlaceholder", nil)
+}
+
+// SweetAppGreeting says "What can Sweet help you with today?"
+// in the language the app shows.
+func SweetAppGreeting() string { return In(i18n.Locale()).SweetAppGreeting() }
+
+// SweetAppGreeting says "What can Sweet help you with today?"
+// in the language of msgs.
+func (msgs Messages) SweetAppGreeting() string {
+	return Catalog.Format(msgs.locale, "sweetAppGreeting", nil)
+}
+
+// SweetAppGreetingSub says "It reads code, edits files, runs tests, and asks before important actions."
+// in the language the app shows.
+func SweetAppGreetingSub() string { return In(i18n.Locale()).SweetAppGreetingSub() }
+
+// SweetAppGreetingSub says "It reads code, edits files, runs tests, and asks before important actions."
+// in the language of msgs.
+func (msgs Messages) SweetAppGreetingSub() string {
+	return Catalog.Format(msgs.locale, "sweetAppGreetingSub", nil)
+}
+
+// SweetAppSend says "Send"
+// in the language the app shows.
+func SweetAppSend() string { return In(i18n.Locale()).SweetAppSend() }
+
+// SweetAppSend says "Send"
+// in the language of msgs.
+func (msgs Messages) SweetAppSend() string {
+	return Catalog.Format(msgs.locale, "sweetAppSend", nil)
+}
+
+// SweetAppStop says "Stop"
+// in the language the app shows.
+func SweetAppStop() string { return In(i18n.Locale()).SweetAppStop() }
+
+// SweetAppStop says "Stop"
+// in the language of msgs.
+func (msgs Messages) SweetAppStop() string {
+	return Catalog.Format(msgs.locale, "sweetAppStop", nil)
+}
+
+// SweetAppHint says "Enter to send · Shift+Enter for a new line"
+// in the language the app shows.
+func SweetAppHint() string { return In(i18n.Locale()).SweetAppHint() }
+
+// SweetAppHint says "Enter to send · Shift+Enter for a new line"
+// in the language of msgs.
+func (msgs Messages) SweetAppHint() string {
+	return Catalog.Format(msgs.locale, "sweetAppHint", nil)
+}
+
+// SweetAppPlan says "Plan"
+// in the language the app shows.
+func SweetAppPlan() string { return In(i18n.Locale()).SweetAppPlan() }
+
+// SweetAppPlan says "Plan"
+// in the language of msgs.
+func (msgs Messages) SweetAppPlan() string {
+	return Catalog.Format(msgs.locale, "sweetAppPlan", nil)
+}
+
+// SweetAppFiles says "Changed"
+// in the language the app shows.
+func SweetAppFiles() string { return In(i18n.Locale()).SweetAppFiles() }
+
+// SweetAppFiles says "Changed"
+// in the language of msgs.
+func (msgs Messages) SweetAppFiles() string {
+	return Catalog.Format(msgs.locale, "sweetAppFiles", nil)
+}
+
+// SweetAppContext says "Context"
+// in the language the app shows.
+func SweetAppContext() string { return In(i18n.Locale()).SweetAppContext() }
+
+// SweetAppContext says "Context"
+// in the language of msgs.
+func (msgs Messages) SweetAppContext() string {
+	return Catalog.Format(msgs.locale, "sweetAppContext", nil)
+}
+
+// SweetAppThinking says "Thinking…"
+// in the language the app shows.
+func SweetAppThinking() string { return In(i18n.Locale()).SweetAppThinking() }
+
+// SweetAppThinking says "Thinking…"
+// in the language of msgs.
+func (msgs Messages) SweetAppThinking() string {
+	return Catalog.Format(msgs.locale, "sweetAppThinking", nil)
+}
+
+// SweetAppRunning says "Running"
+// in the language the app shows.
+func SweetAppRunning() string { return In(i18n.Locale()).SweetAppRunning() }
+
+// SweetAppRunning says "Running"
+// in the language of msgs.
+func (msgs Messages) SweetAppRunning() string {
+	return Catalog.Format(msgs.locale, "sweetAppRunning", nil)
+}
+
+// SweetAppCompacting says "Compacting context…"
+// in the language the app shows.
+func SweetAppCompacting() string { return In(i18n.Locale()).SweetAppCompacting() }
+
+// SweetAppCompacting says "Compacting context…"
+// in the language of msgs.
+func (msgs Messages) SweetAppCompacting() string {
+	return Catalog.Format(msgs.locale, "sweetAppCompacting", nil)
+}
+
+// SweetAppStarting says "Starting Sweet…"
+// in the language the app shows.
+func SweetAppStarting() string { return In(i18n.Locale()).SweetAppStarting() }
+
+// SweetAppStarting says "Starting Sweet…"
+// in the language of msgs.
+func (msgs Messages) SweetAppStarting() string {
+	return Catalog.Format(msgs.locale, "sweetAppStarting", nil)
+}
+
+// SweetAppExited says "Sweet exited."
+// in the language the app shows.
+func SweetAppExited() string { return In(i18n.Locale()).SweetAppExited() }
+
+// SweetAppExited says "Sweet exited."
+// in the language of msgs.
+func (msgs Messages) SweetAppExited() string {
+	return Catalog.Format(msgs.locale, "sweetAppExited", nil)
+}
+
+// SweetAppCannotStart says "Sweet couldn't start"
+// in the language the app shows.
+func SweetAppCannotStart() string { return In(i18n.Locale()).SweetAppCannotStart() }
+
+// SweetAppCannotStart says "Sweet couldn't start"
+// in the language of msgs.
+func (msgs Messages) SweetAppCannotStart() string {
+	return Catalog.Format(msgs.locale, "sweetAppCannotStart", nil)
+}
+
+// SweetAppRetry says "Try again"
+// in the language the app shows.
+func SweetAppRetry() string { return In(i18n.Locale()).SweetAppRetry() }
+
+// SweetAppRetry says "Try again"
+// in the language of msgs.
+func (msgs Messages) SweetAppRetry() string {
+	return Catalog.Format(msgs.locale, "sweetAppRetry", nil)
+}
+
+// SweetAppError says "Error: "
+// in the language the app shows.
+func SweetAppError() string { return In(i18n.Locale()).SweetAppError() }
+
+// SweetAppError says "Error: "
+// in the language of msgs.
+func (msgs Messages) SweetAppError() string {
+	return Catalog.Format(msgs.locale, "sweetAppError", nil)
+}
+
+// SweetAppSuggest1 says "Explain this repository"
+// in the language the app shows.
+func SweetAppSuggest1() string { return In(i18n.Locale()).SweetAppSuggest1() }
+
+// SweetAppSuggest1 says "Explain this repository"
+// in the language of msgs.
+func (msgs Messages) SweetAppSuggest1() string {
+	return Catalog.Format(msgs.locale, "sweetAppSuggest1", nil)
+}
+
+// SweetAppSuggest2 says "Fix the failing tests"
+// in the language the app shows.
+func SweetAppSuggest2() string { return In(i18n.Locale()).SweetAppSuggest2() }
+
+// SweetAppSuggest2 says "Fix the failing tests"
+// in the language of msgs.
+func (msgs Messages) SweetAppSuggest2() string {
+	return Catalog.Format(msgs.locale, "sweetAppSuggest2", nil)
+}
+
+// SweetAppSuggest3 says "Review uncommitted changes"
+// in the language the app shows.
+func SweetAppSuggest3() string { return In(i18n.Locale()).SweetAppSuggest3() }
+
+// SweetAppSuggest3 says "Review uncommitted changes"
+// in the language of msgs.
+func (msgs Messages) SweetAppSuggest3() string {
+	return Catalog.Format(msgs.locale, "sweetAppSuggest3", nil)
+}
+
+// SweetAppDone says "Done"
+// in the language the app shows.
+func SweetAppDone() string { return In(i18n.Locale()).SweetAppDone() }
+
+// SweetAppDone says "Done"
+// in the language of msgs.
+func (msgs Messages) SweetAppDone() string {
+	return Catalog.Format(msgs.locale, "sweetAppDone", nil)
+}
+
+// SweetAppUsed says "took"
+// in the language the app shows.
+func SweetAppUsed() string { return In(i18n.Locale()).SweetAppUsed() }
+
+// SweetAppUsed says "took"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsed() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsed", nil)
+}
+
+// SweetAppSecondsUnit says "s"
+// in the language the app shows.
+func SweetAppSecondsUnit() string { return In(i18n.Locale()).SweetAppSecondsUnit() }
+
+// SweetAppSecondsUnit says "s"
+// in the language of msgs.
+func (msgs Messages) SweetAppSecondsUnit() string {
+	return Catalog.Format(msgs.locale, "sweetAppSecondsUnit", nil)
+}
+
+// SweetAppSpeedUnit says "tok/s"
+// in the language the app shows.
+func SweetAppSpeedUnit() string { return In(i18n.Locale()).SweetAppSpeedUnit() }
+
+// SweetAppSpeedUnit says "tok/s"
+// in the language of msgs.
+func (msgs Messages) SweetAppSpeedUnit() string {
+	return Catalog.Format(msgs.locale, "sweetAppSpeedUnit", nil)
+}
+
+// SweetAppTokens says "tokens"
+// in the language the app shows.
+func SweetAppTokens() string { return In(i18n.Locale()).SweetAppTokens() }
+
+// SweetAppTokens says "tokens"
+// in the language of msgs.
+func (msgs Messages) SweetAppTokens() string {
+	return Catalog.Format(msgs.locale, "sweetAppTokens", nil)
+}
+
+// SweetAppModels says "Models"
+// in the language the app shows.
+func SweetAppModels() string { return In(i18n.Locale()).SweetAppModels() }
+
+// SweetAppModels says "Models"
+// in the language of msgs.
+func (msgs Messages) SweetAppModels() string {
+	return Catalog.Format(msgs.locale, "sweetAppModels", nil)
+}
+
+// SweetAppNoModels says "No models available"
+// in the language the app shows.
+func SweetAppNoModels() string { return In(i18n.Locale()).SweetAppNoModels() }
+
+// SweetAppNoModels says "No models available"
+// in the language of msgs.
+func (msgs Messages) SweetAppNoModels() string {
+	return Catalog.Format(msgs.locale, "sweetAppNoModels", nil)
+}
+
+// SweetAppModelSwitchFailed says "Couldn't switch model: "
+// in the language the app shows.
+func SweetAppModelSwitchFailed() string { return In(i18n.Locale()).SweetAppModelSwitchFailed() }
+
+// SweetAppModelSwitchFailed says "Couldn't switch model: "
+// in the language of msgs.
+func (msgs Messages) SweetAppModelSwitchFailed() string {
+	return Catalog.Format(msgs.locale, "sweetAppModelSwitchFailed", nil)
+}
+
+// SweetAppTurnTotal says "Turn total: "
+// in the language the app shows.
+func SweetAppTurnTotal() string { return In(i18n.Locale()).SweetAppTurnTotal() }
+
+// SweetAppTurnTotal says "Turn total: "
+// in the language of msgs.
+func (msgs Messages) SweetAppTurnTotal() string {
+	return Catalog.Format(msgs.locale, "sweetAppTurnTotal", nil)
+}
+
+// SweetAppModelTime says "Model"
+// in the language the app shows.
+func SweetAppModelTime() string { return In(i18n.Locale()).SweetAppModelTime() }
+
+// SweetAppModelTime says "Model"
+// in the language of msgs.
+func (msgs Messages) SweetAppModelTime() string {
+	return Catalog.Format(msgs.locale, "sweetAppModelTime", nil)
+}
+
+// SweetAppToolTime says "Tools"
+// in the language the app shows.
+func SweetAppToolTime() string { return In(i18n.Locale()).SweetAppToolTime() }
+
+// SweetAppToolTime says "Tools"
+// in the language of msgs.
+func (msgs Messages) SweetAppToolTime() string {
+	return Catalog.Format(msgs.locale, "sweetAppToolTime", nil)
+}
+
+// SweetAppFirstToken says "First token"
+// in the language the app shows.
+func SweetAppFirstToken() string { return In(i18n.Locale()).SweetAppFirstToken() }
+
+// SweetAppFirstToken says "First token"
+// in the language of msgs.
+func (msgs Messages) SweetAppFirstToken() string {
+	return Catalog.Format(msgs.locale, "sweetAppFirstToken", nil)
+}
+
+// SweetAppOutputSpeed says "Output speed"
+// in the language the app shows.
+func SweetAppOutputSpeed() string { return In(i18n.Locale()).SweetAppOutputSpeed() }
+
+// SweetAppOutputSpeed says "Output speed"
+// in the language of msgs.
+func (msgs Messages) SweetAppOutputSpeed() string {
+	return Catalog.Format(msgs.locale, "sweetAppOutputSpeed", nil)
+}
+
+// SweetAppUsage says "Usage"
+// in the language the app shows.
+func SweetAppUsage() string { return In(i18n.Locale()).SweetAppUsage() }
+
+// SweetAppUsage says "Usage"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsage() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsage", nil)
+}
+
+// SweetAppTurnUsage says "Turn usage"
+// in the language the app shows.
+func SweetAppTurnUsage() string { return In(i18n.Locale()).SweetAppTurnUsage() }
+
+// SweetAppTurnUsage says "Turn usage"
+// in the language of msgs.
+func (msgs Messages) SweetAppTurnUsage() string {
+	return Catalog.Format(msgs.locale, "sweetAppTurnUsage", nil)
+}
+
+// SweetAppUsageProviderModel says "Provider / model"
+// in the language the app shows.
+func SweetAppUsageProviderModel() string { return In(i18n.Locale()).SweetAppUsageProviderModel() }
+
+// SweetAppUsageProviderModel says "Provider / model"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsageProviderModel() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsageProviderModel", nil)
+}
+
+// SweetAppUsageCacheHit says "Cache hit"
+// in the language the app shows.
+func SweetAppUsageCacheHit() string { return In(i18n.Locale()).SweetAppUsageCacheHit() }
+
+// SweetAppUsageCacheHit says "Cache hit"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsageCacheHit() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsageCacheHit", nil)
+}
+
+// SweetAppUsageUncachedInput says "Uncached input"
+// in the language the app shows.
+func SweetAppUsageUncachedInput() string { return In(i18n.Locale()).SweetAppUsageUncachedInput() }
+
+// SweetAppUsageUncachedInput says "Uncached input"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsageUncachedInput() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsageUncachedInput", nil)
+}
+
+// SweetAppUsageCacheRead says "Cache read"
+// in the language the app shows.
+func SweetAppUsageCacheRead() string { return In(i18n.Locale()).SweetAppUsageCacheRead() }
+
+// SweetAppUsageCacheRead says "Cache read"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsageCacheRead() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsageCacheRead", nil)
+}
+
+// SweetAppUsageCacheWrite says "Cache write"
+// in the language the app shows.
+func SweetAppUsageCacheWrite() string { return In(i18n.Locale()).SweetAppUsageCacheWrite() }
+
+// SweetAppUsageCacheWrite says "Cache write"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsageCacheWrite() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsageCacheWrite", nil)
+}
+
+// SweetAppUsageOutput says "Output"
+// in the language the app shows.
+func SweetAppUsageOutput() string { return In(i18n.Locale()).SweetAppUsageOutput() }
+
+// SweetAppUsageOutput says "Output"
+// in the language of msgs.
+func (msgs Messages) SweetAppUsageOutput() string {
+	return Catalog.Format(msgs.locale, "sweetAppUsageOutput", nil)
+}
+
+// SweetAppCopy says "Copy"
+// in the language the app shows.
+func SweetAppCopy() string { return In(i18n.Locale()).SweetAppCopy() }
+
+// SweetAppCopy says "Copy"
+// in the language of msgs.
+func (msgs Messages) SweetAppCopy() string {
+	return Catalog.Format(msgs.locale, "sweetAppCopy", nil)
+}
+
+// SweetAppFork says "Fork"
+// in the language the app shows.
+func SweetAppFork() string { return In(i18n.Locale()).SweetAppFork() }
+
+// SweetAppFork says "Fork"
+// in the language of msgs.
+func (msgs Messages) SweetAppFork() string {
+	return Catalog.Format(msgs.locale, "sweetAppFork", nil)
+}
+
+// SweetAppForkFailed says "Couldn't fork: "
+// in the language the app shows.
+func SweetAppForkFailed() string { return In(i18n.Locale()).SweetAppForkFailed() }
+
+// SweetAppForkFailed says "Couldn't fork: "
+// in the language of msgs.
+func (msgs Messages) SweetAppForkFailed() string {
+	return Catalog.Format(msgs.locale, "sweetAppForkFailed", nil)
+}
+
+// SweetAppForkDone says "Forked the session from this message"
+// in the language the app shows.
+func SweetAppForkDone() string { return In(i18n.Locale()).SweetAppForkDone() }
+
+// SweetAppForkDone says "Forked the session from this message"
+// in the language of msgs.
+func (msgs Messages) SweetAppForkDone() string {
+	return Catalog.Format(msgs.locale, "sweetAppForkDone", nil)
+}
