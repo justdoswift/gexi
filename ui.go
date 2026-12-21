@@ -1918,12 +1918,15 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 			}
 			header.Background(header.AnimateColor("paneLiftBg", panelBg, blend))
 
-			// A pane restored as layout alone starts here, the first time it
-			// is drawn: the window comes back with every session in the
-			// sidebar and only the one on screen running. The frame that
-			// wakes it draws the empty card, and the shell's first output
-			// brings the next one.
-			if p.dormant {
+			// A native Sweet App pane is never a dormant terminal: clear any
+			// stale flag and let sweetAppView start its Pi RPC on this frame.
+			// Terminal panes restored as layout alone start here the first time
+			// they are drawn: the frame that wakes one draws the empty card, and
+			// the shell's first output brings the next one.
+			if p.sweet != nil {
+				p.dormant = false
+				p.wakeErr = nil
+			} else if p.dormant {
 				w.wakePane(p)
 			}
 			var el ui.Element

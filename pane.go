@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -553,6 +554,11 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 // takes it the first time it is drawn, which is what keeps a window with many
 // sessions from starting a shell and an agent for each of them.
 func (p *pane) wake(launch []string, dir, snapshot string) error {
+	if p.sweet != nil {
+		// A native Sweet App pane owns its Pi RPC process through sweetApp;
+		// it has no terminal to build and must never be woken as one.
+		return nil
+	}
 	ws := p.ws
 	lightTheme, darkTheme := ws.terminalThemes()
 	term, err := terminal.New(terminal.Options{
@@ -621,6 +627,9 @@ func resumesAgent(command []string) bool {
 }
 
 func (p *pane) start(argv []string, dir string) error {
+	if len(argv) == 0 {
+		return errors.New("pane has no command to start")
+	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
@@ -1120,13 +1129,25 @@ func withInteractivePath(env []string) []string {
 // user opened rather than on the launch. A pane that fails to start keeps its
 // place and says why, instead of vanishing from the layout.
 func (w *workspace) wakePane(p *pane) {
-	if !p.dormant {
+	if p == nil || !p.dormant {
 		return
 	}
 	p.dormant = false
 	p.exited = false
 	p.wakeErr = nil
-	resolved := resolveAgentCommand(p.command)
+	if p.sweet != nil {
+		// Native Sweet App panes are started by sweetApp.ensureStarted on the
+		// first drawn frame; they have no terminal command to resume.
+		return
+	}
+	command := p.command
+	if len(command) == 0 {
+		// A corrupted saved layout can lose a terminal pane's command; fall
+		// back to a login shell instead of launching an empty argv.
+		command = []string{loginShell(), "-l"}
+		p.command = append([]string(nil), command...)
+	}
+	resolved := resolveAgentCommand(command)
 	resolved = renamePiRestore(resolved, p.initialDir)
 	launch := resolved.launch
 	if paneRunsAgent(resolved.launch) {

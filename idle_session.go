@@ -93,7 +93,7 @@ func (w *workspace) sessionOutputTotal(s *session) int64 {
 	}
 	var total int64
 	for _, p := range s.Root.panes() {
-		if p == nil || p.dormant || p.remote != nil || p.conn == nil {
+		if p == nil || p.dormant || p.remote != nil || p.conn == nil || p.sweet != nil {
 			continue
 		}
 		total += p.conn.outputTotal()
@@ -111,7 +111,10 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time, force bool) bool
 	panes := s.Root.panes()
 	live := 0
 	for _, p := range panes {
-		if p != nil && !p.dormant && p.remote == nil {
+		// Sweet App panes are native RPC views, not terminals: they have no
+		// process tree or saved resume command to put to sleep, so only real
+		// terminal panes count as sleepable and only they are slept below.
+		if p != nil && !p.dormant && p.remote == nil && p.sweet == nil {
 			live++
 		}
 	}
@@ -145,7 +148,7 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time, force bool) bool
 		return false
 	}
 	for _, p := range panes {
-		if p != nil && !p.dormant && p.remote == nil {
+		if p != nil && !p.dormant && p.remote == nil && p.sweet == nil {
 			w.sleepPane(p)
 		}
 	}
@@ -162,6 +165,11 @@ func (p *pane) busyForSleep() bool {
 	}
 	if p.closing || p.worktreeBusy != "" || p.remote != nil {
 		return true
+	}
+	if p.sweet != nil {
+		// A Sweet App pane cannot sleep, but its active turn or startup must
+		// also keep sibling terminal panes in the same hidden session awake.
+		return p.sweet.busy || p.sweet.starting || p.working()
 	}
 	if p.working() || p.subagentCount() > 0 {
 		return true
@@ -211,7 +219,9 @@ func foregroundAgentKind(pgid int) agentKind {
 // wake, and the process and terminal are closed. The pane becomes dormant
 // and wakes automatically when its session is drawn again.
 func (w *workspace) sleepPane(p *pane) {
-	if p == nil || p.dormant || p.remote != nil {
+	if p == nil || p.dormant || p.remote != nil || p.sweet != nil {
+		// A Sweet App pane owns a live Pi RPC conversation and has no terminal
+		// to close or command to resume; sleeping it would lose the session.
 		return
 	}
 	if w.settings.RestoreScreen {

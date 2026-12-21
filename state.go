@@ -119,9 +119,15 @@ func snapshotsDir() string {
 }
 
 func (p *pane) saved() savedPane {
+	command := p.savedCommand()
+	if p.sweet != nil {
+		// A Sweet App pane is restored by its flag, not by a terminal command;
+		// keeping one would let a stale layout wake it as a shell.
+		command = nil
+	}
 	return savedPane{
 		ID:               p.ID,
-		Command:          p.savedCommand(),
+		Command:          command,
 		WorkingDirectory: p.dir(),
 		Worktree:         p.Worktree,
 		Label:            p.Label,
