@@ -863,6 +863,18 @@ func (p *pane) applyAgent(det *agentDetection) bool {
 	return false
 }
 
+// applyAgentScan applies a process-table detection only when it still
+// belongs to the pane's current launch and the pane is awake. A scan that
+// began before the pane slept, closed or relaunched can finish after the
+// agent exits, when only its child is left in the group; that stale answer
+// must not replace the agent or its resume command.
+func (p *pane) applyAgentScan(det *agentDetection, launch uint64) bool {
+	if p == nil || p.dormant || p.closing || p.launchID.Load() != launch {
+		return false
+	}
+	return p.applyAgent(det)
+}
+
 // adoptSession records the conversation an agent says it is in. Amp reports
 // its thread id through gexi's plugin, so the pane can come back to that
 // exact thread rather than the newest one in the directory.

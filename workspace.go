@@ -1686,8 +1686,9 @@ func (w *workspace) startAgentMonitor() {
 		defer ticker.Stop()
 		for range ticker.C {
 			type job struct {
-				p     *pane
-				group int
+				p      *pane
+				group  int
+				launch uint64
 			}
 			var jobs []job
 			// This pass only moves the scan's own bookkeeping: nothing it
@@ -1709,7 +1710,7 @@ func (w *workspace) startAgentMonitor() {
 						continue
 					}
 					p.lastGroup, p.lastScan = group, now
-					jobs = append(jobs, job{p, group})
+					jobs = append(jobs, job{p, group, p.launchID.Load()})
 				}
 			})
 			if len(jobs) == 0 {
@@ -1736,6 +1737,12 @@ func (w *workspace) startAgentMonitor() {
 				}
 				changed := false
 				for i, j := range jobs {
+					// A scan that began before the pane slept, closed or
+					// relaunched describes a launch that is gone; applying it
+					// would misread the dying Pi child as the pane's agent.
+					if j.p.dormant || j.p.closing || j.p.launchID.Load() != j.launch {
+						continue
+					}
 					if j.p.applyAgent(detections[i]) {
 						changed = true
 					}

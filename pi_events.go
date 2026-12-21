@@ -70,6 +70,11 @@ export default function (pi: any) {
 	// ones gexi launches; outside a pane it does nothing, and inside one
 	// the copies collapse into a single set of handlers.
 	if (!process.env.GEXI_PANE) return;
+	// A pi-subagents child session inherits the pane's GEXI_PANE and
+	// GEXI_SOCKET, but its lifecycle is not the pane's main agent. Without
+	// this guard a child finishing reports session.end, which marks the
+	// pane idle and drops the loader while the main Sweet agent still works.
+	if (process.env.PI_SUBAGENT_CHILD === "1") return;
 	const g = globalThis as any;
 	if (g.__gexiPiEvents) return;
 	g.__gexiPiEvents = true;
