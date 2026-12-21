@@ -230,3 +230,20 @@ func TestSweetSpeedAndColorBands(t *testing.T) {
 		t.Fatalf("estimateTokens = %d, want 3", n)
 	}
 }
+
+func TestReplyEmphasisFontDropsSingleWeightFallback(t *testing.T) {
+	full := terminalFont + terminalFallbacks
+	got := replyEmphasisFont(full)
+	if strings.Contains(got, "TsangerJinKai02") {
+		t.Fatalf("emphasis font still contains single-weight fallback: %q", got)
+	}
+	if !strings.Contains(got, terminalFont) || !strings.Contains(got, "PingFang SC") {
+		t.Fatalf("emphasis font lost its terminal family or bold fallback: %q", got)
+	}
+	if got := replyEmphasisFont(""); got != "" {
+		t.Fatalf("empty family changed to %q", got)
+	}
+	if got := replyEmphasisFont("Helvetica"); got != "Helvetica" {
+		t.Fatalf("unrelated family changed to %q", got)
+	}
+}

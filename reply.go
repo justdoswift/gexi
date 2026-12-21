@@ -592,6 +592,27 @@ type replyStyle struct {
 	syntax bool
 }
 
+// replyEmphasisFont returns the family a weighted run should use. The
+// terminal's Chinese fallback TsangerJinKai02 ships a single weight, and the
+// renderer does not embolden a fallback that lacks a bold face; dropping it
+// lets PingFang SC draw the bold Chinese while the primary terminal font and
+// its other fallbacks stay in place.
+func replyEmphasisFont(family string) string {
+	if family == "" || !strings.Contains(family, "TsangerJinKai02") {
+		return family
+	}
+	parts := strings.Split(family, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		if name == "" || strings.EqualFold(name, "TsangerJinKai02") {
+			continue
+		}
+		out = append(out, name)
+	}
+	return strings.Join(out, ", ")
+}
+
 // replyBlocks lays out the block children of n in order. first marks the one
 // that opens a message, which takes the room it needs from the question above
 // rather than from the space between turns.
@@ -652,14 +673,18 @@ func replyHeading(c *ui.Context, tk tokens, source []byte, n *ast.Heading, base 
 		// answer's own title rather than as part of the question above it.
 		top = 4
 	}
+	family := base.family
+	if weight >= 600 {
+		family = replyEmphasisFont(family)
+	}
 	el := ui.RichText(c).FontSize(size).FontWeight(weight).
 		TextColor(tk.Foreground).LineHeight(1.3).Margin(top, 0, 2, 0)
-	if base.family != "" {
-		el = el.Font(base.family)
+	if family != "" {
+		el = el.Font(family)
 	}
 	el.Children(func() {
 		replyInlineChildren(c, tk, source, n, replyStyle{
-			size: size, family: base.family, weight: weight, color: tk.Foreground,
+			size: size, family: family, weight: weight, color: tk.Foreground,
 		})
 	})
 }
@@ -884,8 +909,12 @@ func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono
 		}
 		spans := make([]ui.Span, 0, len(line))
 		for _, sp := range line {
+			font := replyMonoFont
+			if sp.weight >= 600 {
+				font = replyEmphasisFont(font)
+			}
 			spans = append(spans, ui.Span{
-				Text: sp.text, Font: replyMonoFont, Size: mono,
+				Text: sp.text, Font: font, Size: mono,
 				Color: sp.color, Weight: sp.weight, Italic: sp.italic,
 			})
 		}
@@ -1265,10 +1294,14 @@ func replyInlineText(c *ui.Context, value string, style replyStyle) {
 	if style.size > 0 {
 		el.FontSize(style.size)
 	}
-	if style.family != "" {
+	family := style.family
+	if style.weight >= 600 {
+		family = replyEmphasisFont(family)
+	}
+	if family != "" {
 		// A span carries its own family: the rich text around it only sets
 		// the size and colour its spans inherit.
-		el = el.Font(style.family)
+		el = el.Font(family)
 	}
 	if style.weight > 0 {
 		el.FontWeight(style.weight)
