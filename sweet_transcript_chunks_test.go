@@ -58,24 +58,14 @@ func TestSweetAppTranscriptChunksLongAssistant(t *testing.T) {
 		t.Fatalf("footer was built while scrolled to the top: %q", tester.Texts())
 	}
 
-	m := &a.msgs[1]
-	m.Collapsed = true
+	// Replies are not collapsible: later frames keep the body and header.
 	tester.Frame()
 	tester.Frame()
-	if tester.HasText("第 0 节") {
-		t.Fatalf("collapsed reply still shows its body: %q", tester.Texts())
-	}
-	if tester.HasText(footerTime) {
-		t.Fatalf("collapsed reply still shows its footer: %q", tester.Texts())
+	if !tester.HasText("第 0 节") {
+		t.Fatalf("reply body vanished on a later frame: %q", tester.Texts())
 	}
 	if !tester.HasText(locales.SweetAppDone()) {
-		t.Fatalf("collapsed reply lost its header: %q", tester.Texts())
-	}
-	m.Collapsed = false
-	tester.Frame()
-	tester.Frame()
-	if !tester.HasText("第 9 节") || !tester.HasText(footerTime) {
-		t.Fatalf("expanded reply did not return its body and footer: %q", tester.Texts())
+		t.Fatalf("reply header missing: %q", tester.Texts())
 	}
 }
 

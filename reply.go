@@ -89,8 +89,6 @@ type paneMessage struct {
 	// Elapsed is how long the turn that produced an assistant message took,
 	// for the Sweet App pane's completed line. Zero when not measured.
 	Elapsed time.Duration
-	// Collapsed hides this assistant message's body under its header.
-	Collapsed bool
 	// SweetMeta carries one Sweet App turn's timing and usage breakdown for
 	// the reply footer's tooltip and usage popover.
 	SweetMeta *sweetTurnMetrics
@@ -380,7 +378,7 @@ func replyNodeChunks(template replyChunk, node ast.Node, source []byte) []replyC
 }
 
 func sweetReplyChunks(m *paneMessage) []replyChunk {
-	if m == nil || m.FromUser || m.Notice || m.Collapsed || len(m.Text) < sweetReplyChunkMinBytes {
+	if m == nil || m.FromUser || m.Notice || len(m.Text) < sweetReplyChunkMinBytes {
 		return nil
 	}
 	if m.replyChunksDone {

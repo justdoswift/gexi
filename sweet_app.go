@@ -246,6 +246,11 @@ type sweetApp struct {
 	firstReasonAt time.Time
 	speed         float64
 	speedOK       bool
+	// The badge holds its displayed speed, colour and icon for at least
+	// sweetSpeedBadgeHold so live estimates near a band edge cannot flicker.
+	speedShown   float64
+	speedShownOK bool
+	speedShownAt time.Time
 
 	draft                         string
 	attachments                   []sweetAttachment
@@ -290,6 +295,9 @@ type sweetApp struct {
 	listReady      bool
 	toEnd          bool
 	historyLoading bool
+	// composerH is the measured height of the floating composer, used to keep
+	// the transcript's end above the input card while its sides stay visible.
+	composerH float32
 }
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
@@ -954,6 +962,23 @@ func (a *sweetApp) currentSpeed(now time.Time) (float64, bool) {
 		return a.speed, true
 	}
 	return 0, false
+}
+
+const sweetSpeedBadgeHold = 2 * time.Second
+
+// displaySpeed latches the value the speed badge shows so its icon and colour
+// switch at most once every two seconds. A single element's first reading is
+// adopted at once; a new value waits for the hold to pass.
+func (a *sweetApp) displaySpeed(now time.Time, speed float64, ok bool) (float64, bool) {
+	if a.speedShownAt.IsZero() {
+		a.speedShown, a.speedShownOK, a.speedShownAt = speed, ok, now
+		return speed, ok
+	}
+	if elapsed := now.Sub(a.speedShownAt); elapsed >= 0 && elapsed < sweetSpeedBadgeHold {
+		return a.speedShown, a.speedShownOK
+	}
+	a.speedShown, a.speedShownOK, a.speedShownAt = speed, ok, now
+	return speed, ok
 }
 
 // sweetSpeedColor is Sweet's five-band speed palette: red below 50 tokens a
@@ -2718,6 +2743,7 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 			w.sweetAppLaunchError(c, tk, a)
 			return
 		}
+		w.sweetAppTopBar(c, tk, a)
 		if a.historyLoading {
 			ui.Row(c).FillWidth().Grow(1).Shrink(1).Center().Children(func() {
 				loading.Eclipse(c, loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
@@ -2780,6 +2806,12 @@ func (w *workspace) sweetAppWelcome(c *ui.Context, tk tokens, a *sweetApp) {
 
 func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, size float32, family string) {
 	a.list.FollowEnd = true
+	// The composer stays measured above the transcript; the top bar already
+	// consumes 36 DIPs, so 20 here lands the first row at y=56 as before.
+	bottomInset := a.composerH
+	if bottomInset < 0 {
+		bottomInset = 0
+	}
 	if a.toEnd {
 		a.list.ScrollToEnd()
 		a.toEnd = false
@@ -2833,7 +2865,7 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 			}
 		})
 	}).FillWidth().Grow(1).Shrink(1).MinHeight(0).
-		Padding(56, sweetAppPadX, 8, sweetAppPadX)
+		Padding(20, sweetAppPadX, bottomInset, sweetAppPadX)
 }
 
 type sweetTranscriptRowKind uint8
@@ -2880,28 +2912,6 @@ func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
 		rows = append(rows, sweetTranscriptRow{kind: sweetRowExited})
 	}
 	return rows
-}
-
-// sweetAppCollapseButton is the message header's chevron: a small hit area
-// that folds the answer body in and out.
-func (w *workspace) sweetAppCollapseButton(c *ui.Context, tk tokens, m *paneMessage) {
-	icon := "chevron-down"
-	if m.Collapsed {
-		icon = "chevron-right"
-	}
-	b := ui.ButtonBase(c).Width(20).Height(20).Radius(5).Center().
-		Cursor(ui.CursorPointer).OnClick(func() {
-		m.Collapsed = !m.Collapsed
-		w.invalidate()
-	})
-	if b.Hovered() {
-		b = b.Background(tk.Foreground.Alpha(0.06))
-	}
-	b.Children(func() {
-		if src := iconSource(icon, colorHex(tk.MutedForeground)); src != nil {
-			ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)
-		}
-	})
 }
 
 // sweetMessageTime formats a message's timestamp: today shows only the
@@ -3337,8 +3347,6 @@ func (w *workspace) sweetAppAssistantHeadPart(c *ui.Context, tk tokens, m *paneM
 	if tip := sweetTurnBreakdown(m.SweetMeta); tip != "" {
 		head = head.Tooltip(tip).Label(tip)
 	}
-	doc, _ := m.document()
-	hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 	head.Children(func() {
 		title := locales.SweetAppDone()
 		if m.Elapsed > 0 {
@@ -3346,9 +3354,6 @@ func (w *workspace) sweetAppAssistantHeadPart(c *ui.Context, tk tokens, m *paneM
 				m.Elapsed.Seconds(), locales.SweetAppSecondsUnit())
 		}
 		ui.Text(c, title).FontSize(12.5).TextColor(tk.MutedForeground).SingleLine()
-		if hasContent {
-			w.sweetAppCollapseButton(c, tk, m)
-		}
 	})
 }
 
@@ -3457,7 +3462,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 	if streaming {
 		hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 		ui.Column(c).FillWidth().Children(func() {
-			if hasContent && !m.Collapsed {
+			if hasContent {
 				body := ui.Column(c.Key("sweet-stream-body")).FillWidth().
 					Transition(ui.ElementTransition{
 						Duration: 200 * time.Millisecond,
@@ -3502,11 +3507,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					m.Elapsed.Seconds(), locales.SweetAppSecondsUnit())
 			}
 			ui.Text(c, title).FontSize(12.5).TextColor(tk.MutedForeground).SingleLine()
-			if hasContent {
-				w.sweetAppCollapseButton(c, tk, m)
-			}
 		})
-		if hasContent && !m.Collapsed {
+		if hasContent {
 			body := ui.Column(c.Key("sweet-msg-body")).FillWidth().
 				Transition(ui.ElementTransition{
 					Duration: 220 * time.Millisecond,
@@ -3564,8 +3566,26 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 
 func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32, family string) {
 	accent := sweetAppAccent(c, tk)
-	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, sweetAppPadX, 12, sweetAppPadX).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(sweetAppMeasure()).Children(func() {
+	composer := ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).Padding(0, sweetAppPadX, 0, sweetAppPadX)
+	composer = composer.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if r.H > 0 && math.Abs(float64(r.H-a.composerH)) > 0.01 {
+			a.composerH = r.H
+			pt.AnimationFrame()
+		}
+	})
+	composer.Children(func() {
+		inner := ui.Column(c).FillWidth().MaxWidth(sweetAppMeasure()).Padding(8, 0, 12, 0)
+		inner = inner.Draw(func(pt *ui.Painter, r ui.Rect) {
+			if r.W <= 0 || r.H <= 0 {
+				return
+			}
+			if liquid(c) && pt.NativeGlassSupported() {
+				pt.Hole(r, [4]float32{})
+				return
+			}
+			pt.Fill(r, tk.Background, 0)
+		})
+		inner.Children(func() {
 			// While the reader is scrolled up from the end, a small centered
 			// button floats just above the editor and returns to the bottom,
 			// taking no room from the conversation's layout.
@@ -3757,45 +3777,11 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return true
 					})
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Margin(4, 0, 0, 0).Children(func() {
-						model := a.model
-						if model == "" {
-							model = locales.NewSweetApp()
-						}
-						mbtn := ui.ButtonBase(c).Height(26).Padding(0, 8).Radius(8).AlignItems(ui.Center).Gap(5).
-							Cursor(ui.CursorPointer).Label(model).Tooltip(locales.SweetAppModels()).
-							OnClick(a.toggleModelPicker)
-						mbtn = mbtn.Border(1, ui.Transparent)
-						mbtn = hoverWash(c, mbtn, tk)
-						if a.modelOpen && !mbtn.Hovered() {
-							if glassChrome() && liquid(c) {
-								mbtn = mbtn.Material(noticeGlass(tk))
-							} else {
-								mbtn = mbtn.Background(tk.Foreground.Alpha(0.07))
-							}
-						}
-						mbtn.Children(func() {
-							vendor := a.modelVendor
-							if vendor == "" {
-								vendor = sweetModelVendor(a.modelProvider, a.modelID, a.model)
-							}
-							sweetAppVendorGlyph(c, tk, vendor)
-							ui.Text(c, model).FontSize(12.5).TextColor(tk.MutedForeground).SingleLine().Shrink(1)
-							icon := "chevron-down"
-							if a.modelOpen {
-								icon = "chevron-up"
-							}
-							src := iconSource(icon, colorHex(tk.MutedForeground))
-							if src == nil {
-								src = iconSource("chevron-down", colorHex(tk.MutedForeground))
-							}
-							if src != nil {
-								ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
-							}
-						})
-						w.sweetAppModelPicker(c, tk, a, accent, mbtn)
 						ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 							w.sweetAppContextGauge(c, tk, a, accent)
-							speed, ok := a.currentSpeed(time.Now())
+							now := time.Now()
+							speed, ok := a.currentSpeed(now)
+							speed, ok = a.displaySpeed(now, speed, ok)
 							label := sweetFormatSpeed(speed, ok)
 							color := tk.MutedForeground
 							if ok {
@@ -3903,7 +3889,6 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						paintBorderBeam(pt, r, tk, 22, pt.Now(), still, start)
 					})
 				}
-				w.sweetAppStatusBar(c, tk, a, accent)
 			})
 			// The command and mention palettes are popovers anchored to the
 			// input, so a click anywhere outside or Escape closes them.
@@ -3952,19 +3937,12 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 	})
 }
 
-func (w *workspace) sweetAppStatusBar(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	// The live status and plan/subagent badges sit astride the input card's
-	// top border and cut it with a background patch, like the TUI's border
-	// line. The row is absolute so the composer height never changes; the
-	// pending steer bubble stays above the card.
-	ui.Row(c).Key("sweet-status-bar").Absolute().Left(24).Right(24).Top(-8).Height(16).
-		AlignItems(ui.Center).Children(func() {
+func (w *workspace) sweetAppTopBar(c *ui.Context, tk tokens, a *sweetApp) {
+	accent := sweetAppAccent(c, tk)
+	ui.Row(c).Key("sweet-top-bar").FillWidth().Height(36).Shrink(0).Children(func() {
 		if a.starting || a.busy || a.compacting {
-			status := ui.Row(c).Absolute().Left(0).Top(0).Height(16).AlignItems(ui.Center).Gap(5).
-				Padding(0, 6).MaxWidthPercent(48).
-				Draw(func(p *ui.Painter, r ui.Rect) {
-					p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H/2 - 1, W: r.W, H: 2}, tk.Background, 0)
-				})
+			status := ui.Row(c).Key("sweet-thinking-status").Absolute().Left(24).Top(0).Height(36).
+				AlignItems(ui.Center).Gap(5).MaxWidthPercent(34)
 			status.Children(func() {
 				if a.starting && !a.busy && !a.compacting {
 					ui.Text(c, locales.SweetAppStarting()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
@@ -3993,76 +3971,107 @@ func (w *workspace) sweetAppStatusBar(c *ui.Context, tk tokens, a *sweetApp, acc
 			})
 		}
 		if len(a.checklist) > 0 || len(a.subagentCalls) > 0 {
-			right := ui.Row(c).Absolute().Right(0).Top(0).Height(16).AlignItems(ui.Center).Gap(4).MaxWidthPercent(52)
-			right.Children(func() {
-				seat := func(build func()) {
-					ui.Row(c).Height(16).AlignItems(ui.Center).Padding(0, 5).
-						Draw(func(p *ui.Painter, r ui.Rect) {
-							p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H/2 - 1, W: r.W, H: 2}, tk.Background, 0)
-						}).Children(build)
-				}
+			center := ui.Row(c).Key("sweet-plan-bar").Absolute().Left(0).Right(0).Top(0).Height(36).
+				Justify(ui.Center).AlignItems(ui.Center).Gap(6)
+			center.Children(func() {
 				if len(a.checklist) > 0 {
-					seat(func() {
-						done, total := a.checklistCounts()
-						pct := float32(0)
-						if total > 0 {
-							pct = float32(done) / float32(total)
-						}
-						label := fmt.Sprintf("%s %d/%d", locales.SweetAppPlan(), done, total)
-						chip := ui.ButtonBase(c.Key("sweet-plan-chip")).Height(16).Padding(0, 5).Radius(5).AlignItems(ui.Center).Gap(5).
-							Cursor(ui.CursorPointer).Label(label).OnClick(func() {
-							a.checklistOpen = !a.checklistOpen
-							a.saveHistory()
-							w.invalidate()
-						})
-						rot := float32(0)
-						if a.checklistOpen {
-							rot = 180
-						}
-						rot = chip.AnimateTo("sweet-plan-chevron", rot, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
-						bar := chip.AnimateTo("sweet-plan-progress", pct, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
-						chip = chip.Border(1, ui.Transparent)
-						chip = hoverWash(c, chip, tk)
-						chip.Children(func() {
-							ui.Row(c).Width(30).Height(4).Radius(2).Background(tk.Foreground.Alpha(0.12)).Children(func() {
-								if bar > 0.001 {
-									ui.Box(c).Width(max(30*bar, 3)).Height(4).Radius(2).Background(accent)
-								}
-							})
-							ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-							if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-								ui.Image(c, src).Width(10).Height(10).Rotate(rot).IgnoreInput(true)
+					done, total := a.checklistCounts()
+					pct := float32(0)
+					if total > 0 {
+						pct = float32(done) / float32(total)
+					}
+					label := fmt.Sprintf("%s %d/%d", locales.SweetAppPlan(), done, total)
+					chip := ui.ButtonBase(c.Key("sweet-plan-chip")).Height(22).Padding(0, 6).Radius(6).
+						AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer).Label(label).OnClick(func() {
+						a.checklistOpen = !a.checklistOpen
+						a.saveHistory()
+						w.invalidate()
+					})
+					rot := float32(0)
+					if a.checklistOpen {
+						rot = 180
+					}
+					rot = chip.AnimateTo("sweet-plan-chevron", rot, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
+					bar := chip.AnimateTo("sweet-plan-progress", pct, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+					chip = chip.Border(1, ui.Transparent)
+					chip = hoverWash(c, chip, tk)
+					chip.Children(func() {
+						ui.Row(c).Width(30).Height(4).Radius(2).Background(tk.Foreground.Alpha(0.12)).Children(func() {
+							if bar > 0.001 {
+								ui.Box(c).Width(max(30*bar, 3)).Height(4).Radius(2).Background(accent)
 							}
 						})
+						ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+						if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+							ui.Image(c, src).Width(10).Height(10).Rotate(rot).IgnoreInput(true)
+						}
 					})
 				}
 				if len(a.subagentCalls) > 0 {
-					seat(func() {
-						total := sweetSubagentCount(a)
-						label := fmt.Sprintf("%s %d", locales.SweetAppSubagents(), total)
-						chip := ui.ButtonBase(c).Height(16).Padding(0, 5).Radius(5).AlignItems(ui.Center).Gap(5).
-							Cursor(ui.CursorPointer).Label(label).OnClick(func() {
-							a.subagentsOpen = !a.subagentsOpen
-							a.saveHistory()
-							w.invalidate()
-						})
-						chip = chip.Border(1, ui.Transparent)
-						chip = hoverWash(c, chip, tk)
-						chip.Children(func() {
-							dot := tk.MutedForeground
-							if sweetSubagentHasActive(a) {
-								dot = tk.Working
-							}
-							ui.Box(c).Width(6).Height(6).Radius(3).Background(dot)
-							ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-							if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-								ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
-							}
-						})
+					total := sweetSubagentCount(a)
+					label := fmt.Sprintf("%s %d", locales.SweetAppSubagents(), total)
+					chip := ui.ButtonBase(c.Key("sweet-subagent-chip")).Height(22).Padding(0, 6).Radius(6).
+						AlignItems(ui.Center).Gap(5).Cursor(ui.CursorPointer).Label(label).OnClick(func() {
+						a.subagentsOpen = !a.subagentsOpen
+						a.saveHistory()
+						w.invalidate()
+					})
+					chip = chip.Border(1, ui.Transparent)
+					chip = hoverWash(c, chip, tk)
+					chip.Children(func() {
+						dot := tk.MutedForeground
+						if sweetSubagentHasActive(a) {
+							dot = tk.Working
+						}
+						ui.Box(c).Width(6).Height(6).Radius(3).Background(dot)
+						ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+						if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+							ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
+						}
 					})
 				}
 			})
 		}
+		right := ui.Row(c).Key("sweet-model-bar").Absolute().Right(24).Top(0).Height(36).
+			AlignItems(ui.Center).MaxWidthPercent(40)
+		right.Children(func() {
+			model := a.model
+			if model == "" {
+				model = locales.NewSweetApp()
+			}
+			mbtn := ui.ButtonBase(c).Height(26).Padding(0, 8).Radius(8).AlignItems(ui.Center).Gap(5).
+				Cursor(ui.CursorPointer).Label(model).Tooltip(locales.SweetAppModels()).
+				OnClick(a.toggleModelPicker)
+			mbtn = mbtn.Border(1, ui.Transparent)
+			mbtn = hoverWash(c, mbtn, tk)
+			if a.modelOpen && !mbtn.Hovered() {
+				if glassChrome() && liquid(c) {
+					mbtn = mbtn.Material(noticeGlass(tk))
+				} else {
+					mbtn = mbtn.Background(tk.Foreground.Alpha(0.07))
+				}
+			}
+			mbtn.Children(func() {
+				vendor := a.modelVendor
+				if vendor == "" {
+					vendor = sweetModelVendor(a.modelProvider, a.modelID, a.model)
+				}
+				sweetAppVendorGlyph(c, tk, vendor)
+				ui.Text(c, model).FontSize(12.5).TextColor(tk.MutedForeground).SingleLine().Shrink(1)
+				icon := "chevron-down"
+				if a.modelOpen {
+					icon = "chevron-up"
+				}
+				src := iconSource(icon, colorHex(tk.MutedForeground))
+				if src == nil {
+					src = iconSource("chevron-down", colorHex(tk.MutedForeground))
+				}
+				if src != nil {
+					ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
+				}
+			})
+			w.sweetAppModelPicker(c, tk, a, accent, mbtn)
+		})
 	})
 }
 

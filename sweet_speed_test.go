@@ -53,3 +53,29 @@ func TestSweetAppRestoresLastMeasuredSpeed(t *testing.T) {
 		t.Fatalf("restored speed = %.2f, ok=%v; want 123, true", a.speed, a.speedOK)
 	}
 }
+
+func TestSweetAppSpeedBadgeHoldsTwoSeconds(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	a := newSweetApp(&workspace{}, &pane{ID: "p"})
+	base := time.Unix(1000, 0)
+	got, ok := a.displaySpeed(base, 120, true)
+	if !ok || got != 120 {
+		t.Fatalf("first speed = %v, %v; want 120, true", got, ok)
+	}
+	got, ok = a.displaySpeed(base.Add(1999*time.Millisecond), 260, true)
+	if !ok || got != 120 {
+		t.Fatalf("speed changed before 2s hold = %v, %v; want 120, true", got, ok)
+	}
+	got, ok = a.displaySpeed(base.Add(2*time.Second), 260, true)
+	if !ok || got != 260 {
+		t.Fatalf("speed did not switch after 2s = %v, %v; want 260, true", got, ok)
+	}
+	got, ok = a.displaySpeed(base.Add(2500*time.Millisecond), 30, true)
+	if !ok || got != 260 {
+		t.Fatalf("speed flickered within next 2s = %v, %v; want 260, true", got, ok)
+	}
+	got, ok = a.displaySpeed(base.Add(4*time.Second), 30, true)
+	if !ok || got != 30 {
+		t.Fatalf("speed did not switch at next 2s boundary = %v, %v; want 30, true", got, ok)
+	}
+}

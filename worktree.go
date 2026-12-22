@@ -3047,12 +3047,62 @@ func (w *workspace) restartPaneInWorktree(p *pane, wt *paneWorktree, command []s
 	go func() { _ = removeWorktree(wt) }()
 }
 
+// restartSweetPaneInDir moves a native Sweet App pane to dir without swapping
+// it for a terminal. The live conversation, draft and options stay with the
+// pane; Pi is stopped and the next frame starts it in the new checkout.
+func (w *workspace) restartSweetPaneInDir(p *pane, s *session, dir string, wt *paneWorktree, message string) bool {
+	a := p.sweet
+	if a.busy || a.compacting || a.starting {
+		w.flash(locales.WorktreeAgentRunning())
+		return false
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		dir, _ = os.UserHomeDir()
+	}
+	a.saveHistory()
+	a.close()
+	a.agentSeq = 0
+	a.agentEpoch = ""
+	p.sweet = nil
+	p.close()
+	np := &pane{
+		ID:         p.ID,
+		openedAt:   p.openedAt,
+		initialDir: dir,
+		ws:         w,
+		sweet:      a,
+		Worktree:   wt,
+		// The work keeps its name when its pane moves: a new checkout is the
+		// same piece of work, so the label goes with it, and the new session
+		// does not name itself again over it.
+		Label:     p.Label,
+		nameAsked: p.nameAsked || p.Label != "",
+	}
+	a.pane = np
+	if w.FocusedPane == p.ID {
+		a.wantFocus = true
+	}
+	s.Root = s.Root.replacing(p.ID, leaf(np))
+	w.FocusedPane = np.ID
+	w.focusReq = np.ID
+	if message != "" {
+		w.flash(message)
+	}
+	w.invalidate()
+	w.scheduleSave()
+	return true
+}
+
 // restartPaneInDir swaps the pane's terminal for command in dir, keeping its
-// slot, id, and focus. It reports whether the pane restarted.
+// slot, id, and focus. A Sweet App pane is moved as a Sweet App rather than a
+// terminal. It reports whether the pane restarted.
 func (w *workspace) restartPaneInDir(p *pane, dir string, wt *paneWorktree, command []string, message string) bool {
 	s := w.sessionOf(p)
 	if s == nil || s.Root == nil || w.paneByID(p.ID) != p {
 		return false
+	}
+	if p.sweet != nil {
+		return w.restartSweetPaneInDir(p, s, dir, wt, message)
 	}
 	if p.agent != nil {
 		w.flash(locales.WorktreeAgentRunning())

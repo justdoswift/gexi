@@ -77,7 +77,7 @@ func TestSweetAppModelPickerThinkingRowFrozenBottom(t *testing.T) {
 		t.Fatalf("thinking row is not at the bottom below models: title=%.1f model=%.1f..%.1f", title.Y, first.Y, first.Y+first.H)
 	}
 
-	tester.Scroll(450, first.Y+first.H/2, 0, 600)
+	tester.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 600)
 	tester.Frame()
 	tester.Frame()
 	titleAfter, _ := tester.Find("思考强度")

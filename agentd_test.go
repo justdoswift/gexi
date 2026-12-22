@@ -198,3 +198,28 @@ func TestSweetSavedChatCarriesAgentSeq(t *testing.T) {
 		t.Fatalf("applySavedChat = (%d, %q, %q, %q, %v)", a.agentSeq, a.agentEpoch, a.streaming, a.turnText, a.busy)
 	}
 }
+
+// TestAgentdAttachDifferentDirRestartsSession checks a Sweet App pane moved
+// into a worktree does not keep the Pi process from its old checkout.
+func TestAgentdAttachDifferentDirRestartsSession(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
+	t.Setenv("SWEET_PI", writeFakePi(t))
+	startTestAgentd(t)
+
+	dir1, dir2 := t.TempDir(), t.TempDir()
+	c1, err := attachAgentdPiClient(dir1, "pane-moved", "", "", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	pid1 := c1.pid()
+	c2, err := attachAgentdPiClient(dir2, "pane-moved", "", "", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	if c2.pid() == 0 || c2.pid() == pid1 {
+		t.Fatalf("same key with a new folder reused old Pi: pid1=%d pid2=%d", pid1, c2.pid())
+	}
+}

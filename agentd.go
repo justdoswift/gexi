@@ -192,28 +192,39 @@ func (s *agentdServer) remove(key string, sess *agentdSession) {
 }
 
 // getOrCreate returns the live session for key, starting a Pi RPC process
-// when none exists. An alive session is always reused and its known session
-// metadata is updated from the attaching client.
+// when none exists. An alive session is reused while its working folder is
+// the same; a pane moved to a worktree sends a different folder, so the old
+// Pi process is closed and a fresh one starts in the new checkout.
 func (s *agentdServer) getOrCreate(f agentdFrame) (*agentdSession, error) {
+	var stale *agentdSession
 	s.mu.Lock()
 	old := s.sessions[f.Key]
 	if old != nil {
 		old.mu.Lock()
 		alive := !old.exited && !old.closed
-		if alive && f.SessionID != "" {
-			old.sessionID = f.SessionID
-		}
-		if alive && f.SessionFile != "" {
-			old.sessionFile = f.SessionFile
+		moved := alive && f.Dir != "" && old.dir != "" && !sameDir(f.Dir, old.dir)
+		if alive && !moved {
+			if f.SessionID != "" {
+				old.sessionID = f.SessionID
+			}
+			if f.SessionFile != "" {
+				old.sessionFile = f.SessionFile
+			}
 		}
 		old.mu.Unlock()
-		if alive {
+		if alive && !moved {
 			s.mu.Unlock()
 			return old, nil
 		}
 		delete(s.sessions, f.Key)
+		if alive {
+			stale = old
+		}
 	}
 	s.mu.Unlock()
+	if stale != nil {
+		stale.terminate()
+	}
 	cli, err := startPiClient(f.Dir, f.SessionID, f.SessionFile)
 	if err != nil {
 		return nil, err
