@@ -3486,9 +3486,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 				if a.subagentsOpen && len(a.subagentCalls) > 0 {
 					w.sweetAppSubagentPanel(c, tk, a, accent)
 				}
-				if a.checklistOpen && len(a.checklist) > 0 {
-					w.sweetAppChecklist(c, tk, a, accent)
-				}
+				w.sweetAppChecklist(c, tk, a, accent)
 				if len(a.mentions) > 0 {
 					row := ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).
 						Transition(ui.ElementTransition{
@@ -4348,40 +4346,58 @@ func (w *workspace) sweetAppContextGauge(c *ui.Context, tk tokens, a *sweetApp, 
 	})
 }
 
+const (
+	sweetPlanRowHeight float32 = 16
+	sweetPlanGap       float32 = 6
+)
+
+func sweetPlanSlotTarget(n int) float32 {
+	if n <= 0 {
+		return 0
+	}
+	rows := float32(n)*sweetPlanRowHeight + float32(max(n-1, 0))*sweetPlanGap
+	// Bottom padding, divider border, and the margin before the next child.
+	return rows + 12 + 1 + 4
+}
+
 func (w *workspace) sweetAppChecklist(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	panel := ui.Column(c.Key("sweet-plan-panel")).FillWidth().Gap(6).Padding(0, 0, 12, 0).Margin(0, 0, 4, 0).
-		BorderWidth(0, 0, 1, 0).BorderColor(tk.Foreground.Alpha(0.08))
-	panel = panel.Transition(ui.ElementTransition{
-		Duration: 220 * time.Millisecond,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{Collapse: true},
-		Exit:     &ui.Motion{Collapse: true},
-	})
-	panel.Children(func() {
-		for _, it := range a.checklist {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				switch it.Status {
-				case "completed":
-					ui.Box(c).Width(15).Height(15).Radius(8).Center().Background(tk.Working.Alpha(0.15)).Children(func() {
-						ui.Text(c, "✓").FontSize(9).FontWeight(700).TextColor(tk.Working)
-					})
-					ui.Text(c, it.Text).FontSize(12.5).TextColor(tk.MutedForeground).Grow(1).SingleLine()
-				case "in_progress":
-					ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
-						ui.Box(c).Width(7).Height(7).Radius(4).Background(accent)
-					})
-					if spans := sweetShimmerSpans(tk.MutedForeground, accent, it.Text, time.Now(), 12.5, 0); len(spans) > 0 {
-						ui.RichText(c, spans...).Grow(1).SingleLine()
-					} else {
+	target := float32(0)
+	if a.checklistOpen && len(a.checklist) > 0 {
+		target = sweetPlanSlotTarget(len(a.checklist))
+	}
+	slot := ui.Column(c.Key("sweet-plan-slot")).FillWidth().Clip()
+	h := slot.AnimateTo("height", target, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+	slot = slot.Height(h)
+	slot.Children(func() {
+		if h <= 0.01 || len(a.checklist) == 0 {
+			return
+		}
+		panel := ui.Column(c).FillWidth().Gap(sweetPlanGap).Padding(0, 0, 12, 0).
+			BorderWidth(0, 0, 1, 0).BorderColor(tk.Foreground.Alpha(0.08))
+		panel.Children(func() {
+			for _, it := range a.checklist {
+				ui.Row(c).FillWidth().Height(sweetPlanRowHeight).AlignItems(ui.Center).Gap(8).Children(func() {
+					switch it.Status {
+					case "completed":
+						ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
+							ui.Box(c).Width(7).Height(7).Radius(4).Background(accent)
+						})
+						ui.Text(c, it.Text).FontSize(12.5).TextColor(tk.MutedForeground).Grow(1).SingleLine()
+					case "in_progress":
+						loading.Pulse(c, loading.Options{Size: 15, Color: accent}).IgnoreInput(true)
+						if spans := sweetShimmerSpans(tk.MutedForeground, accent, it.Text, time.Now(), 12.5, 0); len(spans) > 0 {
+							ui.RichText(c, spans...).Grow(1).SingleLine()
+						} else {
+							ui.Text(c, it.Text).FontSize(12.5).TextColor(tk.MutedForeground).Grow(1).SingleLine()
+						}
+					default:
+						ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
+							ui.Box(c).Width(7).Height(7).Radius(4).Border(1.5, tk.MutedForeground.Alpha(0.65))
+						})
 						ui.Text(c, it.Text).FontSize(12.5).TextColor(tk.MutedForeground).Grow(1).SingleLine()
 					}
-				default:
-					ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
-						ui.Box(c).Width(7).Height(7).Radius(4).Border(1.5, tk.MutedForeground.Alpha(0.65))
-					})
-					ui.Text(c, it.Text).FontSize(12.5).TextColor(tk.MutedForeground).Grow(1).SingleLine()
-				}
-			})
-		}
+				})
+			}
+		})
 	})
 }
