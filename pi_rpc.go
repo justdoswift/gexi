@@ -42,6 +42,10 @@ type piUsage struct {
 }
 
 type piRecord struct {
+	// at is when the record arrived from Pi, not when the UI thread handled
+	// it: streaming speed needs arrival timestamps even if the main queue lags.
+	at time.Time
+
 	Type    string          `json:"type"`
 	ID      string          `json:"id,omitempty"`
 	Command string          `json:"command,omitempty"`
@@ -285,6 +289,7 @@ func (c *piClient) handle(line []byte) {
 	if err := json.Unmarshal(line, &rec); err != nil {
 		return
 	}
+	rec.at = time.Now()
 	if rec.Type == "response" {
 		c.pendingMu.Lock()
 		ch, ok := c.pending[rec.ID]

@@ -70,6 +70,13 @@ func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 	if len(saved.Msgs) > 0 && len(a.msgs) == 0 {
 		a.msgs = saved.Msgs
 		a.toEnd = true
+		for i := len(a.msgs) - 1; i >= 0; i-- {
+			if m := a.msgs[i].SweetMeta; m != nil && m.SpeedOK && m.Speed > 0 {
+				a.speed = m.Speed
+				a.speedOK = true
+				break
+			}
+		}
 	}
 	a.checklist = saved.Checklist
 	a.checklistOpen = saved.ChecklistOpen

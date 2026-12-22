@@ -918,23 +918,19 @@ func sweetBeamColors(speed float64, ok bool, accent ui.Color) (ui.Color, ui.Colo
 	return base, base.MixOklab(ui.RGB(255, 255, 255), 0.35)
 }
 
-// sweetSpeedIcon names the gauge icon for a speed: the needle steps from
-// empty to full as the five bands go up, matching Sweet's TUI speed colours.
+// sweetSpeedIcon names the figure icon for a speed, from slowest to fastest:
+// rolling, rolling at running pace, walking, running.
 func sweetSpeedIcon(speed float64, ok bool) string {
-	if !ok {
-		return "speed-0"
+	if !ok || speed < 50 {
+		return "speed-roll"
 	}
 	switch {
-	case speed < 50:
-		return "speed-0"
-	case speed < 100:
-		return "speed-33"
 	case speed < 150:
-		return "speed-50"
+		return "speed-roll-pace"
 	case speed < 250:
-		return "speed-67"
+		return "speed-walk"
 	default:
-		return "speed-100"
+		return "speed-run"
 	}
 }
 
@@ -1846,6 +1842,12 @@ func (a *sweetApp) submit(text string) {
 			}
 		}
 	}
+	if !wasBusy {
+		// A new user prompt starts a fresh turn; the previous turn's plan is
+		// stale and must not linger above the composer while the new turn runs.
+		a.checklist = nil
+		a.checklistOpen = false
+	}
 	// Sweet's auto-compact setting applies to Sweet App too: when context
 	// usage has reached the threshold, compact first and hold the message
 	// until compaction finishes, as Sweet's TUI does.
@@ -2157,6 +2159,15 @@ func (a *sweetApp) finalizeTurn() {
 	a.toolStarts = nil
 }
 
+// piEventTime returns when a Pi record arrived; direct test records without an
+// arrival timestamp fall back to handling time.
+func piEventTime(rec piRecord) time.Time {
+	if !rec.at.IsZero() {
+		return rec.at
+	}
+	return time.Now()
+}
+
 // handle applies one Pi record to the pane's state. Main thread.
 func (a *sweetApp) handle(rec piRecord) {
 	switch rec.Type {
@@ -2171,13 +2182,13 @@ func (a *sweetApp) handle(rec piRecord) {
 			if a.stream.At.IsZero() {
 				a.stream.At = time.Now()
 			}
-			a.stepStart = time.Now()
+			a.stepStart = piEventTime(rec)
 			a.firstDeltaAt, a.firstTextAt, a.firstReasonAt = time.Time{}, time.Time{}, time.Time{}
 			a.busy = true
 		}
 	case "message_update":
 		if ev := rec.AssistantMessageEvent; ev != nil {
-			now := time.Now()
+			now := piEventTime(rec)
 			if a.turnFirstToken == 0 && !a.turnStart.IsZero() &&
 				(ev.Type == "thinking_start" || ev.Type == "thinking_delta" || ev.Type == "text_delta" ||
 					ev.Type == "toolcall_start" || ev.Type == "toolcall_delta") {
@@ -2275,7 +2286,7 @@ func (a *sweetApp) handle(rec piRecord) {
 			if msg.Usage.Reasoning != nil {
 				reasoning = *msg.Usage.Reasoning
 			}
-			now := time.Now()
+			now := piEventTime(rec)
 			if sp, ok := a.measuredSpeed(msg.Usage.Output, reasoning, now); ok {
 				a.speed = sp
 				a.speedOK = true
@@ -2284,7 +2295,9 @@ func (a *sweetApp) handle(rec piRecord) {
 			}
 		}
 		if !a.stepStart.IsZero() {
-			a.turnModelTime += time.Since(a.stepStart)
+			if d := piEventTime(rec).Sub(a.stepStart); d > 0 {
+				a.turnModelTime += d
+			}
 			a.stepStart = time.Time{}
 		}
 		if msg.StopReason == "error" && msg.ErrorMessage != "" {
@@ -2807,13 +2820,17 @@ func sweetAppVendorGlyph(c *ui.Context, tk tokens, vendor string) {
 
 // sweetAppIconAction is a small muted icon button for a message's footer.
 func (w *workspace) sweetAppIconAction(c *ui.Context, tk tokens, icon, label string, action func()) {
+	w.sweetAppIconActionSized(c, tk, icon, label, 14, action)
+}
+
+func (w *workspace) sweetAppIconActionSized(c *ui.Context, tk tokens, icon, label string, iconSize float32, action func()) {
 	b := ui.Row(c).Width(24).Height(24).Radius(6).Center().Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Tooltip(label).Label(label).OnClick(action)
 	b = hoverWash(c, b, tk)
 	b = pressFeedback(b)
 	b.Children(func() {
 		if src := iconSource(icon, colorHex(tk.MutedForeground)); src != nil {
-			ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+			ui.Image(c, src).Width(iconSize).Height(iconSize).IgnoreInput(true)
 		}
 	})
 }
@@ -3558,10 +3575,10 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						})
 					})
 					ui.Spacer(c)
-					w.sweetAppIconAction(c, tk, "paperclip", locales.SweetAppAttach(), func() {
+					w.sweetAppIconActionSized(c, tk, "paperclip", locales.SweetAppAttach(), 19, func() {
 						w.pickSweetAttachments(a)
 					})
-					w.sweetAppIconAction(c, tk, "at", locales.SweetAppMention(), func() {
+					w.sweetAppIconActionSized(c, tk, "at", locales.SweetAppMention(), 19, func() {
 						a.slashDismissed, a.mentionDismissed = false, false
 						a.draft += "@"
 						a.wantFocus = true
@@ -4020,10 +4037,10 @@ func (w *workspace) sweetAppChecklist(c *ui.Context, tk tokens, a *sweetApp, acc
 					ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
 						ui.Box(c).Width(7).Height(7).Radius(4).Background(accent)
 					})
-					if spans := sweetShimmerSpans(tk.Foreground, accent, it.Text, time.Now(), 12.5, 500); len(spans) > 0 {
+					if spans := sweetShimmerSpans(tk.MutedForeground, accent, it.Text, time.Now(), 12.5, 0); len(spans) > 0 {
 						ui.RichText(c, spans...).Grow(1).SingleLine()
 					} else {
-						ui.Text(c, it.Text).FontSize(12.5).FontWeight(500).TextColor(tk.Foreground).Grow(1).SingleLine()
+						ui.Text(c, it.Text).FontSize(12.5).TextColor(tk.MutedForeground).Grow(1).SingleLine()
 					}
 				default:
 					ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
