@@ -275,6 +275,9 @@ type pane struct {
 	// sweet is the state of a native Sweet App pane: a conversation drawn by
 	// Gexi's own views over Pi RPC instead of a terminal.
 	sweet *sweetApp
+	// preview is the state of an Open Artifacts preview pane: a native web
+	// view of the daemon's Shell page, not a terminal or a Sweet App.
+	preview *previewState
 	// lastAgentRestore is the resume command of the last agent seen in this
 	// pane. It outlives the agent: the next launch brings the conversation
 	// back even when the agent had already exited when the layout was saved.
@@ -566,6 +569,10 @@ func (p *pane) wake(launch []string, dir, snapshot string) error {
 		// it has no terminal to build and must never be woken as one.
 		return nil
 	}
+	if p.preview != nil {
+		// A preview pane is a web view; it has no terminal to build.
+		return nil
+	}
 	ws := p.ws
 	lightTheme, darkTheme := ws.terminalThemes()
 	term, err := terminal.New(terminal.Options{
@@ -772,6 +779,9 @@ func (p *pane) title() string {
 	if p.Label != "" {
 		return p.Label
 	}
+	if p.preview != nil {
+		return p.preview.titleText()
+	}
 	// A pane on another Mac is called what its host calls it, with the
 	// host's activity mark dropped as a local title's is.
 	if p.remote != nil && p.remote.title != "" {
@@ -941,6 +951,9 @@ func (p *pane) close() {
 	}
 	if p.sweet != nil {
 		p.sweet.close()
+	}
+	if p.preview != nil {
+		p.preview.close()
 	}
 	if p.cmd != nil && p.cmd.Process != nil {
 		_ = p.cmd.Process.Signal(syscall.SIGHUP)

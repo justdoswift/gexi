@@ -68,7 +68,7 @@ func TestSweetAppPlanOpenCloseAnimatesSmoothly(t *testing.T) {
 		t.Fatalf("composer shifted while planning opened: send %.1f->%.1f", sendBefore.Y, sendOpen.Y)
 	}
 	if planOpen.Y >= planBefore.Y-20 {
-		t.Fatalf("plan chip did not ride the growing input card top: plan %.1f->%.1f", planBefore.Y, planOpen.Y)
+		t.Fatalf("plan pill did not ride the growing input card top: plan %.1f->%.1f", planBefore.Y, planOpen.Y)
 	}
 
 	a.checklistOpen = false

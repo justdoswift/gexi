@@ -48,7 +48,6 @@ func TestRenderSweetAppPane(t *testing.T) {
 	for _, want := range []string{
 		"把会话事件改成流式 RPC",
 		"流式",
-		locales.SweetAppDone(),
 		fmt.Sprintf("%s 1/3", locales.SweetAppPlan()),
 		"DeepSeek V4.1",
 		fmt.Sprintf("%s 34%%", locales.SweetAppContext()),

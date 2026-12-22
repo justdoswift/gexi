@@ -413,6 +413,9 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		}
 		out := []any{}
 		for _, pane := range panes {
+			if pane.preview != nil {
+				continue
+			}
 			out = append(out, w.paneJSON(pane))
 		}
 		return out, nil
@@ -429,7 +432,10 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		if limit := intParam(p, "limit"); limit > 0 && len(text) > limit {
 			text = text[len(text)-limit:]
 		}
-		cols, rows := pane.term.Size()
+		cols, rows := 0, 0
+		if pane.term != nil {
+			cols, rows = pane.term.Size()
+		}
 		return map[string]any{
 			"pane":       pane.ID,
 			"title":      pane.title(),
@@ -444,6 +450,9 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		pane, err := w.resolvePane(str(p, "pane"))
 		if err != nil {
 			return nil, err
+		}
+		if pane.term == nil || pane.conn == nil {
+			return nil, fmt.Errorf("pane %s has no terminal", pane.ID)
 		}
 		// A poll is a look at the pane's log, and keeps it going: this one
 		// and those that read after its offset.
@@ -481,10 +490,22 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		}
 		return out, nil
 
+	case "preview.open":
+		return w.previewOpenFromParams(p)
+
+	case "preview.event":
+		return w.previewEventFromParams(p)
+
+	case "preview.origins":
+		return w.previewOriginsFromParams(p)
+
 	case "pane.send":
 		pane, err := w.resolvePane(str(p, "pane"))
 		if err != nil {
 			return nil, err
+		}
+		if pane.term == nil {
+			return nil, fmt.Errorf("pane %s has no terminal", pane.ID)
 		}
 		text := str(p, "text")
 		if text == "" {

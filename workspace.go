@@ -189,6 +189,10 @@ type workspace struct {
 	// panes were still restoring; restoreOrCreate goes there once they are.
 	pendingNotificationPane string
 
+	// previewOrigins are the origins the Open Artifacts daemon allows its
+	// pages to load, from its embed.origins answer.
+	previewOrigins []previewOriginEntry
+
 	win         *mygo.Window
 	settingsWin *mygo.Window
 	island      *island
@@ -1041,6 +1045,7 @@ func (w *workspace) closePane(p *pane) {
 	p.close()
 	s := w.sessionOf(p)
 	w.removePaneFromLayout(p)
+	w.dropPreviewOnly(s)
 	w.stayZoomed(s, p)
 	w.fixFocusAfterRemoval(p)
 	w.invalidate()

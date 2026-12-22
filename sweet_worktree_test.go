@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -139,10 +140,14 @@ func TestSweetAppComposerHeaderKeepsWorktreeControlInPaneHeader(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found")
 	}
-	if model.Y < 500 || model.Y >= send.Y {
-		t.Fatalf("model is not inside the input card header: model.y=%.1f send.y=%.1f", model.Y, send.Y)
+	if model.Y < 600 || math.Abs(float64(model.Y+model.H/2-(send.Y+send.H/2))) > 10 {
+		t.Fatalf("model is not on the composer toolbar row: model.y=%.1f send.y=%.1f", model.Y, send.Y)
 	}
-	if model.X < 600 {
-		t.Fatalf("model is not at the input's top-right: model.x=%.1f", model.X)
+	attach, ok := tester.Find(locales.SweetAppAttach())
+	if !ok {
+		t.Fatalf("attachment button not found: %q", tester.Texts())
+	}
+	if model.X+model.W > attach.X+1 {
+		t.Fatalf("model is not immediately left of the attachment button: model right=%.1f attach.x=%.1f", model.X+model.W, attach.X)
 	}
 }

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/justdoswift/gexi/locales"
 )
 
 func sweetGapTestFixture(t *testing.T, busy bool) (*ui.Tester, *sweetApp) {
@@ -73,11 +71,10 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	if !ok {
 		t.Fatal("stop button not found while streaming")
 	}
-	header, ok := tester.Find(locales.NewSweetApp())
-	if !ok {
-		t.Fatal("input header not found while streaming")
-	}
-	if gap := header.Y - (last.Y + last.H); gap > 80 {
+	// The composer is anchored to the view's bottom; its measured height
+	// gives the card's top edge (8 DIP of inner top padding).
+	cardTop := float32(760) - a.composerH + 8
+	if gap := cardTop - (last.Y + last.H); gap > 80 {
 		t.Fatalf("streaming reply leaves %.1f DIP blank above the input card", gap)
 	}
 	if gap := stop.Y - (last.Y + last.H); gap > 150 {
@@ -99,11 +96,8 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found when idle")
 	}
-	header, ok = tester.Find(locales.NewSweetApp())
-	if !ok {
-		t.Fatal("input header not found when idle")
-	}
-	if gap := header.Y - (footer.Y + footer.H); gap > 80 {
+	cardTop = float32(760) - a.composerH + 8
+	if gap := cardTop - (footer.Y + footer.H); gap > 80 {
 		t.Fatalf("completed reply leaves %.1f DIP blank above the input card", gap)
 	}
 	if gap := send.Y - (footer.Y + footer.H); gap > 150 {

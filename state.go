@@ -136,13 +136,29 @@ func (p *pane) saved() savedPane {
 	}
 }
 
+// saved turns the split tree into the form written to disk. A preview pane
+// is left out: its view ticket is one-time and the pane is opened again by
+// the Sweet App session, so a split holding one collapses to its sibling.
 func (n *splitNode) saved() savedNode {
+	if n == nil {
+		return savedNode{Type: "none"}
+	}
 	if n.isLeaf() {
+		if n.pane.preview != nil {
+			return savedNode{Type: "none"}
+		}
 		pane := n.pane.saved()
 		return savedNode{
 			Type: "leaf",
 			Pane: &pane,
 		}
+	}
+	first, second := n.first.saved(), n.second.saved()
+	if first.Type == "none" {
+		return second
+	}
+	if second.Type == "none" {
+		return first
 	}
 	ax := "horizontal"
 	if n.axis == axisVertical {
@@ -152,8 +168,8 @@ func (n *splitNode) saved() savedNode {
 		Type:   "split",
 		Axis:   ax,
 		Ratio:  n.ratio,
-		First:  ptr(n.first.saved()),
-		Second: ptr(n.second.saved()),
+		First:  &first,
+		Second: &second,
 	}
 }
 
@@ -231,10 +247,14 @@ func (w *workspace) savedState() workspaceState {
 			if s.Root == nil {
 				continue
 			}
+			root := s.Root.saved()
+			if root.Type == "none" {
+				continue
+			}
 			saved.Sessions = append(saved.Sessions, savedSession{
 				ID:         s.ID,
 				Label:      s.Label,
-				Root:       s.Root.saved(),
+				Root:       root,
 				ZoomedPane: s.zoomedPane,
 			})
 		}

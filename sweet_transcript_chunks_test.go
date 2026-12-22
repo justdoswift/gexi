@@ -58,14 +58,15 @@ func TestSweetAppTranscriptChunksLongAssistant(t *testing.T) {
 		t.Fatalf("footer was built while scrolled to the top: %q", tester.Texts())
 	}
 
-	// Replies are not collapsible: later frames keep the body and header.
+	// Replies are not collapsible: later frames keep the body, and the
+	// completed header is gone.
 	tester.Frame()
 	tester.Frame()
 	if !tester.HasText("第 0 节") {
 		t.Fatalf("reply body vanished on a later frame: %q", tester.Texts())
 	}
-	if !tester.HasText(locales.SweetAppDone()) {
-		t.Fatalf("reply header missing: %q", tester.Texts())
+	if tester.HasText(locales.SweetAppDone()) {
+		t.Fatalf("reply header should be removed: %q", tester.Texts())
 	}
 }
 

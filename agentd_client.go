@@ -66,7 +66,7 @@ func writeAgentdFrame(w net.Conn, f agentdFrame) error {
 // attachAgentdPiClient dials agentd (spawning it when needed) and attaches to
 // the session for key. since/epoch let the daemon replay events the previous
 // client missed.
-func attachAgentdPiClient(dir, key, sessionID, sessionFile string, since int64, epoch string) (*piClient, error) {
+func attachAgentdPiClient(dir, key, sessionID, sessionFile string, since int64, epoch string, paneID ...string) (*piClient, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, fmt.Errorf("agentd attach needs a key")
 	}
@@ -78,8 +78,12 @@ func attachAgentdPiClient(dir, key, sessionID, sessionFile string, since int64, 
 		return nil, err
 	}
 	br := bufio.NewReaderSize(conn, 64*1024)
+	pane := ""
+	if len(paneID) > 0 {
+		pane = paneID[0]
+	}
 	req := agentdFrame{
-		Type: "attach", Key: key, Dir: dir,
+		Type: "attach", Key: key, Dir: dir, Pane: pane,
 		SessionID: sessionID, SessionFile: sessionFile,
 		Since: since, Epoch: epoch,
 	}

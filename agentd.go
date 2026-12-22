@@ -39,6 +39,7 @@ type agentdFrame struct {
 	ID   string `json:"id,omitempty"`
 
 	Dir         string `json:"dir,omitempty"`
+	Pane        string `json:"pane,omitempty"`
 	SessionID   string `json:"sessionId,omitempty"`
 	SessionFile string `json:"sessionFile,omitempty"`
 	Since       int64  `json:"since,omitempty"`
@@ -225,7 +226,7 @@ func (s *agentdServer) getOrCreate(f agentdFrame) (*agentdSession, error) {
 	if stale != nil {
 		stale.terminate()
 	}
-	cli, err := startPiClient(f.Dir, f.SessionID, f.SessionFile)
+	cli, err := startPiClient(f.Dir, f.SessionID, f.SessionFile, f.Pane)
 	if err != nil {
 		return nil, err
 	}

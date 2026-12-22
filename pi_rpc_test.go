@@ -38,7 +38,7 @@ done
 	}
 	t.Setenv("SWEET_PI", script)
 
-	client, err := startPiClient(t.TempDir(), "sweet-roundtrip", "")
+	client, err := startPiClient(t.TempDir(), "sweet-roundtrip", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ cat >/dev/null
 
 	argsFile := filepath.Join(t.TempDir(), "args-id")
 	t.Setenv("SWEET_PI_ARGS_FILE", argsFile)
-	c, err := startPiClient(t.TempDir(), "sweet-session-1", "")
+	c, err := startPiClient(t.TempDir(), "sweet-session-1", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ cat >/dev/null
 	}
 	argsFile2 := filepath.Join(t.TempDir(), "args-file")
 	t.Setenv("SWEET_PI_ARGS_FILE", argsFile2)
-	c2, err := startPiClient(t.TempDir(), "sweet-session-1", sessionFile)
+	c2, err := startPiClient(t.TempDir(), "sweet-session-1", sessionFile, "")
 	if err != nil {
 		t.Fatal(err)
 	}

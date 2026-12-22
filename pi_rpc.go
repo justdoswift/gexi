@@ -167,6 +167,7 @@ var sweetHarnessFiles = []string{
 	"deepseek-reasoning.ts",
 	"ego-browser.ts",
 	"fusion.ts",
+	"open-artifacts.ts",
 	"plan-f.ts",
 	"session-tree.ts",
 	"subagents.ts",
@@ -234,7 +235,7 @@ func sweetHarnessArgs() []string {
 
 // startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
 // dir and returns a connected client.
-func startPiClient(dir, sessionID, sessionFile string) (*piClient, error) {
+func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error) {
 	args := append([]string{"--mode", "rpc"}, sweetHarnessArgs()...)
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
@@ -251,6 +252,7 @@ func startPiClient(dir, sessionID, sessionFile string) (*piClient, error) {
 		"TERM=xterm-256color",
 		"COLORTERM=truecolor",
 	)
+	cmd.Env = append(cmd.Env, gexiPiEnv(paneID)...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
