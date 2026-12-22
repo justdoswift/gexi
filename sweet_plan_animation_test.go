@@ -26,53 +26,74 @@ func TestSweetAppPlanOpenCloseAnimatesSmoothly(t *testing.T) {
 	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	planLabel := fmt.Sprintf("%s 0/3", locales.SweetAppPlan())
-	before, ok := tester.Find(planLabel)
+	planBefore, ok := tester.Find(planLabel)
 	if !ok {
 		t.Fatalf("plan chip not found: %q", tester.Texts())
+	}
+	sendBefore, ok := tester.Find(locales.SweetAppSend())
+	if !ok {
+		t.Fatal("send button not found")
 	}
 
 	a.checklistOpen = true
 	tester.Frame()
-	start, ok := tester.Find(planLabel)
-	if !ok {
-		t.Fatalf("plan chip not found after open: %q", tester.Texts())
+	planStart, _ := tester.Find(planLabel)
+	if math.Abs(float64(planStart.Y-planBefore.Y)) > 0.5 {
+		t.Fatalf("plan chip moved on the first open frame: %.1f -> %.1f", planBefore.Y, planStart.Y)
 	}
-	if math.Abs(float64(start.Y-before.Y)) > 0.5 {
-		t.Fatalf("plan chip jumped on the first open frame: %.1f -> %.1f", before.Y, start.Y)
+	if tester.HasText("步骤一") {
+		t.Fatal("plan block appeared before its height animation started")
 	}
 	tester.Advance(80 * time.Millisecond)
 	tester.Frame()
-	mid, _ := tester.Find(planLabel)
+	midOpen, ok := tester.Find("步骤一")
+	if !ok {
+		t.Fatalf("plan block missing midway through opening: %q", tester.Texts())
+	}
 	tester.Advance(500 * time.Millisecond)
 	tester.Frame()
-	opened, _ := tester.Find(planLabel)
-	if !(mid.Y < start.Y-1 && mid.Y > opened.Y+1) {
-		t.Fatalf("plan chip did not glide open: start=%.1f mid=%.1f opened=%.1f", start.Y, mid.Y, opened.Y)
+	opened, ok := tester.Find("步骤一")
+	if !ok {
+		t.Fatalf("plan block missing after opening: %q", tester.Texts())
 	}
-	if before.Y-opened.Y < 30 {
-		t.Fatalf("plan panel did not take room: before=%.1f opened=%.1f", before.Y, opened.Y)
+	if opened.Y >= midOpen.Y-1 {
+		t.Fatalf("plan block did not glide into place: midway=%.1f opened=%.1f", midOpen.Y, opened.Y)
 	}
 	if !tester.HasText("步骤三") {
 		t.Fatalf("last plan step not visible after opening: %q", tester.Texts())
 	}
+	planOpen, _ := tester.Find(planLabel)
+	sendOpen, _ := tester.Find(locales.SweetAppSend())
+	if math.Abs(float64(planOpen.Y-planBefore.Y)) > 0.5 || math.Abs(float64(sendOpen.Y-sendBefore.Y)) > 0.5 {
+		t.Fatalf("composer shifted while planning opened: plan %.1f->%.1f send %.1f->%.1f", planBefore.Y, planOpen.Y, sendBefore.Y, sendOpen.Y)
+	}
 
 	a.checklistOpen = false
 	tester.Frame()
-	closeStart, _ := tester.Find(planLabel)
-	if math.Abs(float64(closeStart.Y-opened.Y)) > 0.5 {
-		t.Fatalf("plan chip jumped on the first close frame: %.1f -> %.1f", opened.Y, closeStart.Y)
+	planCloseStart, _ := tester.Find(planLabel)
+	if math.Abs(float64(planCloseStart.Y-planBefore.Y)) > 0.5 {
+		t.Fatalf("plan chip moved on the first close frame: %.1f -> %.1f", planBefore.Y, planCloseStart.Y)
+	}
+	if _, ok := tester.Find("步骤一"); !ok {
+		t.Fatal("plan block vanished before its close animation started")
 	}
 	tester.Advance(80 * time.Millisecond)
 	tester.Frame()
-	closeMid, _ := tester.Find(planLabel)
+	midClose, ok := tester.Find("步骤一")
+	if !ok {
+		t.Fatalf("plan block missing midway through closing: %q", tester.Texts())
+	}
 	tester.Advance(500 * time.Millisecond)
 	tester.Frame()
-	closed, _ := tester.Find(planLabel)
-	if !(closeMid.Y > opened.Y+1 && closeMid.Y < closed.Y-1) {
-		t.Fatalf("plan chip did not glide closed: opened=%.1f mid=%.1f closed=%.1f", opened.Y, closeMid.Y, closed.Y)
+	if tester.HasText("步骤一") {
+		t.Fatalf("plan block still shown after closing: %q", tester.Texts())
 	}
-	if math.Abs(float64(closed.Y-before.Y)) > 0.5 {
-		t.Fatalf("plan chip did not return after close: before=%.1f closed=%.1f", before.Y, closed.Y)
+	planClosed, _ := tester.Find(planLabel)
+	if math.Abs(float64(planClosed.Y-planBefore.Y)) > 0.5 {
+		t.Fatalf("plan chip did not return after closing: before=%.1f closed=%.1f", planBefore.Y, planClosed.Y)
+	}
+	if midClose.Y <= opened.Y {
+		t.Fatalf("closing block did not ease out: opened=%.1f midway=%.1f", opened.Y, midClose.Y)
 	}
 }
 

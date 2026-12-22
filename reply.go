@@ -111,6 +111,10 @@ type paneMessage struct {
 	beforeSource []byte
 	afterDoc     ast.Node
 	afterSource  []byte
+	// replyChunks is a long answer's top-level block plan, cached beside
+	// the markdown so scrolling only rebuilds the blocks in view.
+	replyChunks     []replyChunk
+	replyChunksDone bool
 }
 
 // document parses the message's markdown once.
@@ -132,6 +136,7 @@ func (m *paneMessage) clearCachedDocs() {
 	m.doc, m.source = nil, nil
 	m.beforeDoc, m.beforeSource = nil, nil
 	m.afterDoc, m.afterSource = nil, nil
+	m.replyChunks, m.replyChunksDone = nil, false
 }
 
 // splitDocuments parses the progress text and final answer separately when
@@ -152,6 +157,299 @@ func (m *paneMessage) splitDocuments() (ast.Node, []byte, ast.Node, []byte) {
 		m.afterDoc = replyMarkdown.Parser().Parse(text.NewReader(m.afterSource))
 	}
 	return m.beforeDoc, m.beforeSource, m.afterDoc, m.afterSource
+}
+
+const (
+	sweetReplyChunkMinBytes    = 800
+	sweetReplyChunkTargetLines = 4
+)
+
+// replyChunk is one top-level markdown block laid out as its own transcript
+// list row for a long answer. start/end index the top-level children of
+// document part (progress text, then final answer after AnswerStart).
+type replyChunk struct {
+	part         uint8
+	start, end   int
+	first        bool
+	mainRule     bool
+	progressRule bool
+	listSplit    bool
+	listFrom     int
+	listTo       int
+	codeSplit    bool
+	codeFrom     int
+	codeTo       int
+	codeValue    string
+	codeLanguage string
+	codeHash     uint64
+}
+
+func replyDocChildren(doc ast.Node) []ast.Node {
+	if doc == nil {
+		return nil
+	}
+	var out []ast.Node
+	for c := doc.FirstChild(); c != nil; c = c.NextSibling() {
+		out = append(out, c)
+	}
+	return out
+}
+
+func replyPartDocument(m *paneMessage, part uint8) (ast.Node, []byte) {
+	beforeDoc, beforeSource, afterDoc, afterSource := m.splitDocuments()
+	if beforeDoc != nil && afterDoc != nil {
+		if part == 0 {
+			return beforeDoc, beforeSource
+		}
+		return afterDoc, afterSource
+	}
+	return m.document()
+}
+
+// sweetReplyChunks returns the block rows of a long assistant answer, or nil
+// for messages that stay in one row. The plan is cached on the message and
+// cleared with its parsed markdown.
+func replyNodeWeight(n ast.Node, source []byte) int {
+	switch x := n.(type) {
+	case *ast.FencedCodeBlock:
+		return max(strings.Count(replyCodeValue(x, source), "\n")+1, 1)
+	case *ast.CodeBlock:
+		return max(strings.Count(replyCodeValue(x, source), "\n")+1, 1)
+	case *ast.List:
+		total := 0
+		for c := x.FirstChild(); c != nil; c = c.NextSibling() {
+			if _, ok := c.(*ast.ListItem); ok {
+				total += replyNodeWeight(c, source)
+			}
+		}
+		return max(total, 1)
+	case *ast.ListItem, *ast.Blockquote:
+		if !x.HasChildren() {
+			return 1
+		}
+		total := 0
+		for c := x.FirstChild(); c != nil; c = c.NextSibling() {
+			total += replyNodeWeight(c, source)
+		}
+		return max(total, 1)
+	case *gast.Table:
+		if !x.HasChildren() {
+			return 1
+		}
+		total := 0
+		for c := x.FirstChild(); c != nil; c = c.NextSibling() {
+			total += replyNodeWeight(c, source)
+		}
+		return max(total, 1)
+	}
+	if ln, ok := n.(interface{ Lines() *text.Segments }); ok {
+		if segs := ln.Lines(); segs != nil && segs.Len() > 0 {
+			total := 0
+			for i := 0; i < segs.Len(); i++ {
+				seg := segs.At(i)
+				total += replyWrappedLines(seg.Value(source))
+			}
+			return max(total, 1)
+		}
+	}
+	if n.HasChildren() {
+		total := 0
+		for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+			total += replyNodeWeight(c, source)
+		}
+		if total > 0 {
+			return total
+		}
+	}
+	return 1
+}
+
+func replyWrappedLines(v []byte) int {
+	if len(v) == 0 {
+		return 1
+	}
+	total := 0
+	for _, line := range strings.Split(string(v), "\n") {
+		units := 0
+		for _, r := range line {
+			if r >= 0x2E80 {
+				units += 10
+			} else {
+				units += 6
+			}
+		}
+		n := (units + 449) / 450
+		if n < 1 {
+			n = 1
+		}
+		total += n
+	}
+	return max(total, 1)
+}
+
+func replyListItems(n *ast.List) []*ast.ListItem {
+	var items []*ast.ListItem
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if li, ok := c.(*ast.ListItem); ok {
+			items = append(items, li)
+		}
+	}
+	return items
+}
+
+func replyListGroups(n *ast.List, source []byte) [][2]int {
+	items := replyListItems(n)
+	if len(items) < 2 {
+		return nil
+	}
+	var groups [][2]int
+	from, weight := 0, 0
+	for i, li := range items {
+		w := replyNodeWeight(li, source)
+		if i > from && weight > 0 && weight+w > sweetReplyChunkTargetLines {
+			groups = append(groups, [2]int{from, i})
+			from, weight = i, 0
+		}
+		weight += w
+	}
+	if from < len(items) {
+		groups = append(groups, [2]int{from, len(items)})
+	}
+	if len(groups) < 2 {
+		return nil
+	}
+	return groups
+}
+
+func replyCodeGroups(n ast.Node, source []byte) [][2]int {
+	lines := strings.Count(replyCodeValue(n, source), "\n") + 1
+	if lines <= sweetReplyChunkTargetLines {
+		return nil
+	}
+	groups := (lines + sweetReplyChunkTargetLines - 1) / sweetReplyChunkTargetLines
+	if groups < 2 {
+		return nil
+	}
+	base, rem := lines/groups, lines%groups
+	out := make([][2]int, 0, groups)
+	from := 0
+	for i := 0; i < groups; i++ {
+		size := base
+		if i < rem {
+			size++
+		}
+		out = append(out, [2]int{from, from + size})
+		from += size
+	}
+	return out
+}
+
+func replyNodeChunks(template replyChunk, node ast.Node, source []byte) []replyChunk {
+	switch n := node.(type) {
+	case *ast.List:
+		if groups := replyListGroups(n, source); len(groups) > 1 {
+			out := make([]replyChunk, 0, len(groups))
+			for i, g := range groups {
+				ch := replyChunk{part: template.part, start: template.start, end: template.end,
+					listSplit: true, listFrom: g[0], listTo: g[1]}
+				if i == 0 {
+					ch.first, ch.mainRule, ch.progressRule = template.first, template.mainRule, template.progressRule
+				}
+				out = append(out, ch)
+			}
+			return out
+		}
+	case *ast.FencedCodeBlock, *ast.CodeBlock:
+		if groups := replyCodeGroups(n, source); len(groups) > 1 {
+			value, lang := replyCodeValue(n, source), replyCodeLanguage(n, source)
+			hash := replyCodeHash(value)
+			out := make([]replyChunk, 0, len(groups))
+			for i, g := range groups {
+				ch := replyChunk{part: template.part, start: template.start, end: template.end,
+					codeSplit: true, codeFrom: g[0], codeTo: g[1],
+					codeValue: value, codeLanguage: lang, codeHash: hash}
+				if i == 0 {
+					ch.first, ch.mainRule, ch.progressRule = template.first, template.mainRule, template.progressRule
+				}
+				out = append(out, ch)
+			}
+			return out
+		}
+	}
+	return []replyChunk{template}
+}
+
+func sweetReplyChunks(m *paneMessage) []replyChunk {
+	if m == nil || m.FromUser || m.Notice || m.Collapsed || len(m.Text) < sweetReplyChunkMinBytes {
+		return nil
+	}
+	if m.replyChunksDone {
+		return m.replyChunks
+	}
+	m.replyChunksDone = true
+	beforeDoc, beforeSource, afterDoc, afterSource := m.splitDocuments()
+	type part struct {
+		doc    ast.Node
+		source []byte
+	}
+	var parts []part
+	if beforeDoc != nil && afterDoc != nil {
+		parts = []part{{beforeDoc, beforeSource}, {afterDoc, afterSource}}
+	} else {
+		doc, source := m.document()
+		if doc == nil {
+			return nil
+		}
+		parts = []part{{doc, source}}
+	}
+	var chunks []replyChunk
+	firstOverall := true
+	for pi, pt := range parts {
+		for i, node := range replyDocChildren(pt.doc) {
+			template := replyChunk{part: uint8(pi), start: i, end: i + 1,
+				first: pi == 0 && i == 0, mainRule: firstOverall, progressRule: pi == 1 && i == 0}
+			firstOverall = false
+			chunks = append(chunks, replyNodeChunks(template, node, pt.source)...)
+		}
+	}
+	if len(chunks) < 2 {
+		return nil
+	}
+	m.replyChunks = chunks
+	return chunks
+}
+
+// sweetAppReplyChunk draws one planned block row in the same style as
+// sweetAppReplyBody, with the answer's rules on the first row of each part.
+func sweetAppReplyChunk(c *ui.Context, tk tokens, m *paneMessage, style replyStyle, ch replyChunk) {
+	if ch.mainRule {
+		ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
+	}
+	if ch.progressRule {
+		ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.10)).Margin(8, 0, 12, 0)
+	}
+	doc, source := replyPartDocument(m, ch.part)
+	nodes := replyDocChildren(doc)
+	if ch.start >= len(nodes) {
+		return
+	}
+	node := nodes[ch.start]
+	if ch.listSplit {
+		if list, ok := node.(*ast.List); ok {
+			replyListChunk(c, tk, source, list, style, ch.listFrom, ch.listTo)
+		}
+		return
+	}
+	if ch.codeSplit {
+		switch node.(type) {
+		case *ast.FencedCodeBlock, *ast.CodeBlock:
+			replyCodeChunk(c, tk, source, node, style, ch)
+		}
+		return
+	}
+	for i := ch.start; i < ch.end && i < len(nodes); i++ {
+		replyBlock(c, tk, source, nodes[i], style, ch.first && i == ch.start)
+	}
 }
 
 var replyMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
@@ -897,6 +1195,110 @@ func replyList(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyS
 	})
 }
 
+func replyListMarkers(n *ast.List, items []*ast.ListItem) []string {
+	markers := make([]string, len(items))
+	number := n.Start
+	for i, li := range items {
+		if _, task := listTask(li); task {
+			continue
+		}
+		if n.IsOrdered() {
+			markers[i] = fmt.Sprintf("%d.", number)
+			number++
+		} else {
+			markers[i] = "•"
+		}
+	}
+	return markers
+}
+
+func replyListMarkerWidth(n *ast.List, count int, size float32) float32 {
+	w := float32(18)
+	if n.IsOrdered() && count > 0 {
+		widest := fmt.Sprintf("%d.", n.Start+count-1)
+		if need := size * 0.65 * float32(utf8.RuneCountInString(widest)); need > w {
+			w = need
+		}
+	}
+	return w
+}
+
+// replyListChunk draws a range of one list's items. The gutter is measured
+// over the whole list, and margins reproduce the original list's gaps across
+// the row boundaries.
+func replyListChunk(c *ui.Context, tk tokens, source []byte, n *ast.List, base replyStyle, from, to int) {
+	items := replyListItems(n)
+	if len(items) == 0 {
+		return
+	}
+	if from < 0 {
+		from = 0
+	}
+	if to > len(items) {
+		to = len(items)
+	}
+	if from >= to {
+		return
+	}
+	ordered := n.IsOrdered()
+	size := base.size
+	if size <= 0 {
+		size = 13
+	}
+	markers := replyListMarkers(n, items)
+	markerW := replyListMarkerWidth(n, len(items), size)
+	markerLabel := func(label string, color ui.Color) {
+		lh := base.lineHeight
+		if lh <= 0 {
+			lh = 1.6
+		}
+		el := ui.Text(c, label).FontSize(size).LineHeight(lh).TextColor(color)
+		if base.family != "" {
+			el = el.Font(base.family)
+			if !base.reading {
+				el = el.FontFeatures("kern=0")
+			}
+		}
+	}
+	top := float32(4)
+	if from == 0 {
+		top = 2
+	}
+	bottom := float32(0)
+	if to >= len(items) {
+		bottom = 4
+	}
+	list := ui.Column(c).Gap(4).Margin(top, 0, bottom, 0)
+	list.Children(func() {
+		for i := from; i < to; i++ {
+			li := items[i]
+			row := ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8)
+			row.Children(func() {
+				marker := ui.Column(c).Width(markerW).Shrink(0).AlignItems(ui.End)
+				marker.Children(func() {
+					if checked, task := listTask(li); task {
+						label, color := "○", tk.MutedForeground
+						if checked {
+							label, color = "✓", tk.Working
+						}
+						markerLabel(label, color)
+						return
+					}
+					label := markers[i]
+					if !ordered {
+						label = "•"
+					}
+					markerLabel(label, tk.MutedForeground)
+				})
+				content := ui.Column(c).Grow(1).Shrink(1).Gap(4)
+				content.Children(func() {
+					replyBlocks(c, tk, source, li, base, false)
+				})
+			})
+		}
+	})
+}
+
 // replyBlockquote sets its contents off with a vertical rule and the quieter
 // text colour, as a quotation reads on the web.
 func replyBlockquote(c *ui.Context, tk tokens, source []byte, n *ast.Blockquote, base replyStyle) {
@@ -913,12 +1315,7 @@ func replyBlockquote(c *ui.Context, tk tokens, source []byte, n *ast.Blockquote,
 
 // replyCode is a fenced or indented code block: its language, when it has
 // one, over a monospaced surface that keeps blank lines and leading spaces.
-func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language string, base replyStyle) {
-	mono := base.size
-	if mono == 0 {
-		mono = 13
-	}
-	mono -= 1.5
+func replyCodeValue(n ast.Node, source []byte) string {
 	value := ""
 	if lines := n.Lines(); lines != nil && lines.Len() > 0 {
 		value = string(lines.Value(source))
@@ -927,7 +1324,25 @@ func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language str
 	} else if text, ok := n.(*ast.CodeBlock); ok {
 		value = string(text.Text(source))
 	}
-	value = strings.TrimRight(value, "\n")
+	return strings.TrimRight(value, "\n")
+}
+
+func replyCodeLanguage(n ast.Node, source []byte) string {
+	if f, ok := n.(*ast.FencedCodeBlock); ok {
+		return string(f.Language(source))
+	}
+	return ""
+}
+
+// replyCode is a fenced or indented code block: its language, when it has
+// one, over a monospaced surface that keeps blank lines and leading spaces.
+func replyCode(c *ui.Context, tk tokens, source []byte, n ast.Node, language string, base replyStyle) {
+	mono := base.size
+	if mono == 0 {
+		mono = 13
+	}
+	mono -= 1.5
+	value := replyCodeValue(n, source)
 	if value == "" {
 		return
 	}
@@ -1000,6 +1415,10 @@ func replyCodeHash(s string) uint64 {
 // and caches its coloured lines. The transcript keeps these lines across
 // frames and reuses them while scrolling or typing in the composer.
 func replyCachedCodeLines(value, language string, dark bool) [][]replyCodeSpan {
+	return replyCachedCodeLinesHash(value, language, dark, replyCodeHash(value))
+}
+
+func replyCachedCodeLinesHash(value, language string, dark bool, hash uint64) [][]replyCodeSpan {
 	lang := strings.TrimSpace(strings.ToLower(language))
 	if lang == "" {
 		return nil
@@ -1012,7 +1431,7 @@ func replyCachedCodeLines(value, language string, dark bool) [][]replyCodeSpan {
 	if lexer == nil {
 		return nil
 	}
-	key := replyCodeCacheKey{hash: replyCodeHash(value), size: len(value), lang: lang, dark: dark}
+	key := replyCodeCacheKey{hash: hash, size: len(value), lang: lang, dark: dark}
 	replyCodeCache.Lock()
 	if lines, ok := replyCodeCache.entries[key]; ok {
 		replyCodeCache.Unlock()
@@ -1074,15 +1493,24 @@ func replyCachedCodeLines(value, language string, dark bool) [][]replyCodeSpan {
 func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono float32) {
 	lines := replyCachedCodeLines(value, language, tk.Dark)
 	if len(lines) == 0 {
-		lines = make([][]replyCodeSpan, 0, strings.Count(value, "\n")+1)
-		for _, part := range strings.Split(value, "\n") {
-			if part == "" {
-				lines = append(lines, nil)
-			} else {
-				lines = append(lines, []replyCodeSpan{{text: part}})
-			}
+		lines = replyPlainCodeLines(value)
+	}
+	replyCodeDrawLines(c, tk, lines, mono)
+}
+
+func replyPlainCodeLines(value string) [][]replyCodeSpan {
+	lines := make([][]replyCodeSpan, 0, strings.Count(value, "\n")+1)
+	for _, part := range strings.Split(value, "\n") {
+		if part == "" {
+			lines = append(lines, nil)
+		} else {
+			lines = append(lines, []replyCodeSpan{{text: part}})
 		}
 	}
+	return lines
+}
+
+func replyCodeDrawLines(c *ui.Context, tk tokens, lines [][]replyCodeSpan, mono float32) {
 	lineH := mono * 1.5
 	for _, line := range lines {
 		if len(line) == 0 {
@@ -1108,6 +1536,105 @@ func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono
 		}
 		ui.RichText(c, spans...).FixedLineHeight(lineH)
 	}
+}
+
+// replyCodeChunk draws a line range of one code block as rows that keep one
+// continuous surface: side borders and padding run throughout, with the
+// radius and outer margins only on the first and last pieces.
+func replyCodeChunk(c *ui.Context, tk tokens, source []byte, n ast.Node, base replyStyle, ch replyChunk) {
+	mono := base.size
+	if mono == 0 {
+		mono = 13
+	}
+	mono -= 1.5
+	value, language, hash := ch.codeValue, ch.codeLanguage, ch.codeHash
+	if value == "" {
+		value = replyCodeValue(n, source)
+		language = replyCodeLanguage(n, source)
+		hash = replyCodeHash(value)
+	}
+	if value == "" {
+		return
+	}
+	from, to := ch.codeFrom, ch.codeTo
+	total := strings.Count(value, "\n") + 1
+	if from < 0 {
+		from = 0
+	}
+	if to > total {
+		to = total
+	}
+	if from >= to {
+		return
+	}
+	first, last := from == 0, to >= total
+	topPad, bottomPad := float32(0), float32(0)
+	if first {
+		topPad = 9
+	}
+	if last {
+		bottomPad = 9
+	}
+	topBorder, bottomBorder := float32(0), float32(0)
+	if first {
+		topBorder = 1
+	}
+	if last {
+		bottomBorder = 1
+	}
+	tl, tr, br, bl := float32(0), float32(0), float32(0), float32(0)
+	if first {
+		tl, tr = chromeRadius, chromeRadius
+	}
+	if last {
+		br, bl = chromeRadius, chromeRadius
+	}
+	topMargin, bottomMargin := float32(0), float32(0)
+	if first {
+		topMargin = 6
+	}
+	if last {
+		bottomMargin = 8
+	}
+	col := ui.Column(c).FillWidth().Radius(tl, tr, br, bl).
+		Background(tk.Muted).BorderWidth(topBorder, 1, bottomBorder, 1).BorderColor(tk.Border).
+		Padding(topPad, 11, bottomPad, 11).Margin(topMargin, 0, bottomMargin, 0)
+	col.Children(func() {
+		if first && strings.TrimSpace(language) != "" {
+			ui.Text(c, language).Font(replyMonoFont).FontSize(mono-1).
+				TextColor(tk.MutedForeground).Margin(0, 0, 6, 0)
+		}
+		if base.syntax {
+			lines := replyCachedCodeLinesHash(value, language, tk.Dark, hash)
+			if len(lines) == 0 {
+				lines = replyPlainCodeLines(value)
+			}
+			a, b := from, to
+			if b > len(lines) {
+				b = len(lines)
+			}
+			if a > b {
+				a = b
+			}
+			replyCodeDrawLines(c, tk, lines[a:b], mono)
+			return
+		}
+		all := strings.Split(value, "\n")
+		a, b := from, to
+		if b > len(all) {
+			b = len(all)
+		}
+		if a > b {
+			a = b
+		}
+		for _, line := range all[a:b] {
+			if line == "" {
+				line = " "
+			}
+			ui.Text(c, line).Font(replyMonoFont).FontSize(mono).
+				TextColor(tk.Foreground).FixedLineHeight(mono * 1.5)
+		}
+	})
 }
 
 var replyCommandPrefixes = []string{

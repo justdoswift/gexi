@@ -39,7 +39,7 @@ func TestSweetAppStreamRevealAnimation(t *testing.T) {
 	}
 }
 
-func TestSweetAppStatusBarPlanRightAboveComposer(t *testing.T) {
+func TestSweetAppStatusBarPlanRightBelowComposer(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	w := &workspace{}
 	p := &pane{ID: "p", initialDir: t.TempDir(), ws: w}
@@ -62,8 +62,8 @@ func TestSweetAppStatusBarPlanRightAboveComposer(t *testing.T) {
 	if !ok {
 		t.Fatal("stop button not found")
 	}
-	if plan.Y >= send.Y {
-		t.Fatalf("plan chip is not above the input card: plan y=%.1f send y=%.1f", plan.Y, send.Y)
+	if plan.Y <= send.Y {
+		t.Fatalf("plan chip is not below the input card: plan y=%.1f send y=%.1f", plan.Y, send.Y)
 	}
 	if plan.X <= 450 {
 		t.Fatalf("plan chip is not on the right: x=%.1f", plan.X)
@@ -123,8 +123,8 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found")
 	}
-	if compaction.Y >= send.Y {
-		t.Fatalf("compaction status is not above the input card: status y=%.1f send y=%.1f", compaction.Y, send.Y)
+	if compaction.Y <= send.Y {
+		t.Fatalf("compaction status is not below the input card: status y=%.1f send y=%.1f", compaction.Y, send.Y)
 	}
 	if compaction.X >= send.X || compaction.X > 150 {
 		t.Fatalf("compaction status is not at the input's top-left: status x=%.1f send x=%.1f", compaction.X, send.X)
@@ -174,13 +174,62 @@ func TestSweetAppPendingPromptSitsAboveComposer(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found")
 	}
-	if status.Y >= pending.Y {
-		t.Fatalf("compaction status is not above the pending prompt: status y=%.1f pending y=%.1f", status.Y, pending.Y)
-	}
 	if pending.Y >= send.Y {
 		t.Fatalf("pending prompt is not above the input card: pending y=%.1f send y=%.1f", pending.Y, send.Y)
 	}
+	if status.Y <= send.Y {
+		t.Fatalf("compaction status is not below the input card: status y=%.1f send y=%.1f", status.Y, send.Y)
+	}
 	if pending.X <= 450 {
 		t.Fatalf("pending prompt bubble is not right-aligned: x=%.1f", pending.X)
+	}
+}
+
+func TestSweetAppStatusRowKeepsSpaceBelowComposer(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{}
+	p := &pane{ID: "p", initialDir: t.TempDir(), ws: w}
+	p.sweet = newSweetApp(w, p)
+	a := p.sweet
+	a.started = true
+	w.FocusedPane = p.ID
+	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester.Frame()
+	idle, ok := tester.Find(locales.SweetAppSend())
+	if !ok {
+		t.Fatal("send button not found while idle")
+	}
+
+	a.busy = true
+	a.status = "正在思考"
+	a.turnStart = time.Now()
+	a.checklist = []sweetChecklistItem{{Text: "step one", Status: "in_progress"}}
+	tester.Frame()
+	active, ok := tester.Find(locales.SweetAppStop())
+	if !ok {
+		t.Fatal("stop button not found while busy")
+	}
+	thinking, ok := tester.Find("正在思考")
+	if !ok {
+		t.Fatalf("thinking status not shown: %q", tester.Texts())
+	}
+	if math.Abs(float64(active.Y-idle.Y)) > 0.5 {
+		t.Fatalf("composer moved when status appeared: send y %.1f -> %.1f", idle.Y, active.Y)
+	}
+	if thinking.Y <= active.Y {
+		t.Fatalf("thinking status is not below the input card: thinking y=%.1f send y=%.1f", thinking.Y, active.Y)
+	}
+
+	a.busy = false
+	a.status = ""
+	a.turnStart = time.Time{}
+	a.checklist = nil
+	tester.Frame()
+	idleAgain, ok := tester.Find(locales.SweetAppSend())
+	if !ok {
+		t.Fatal("send button not found after clearing status")
+	}
+	if math.Abs(float64(idleAgain.Y-idle.Y)) > 0.5 {
+		t.Fatalf("composer moved when status cleared: send y %.1f -> %.1f", idle.Y, idleAgain.Y)
 	}
 }

@@ -2784,32 +2784,17 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 		a.list.ScrollToEnd()
 		a.toEnd = false
 	}
-	n := len(a.msgs)
-	streamAt, exitedAt := -1, -1
-	if a.busy {
-		streamAt = n
-		n++
-	}
-	steerAt := n
-	n += len(a.steerMsgs)
-	if a.exited {
-		exitedAt = n
-		n++
-	}
-	ui.List(c, &a.list, n, func(i int) {
+	rows := a.transcriptRows()
+	ui.List(c, &a.list, len(rows), func(i int) {
+		r := rows[i]
 		recent := false
-		switch {
-		case i < len(a.msgs):
-			at := a.msgs[i].At
-			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
-		case streamAt >= 0 && i == streamAt:
-			at := a.stream.At
-			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
-		case i >= steerAt && i < steerAt+len(a.steerMsgs):
-			at := a.steerMsgs[i-steerAt].At
-			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+		if r.msg != nil {
+			recent = !r.msg.At.IsZero() && time.Since(r.msg.At) < 800*time.Millisecond
 		}
 		row := ui.Column(c).FillWidth().Selectable()
+		if r.kind == sweetRowAssistantFooter {
+			row = row.Margin(0, 0, 26, 0)
+		}
 		if recent {
 			row = row.Transition(ui.ElementTransition{
 				Duration: 220 * time.Millisecond,
@@ -2818,14 +2803,20 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 			})
 		}
 		row.Children(func() {
-			switch {
-			case i < len(a.msgs):
-				w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
-			case streamAt >= 0 && i == streamAt:
-				w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
-			case i >= steerAt && i < steerAt+len(a.steerMsgs):
-				w.sweetAppMessage(c, tk, a, &a.steerMsgs[i-steerAt], size, family, false, "")
-			case exitedAt >= 0 && i == exitedAt:
+			switch r.kind {
+			case sweetRowMessage, sweetRowSteer:
+				w.sweetAppMessage(c, tk, a, r.msg, size, family, false, "")
+			case sweetRowStream:
+				w.sweetAppMessage(c, tk, a, r.msg, size, family, true, a.statusText())
+			case sweetRowAssistantHead:
+				w.sweetAppAssistantHeadPart(c, tk, r.msg)
+			case sweetRowAssistantChunk:
+				style := replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+					reading: true, lineHeight: 1.8, paraGap: 18}
+				sweetAppReplyChunk(c, tk, r.msg, style, r.chunk)
+			case sweetRowAssistantFooter:
+				w.sweetAppAssistantFooterPart(c, tk, a, r.msg)
+			case sweetRowExited:
 				ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
 					ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 				})
@@ -2833,6 +2824,52 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 		})
 	}).FillWidth().Grow(1).Shrink(1).MinHeight(0).
 		Padding(56, sweetAppPadX, 16, sweetAppPadX)
+}
+
+type sweetTranscriptRowKind uint8
+
+const (
+	sweetRowMessage sweetTranscriptRowKind = iota
+	sweetRowAssistantHead
+	sweetRowAssistantChunk
+	sweetRowAssistantFooter
+	sweetRowStream
+	sweetRowSteer
+	sweetRowExited
+)
+
+type sweetTranscriptRow struct {
+	kind  sweetTranscriptRowKind
+	msg   *paneMessage
+	chunk replyChunk
+}
+
+// transcriptRows flattens messages and long answers' block rows for the
+// virtual List: only the rows in view are built on each scroll frame.
+func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
+	rows := make([]sweetTranscriptRow, 0, len(a.msgs)+4)
+	for i := range a.msgs {
+		m := &a.msgs[i]
+		if chunks := sweetReplyChunks(m); len(chunks) > 0 {
+			rows = append(rows, sweetTranscriptRow{kind: sweetRowAssistantHead, msg: m})
+			for _, ch := range chunks {
+				rows = append(rows, sweetTranscriptRow{kind: sweetRowAssistantChunk, msg: m, chunk: ch})
+			}
+			rows = append(rows, sweetTranscriptRow{kind: sweetRowAssistantFooter, msg: m})
+			continue
+		}
+		rows = append(rows, sweetTranscriptRow{kind: sweetRowMessage, msg: m})
+	}
+	if a.busy {
+		rows = append(rows, sweetTranscriptRow{kind: sweetRowStream, msg: &a.stream})
+	}
+	for i := range a.steerMsgs {
+		rows = append(rows, sweetTranscriptRow{kind: sweetRowSteer, msg: &a.steerMsgs[i]})
+	}
+	if a.exited {
+		rows = append(rows, sweetTranscriptRow{kind: sweetRowExited})
+	}
+	return rows
 }
 
 // sweetAppCollapseButton is the message header's chevron: a small hit area
@@ -3285,6 +3322,66 @@ func sweetAppReplyBody(c *ui.Context, tk tokens, m *paneMessage, style replyStyl
 	replyBlocks(c, tk, source, doc, style, true)
 }
 
+func (w *workspace) sweetAppAssistantHeadPart(c *ui.Context, tk tokens, m *paneMessage) {
+	head := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4)
+	if tip := sweetTurnBreakdown(m.SweetMeta); tip != "" {
+		head = head.Tooltip(tip).Label(tip)
+	}
+	doc, _ := m.document()
+	hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
+	head.Children(func() {
+		title := locales.SweetAppDone()
+		if m.Elapsed > 0 {
+			title = fmt.Sprintf("%s · %s %.1f%s", locales.SweetAppDone(), locales.SweetAppUsed(),
+				m.Elapsed.Seconds(), locales.SweetAppSecondsUnit())
+		}
+		ui.Text(c, title).FontSize(12.5).TextColor(tk.MutedForeground).SingleLine()
+		if hasContent {
+			w.sweetAppCollapseButton(c, tk, m)
+		}
+	})
+}
+
+func (w *workspace) sweetAppAssistantFooterPart(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage) {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.Start).Gap(2).
+		Margin(10, 0, 0, 0).Children(func() {
+		w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
+			mygo.Clipboard.WriteText(m.Text)
+			w.flash(locales.ReplyCopied())
+		})
+		w.sweetAppIconAction(c, tk, "branch", locales.SweetAppFork(), func() {
+			w.sweetAppFork(a, m)
+		})
+		if m.SweetMeta != nil && m.SweetMeta.Usage.Total > 0 {
+			label := fmt.Sprintf("%s %s tok", locales.SweetAppUsage(), sweetShortTokens(m.SweetMeta.Usage.Total))
+			ub := ui.ButtonBase(c).Height(24).Padding(0, 6).Radius(6).AlignItems(ui.Center).Gap(4).
+				Cursor(ui.CursorPointer).Tooltip(label).Label(label).OnClick(func() {
+				m.UsageOpen = !m.UsageOpen
+				w.invalidate()
+			})
+			ub = hoverWash(c, ub, tk)
+			if m.UsageOpen && !ub.Hovered() {
+				if glassChrome() && liquid(c) {
+					ub = ub.Material(noticeGlass(tk))
+				} else {
+					ub = ub.Background(tk.Foreground.Alpha(0.07))
+				}
+			}
+			ub.Children(func() {
+				if src := iconSource("database", colorHex(tk.MutedForeground)); src != nil {
+					ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
+				}
+				ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+			})
+			w.sweetAppUsagePanel(c, tk, ub, m)
+		}
+		if !m.At.IsZero() {
+			ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
+				Margin(0, 0, 0, 8).SingleLine()
+		}
+	})
+}
+
 func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, family string, streaming bool, status string) {
 	if m.Notice {
 		ui.Row(c).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(8).Margin(8, 0, 22, 0).Children(func() {
@@ -3478,7 +3575,6 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					})
 				})
 			}
-			w.sweetAppStatusBar(c, tk, a, accent)
 			w.sweetAppPendingPrompt(c, tk, a, size, family)
 			var in ui.Element
 			card := ui.Column(c).FillWidth().Gap(4).Padding(16, 18, 12, 18).Radius(22)
@@ -3579,7 +3675,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					})
 				}
 				in = ui.TextAreaBase(c.Key("sweet-input:"+p.ID), &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
-					Font(family).FontSize(size).LineHeight(1.5).LetterSpacing(replyReadingSpacing(family, size, 400, false)).Padding(2, 2).Radius(10).
+					Font("").FontSize(size).LineHeight(1.5).Padding(2, 2).Radius(10).
 					Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
 					TextColor(tk.Foreground)
 				if p.ID == ws.FocusedPane && (!a.focusedOnce || a.wantFocus) {
@@ -3785,6 +3881,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					paintBorderBeam(pt, r, tk, 22, pt.Now(), still, start)
 				})
 			}
+			w.sweetAppStatusBar(c, tk, a, accent)
 			// The command and mention palettes are popovers anchored to the
 			// input, so a click anywhere outside or Escape closes them.
 			if q, ok := sweetSlashQuery(a.draft); ok && !a.modelOpen && !a.slashDismissed {
@@ -3833,9 +3930,10 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 }
 
 func (w *workspace) sweetAppStatusBar(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	// The live turn or compaction status sits outside and above the input
-	// card. The plan and subagent summaries both anchor to the right edge.
-	ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+	// The live turn or compaction status sits outside and below the input
+	// card. Its row is always kept so the composer never moves as work starts
+	// or stops; the plan and subagent summaries anchor to the right edge.
+	ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Margin(6, 0, 0, 0).Children(func() {
 		if a.starting || a.busy || a.compacting {
 			status := ui.Row(c).Absolute().Left(0).Top(0).Height(22).AlignItems(ui.Center).Gap(6).MaxWidthPercent(45)
 			status.Children(func() {
@@ -4219,33 +4317,6 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 		panel = sweetAppSurface(c, panel, tk)
 		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
 		panel.Children(func() {
-			if len(a.thinkingLevels) > 0 {
-				ui.Column(c).FillWidth().Gap(6).Padding(4, 6).Children(func() {
-					ui.Text(c, "思考强度").FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-					ui.Row(c).FillWidth().Wrap().Gap(4).Children(func() {
-						for _, lv := range a.thinkingLevels {
-							level := lv
-							label := sweetThinkingLevelLabel(level)
-							selected := level == a.thinkingLevel
-							btn := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(7).AlignItems(ui.Center).
-								Cursor(ui.CursorPointer).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
-							if selected {
-								btn = btn.Background(accent)
-							} else {
-								btn = hoverWash(c, btn, tk)
-							}
-							btn.Children(func() {
-								color := tk.MutedForeground
-								if selected {
-									color = ui.RGB(255, 255, 255)
-								}
-								ui.Text(c, label).FontSize(11.5).TextColor(color).SingleLine()
-							})
-						}
-					})
-				})
-				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(2, 0, 4, 0)
-			}
 			if a.modelLoading {
 				ui.Text(c, locales.SweetAppModels()).FontSize(12).TextColor(tk.MutedForeground).
 					Padding(8, 10).SingleLine()
@@ -4269,6 +4340,9 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 							if row.Hovered() && !current {
 								row = row.Background(tk.Foreground.Alpha(0.055))
 							}
+							if current && liquid(c) {
+								row = rowSkin(row, c, tk)
+							}
 							row.OnClick(func() {
 								if current {
 									a.modelSeq++
@@ -4291,6 +4365,41 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 							})
 						}
 					})
+				})
+			}
+			if len(a.thinkingLevels) > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(2, 0, 4, 0)
+				vals := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Padding(4, 6)
+				vals.Children(func() {
+					ui.Text(c, "思考强度").FontSize(11.5).TextColor(tk.MutedForeground).SingleLine().
+						Margin(0, 0, 2, 0)
+					for _, lv := range a.thinkingLevels {
+						level := lv
+						label := sweetThinkingLevelLabel(level)
+						selected := level == a.thinkingLevel
+						btn := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(7).AlignItems(ui.Center).
+							Cursor(ui.CursorPointer).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
+						if selected {
+							if liquid(c) {
+								btn = rowSkin(btn, c, tk)
+							} else {
+								btn = btn.Background(accent)
+							}
+						} else {
+							btn = hoverWash(c, btn, tk)
+						}
+						btn.Children(func() {
+							color := tk.MutedForeground
+							if selected {
+								if liquid(c) {
+									color = tk.Foreground
+								} else {
+									color = ui.RGB(255, 255, 255)
+								}
+							}
+							ui.Text(c, label).FontSize(11.5).TextColor(color).SingleLine()
+						})
+					}
 				})
 			}
 		})
