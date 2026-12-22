@@ -373,8 +373,16 @@ func (w *workspace) settingsView(c *ui.Context) {
 		w.settingsSidebar(c, tk)
 		// The form's paper meets the rail at a hairline, as System Settings'
 		// sidebar does, so the two surfaces read as two panes of one window.
-		ui.Column(c).Fill().Background(tk.Background).
-			BorderWidth(0, 1, 0, 0).BorderColor(tk.Border).Children(func() {
+		// On dark Liquid Glass the form is its own sheet of native glass,
+		// matching the pane cards of the main window.
+		form := ui.Column(c).Fill()
+		if liquid(c) && tk.Dark {
+			form = form.Material(paneGlass(tk))
+		} else {
+			form = form.Background(tk.Background)
+		}
+		form = form.BorderWidth(0, 1, 0, 0).BorderColor(tk.Border)
+		form.Children(func() {
 			// The band above the form drags the window, so the whole top of
 			// the window moves it, not only the sidebar.
 			ui.Row(c).Height(headerHeight).DragWindow()
@@ -408,6 +416,8 @@ func (w *workspace) settingsSidebar(c *ui.Context, tk tokens) {
 	side := ui.Column(c).Width(196).FillHeight().Padding(0, 10, 10, 10)
 	if !liquid(c) {
 		side = side.Background(tk.Muted)
+	} else if tk.Dark {
+		side = side.LinearGradient(darkSideGradient(tk))
 	}
 	side.Children(func() {
 		ui.Row(c).Height(headerHeight).DragWindow()
@@ -497,7 +507,7 @@ func (w *workspace) sidebarAction(c *ui.Context, tk tokens, label string, action
 		Radius(chromeRadius).Cursor(ui.CursorPointer)
 	if el.Hovered() {
 		color = tk.Foreground
-		el = el.Background(tk.Active)
+		el = controlWash(c, el, tk, 0.08, tk.Active)
 	}
 	el.OnClick(action).Children(func() {
 		ui.Text(c, label).FontSize(12).FontWeight(400).TextColor(color).OnClick(action)

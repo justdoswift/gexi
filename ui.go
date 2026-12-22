@@ -201,7 +201,13 @@ func (w *workspace) view(c *ui.Context) {
 		c.Key("canvas")
 		canvas := ui.Column(c).Fill().Padding(inset, inset, inset, left)
 		if w.settings.PaneStyle != paneComfortable {
-			canvas = canvas.Background(w.backdrop(tk))
+			if liquid(c) && tk.Dark {
+				canvas = canvas.LinearGradient(darkSideGradient(tk))
+			} else {
+				canvas = canvas.Background(w.backdrop(tk))
+			}
+		} else if liquid(c) && tk.Dark {
+			canvas = canvas.LinearGradient(darkSideGradient(tk))
 		}
 		canvas.Children(func() {
 			w.canvas(c, tk)
@@ -407,19 +413,12 @@ func (w *workspace) sidebar(c *ui.Context, tk tokens, width float32) {
 		return
 	}
 	c.Key("sidebar")
-	// On Liquid Glass the sidebar carries a faint wash over the window
-	// material: in dark mode a light wash lifts it above the darker pane
-	// paper, as in Rex; in light mode a faint ink wash sets it slightly off
-	// the paper. Flat chrome paints the theme's sidebar tone.
+	// The sidebar paints no background of its own: the root's surface runs
+	// under it and under the canvas, so the two sides are one backdrop.
+	// Collapsed, it takes no width and the canvas covers the surface.
 	side := ui.Column(c).Width(width).FillHeight().Clip().Shrink(0)
-	if liquid(c) {
-		alpha := float32(0.03)
-		if tk.Dark {
-			alpha = 0.10
-		}
-		side = side.Background(tk.Foreground.Alpha(alpha))
-	} else {
-		side = side.Background(tk.Sidebar)
+	if liquid(c) && tk.Dark {
+		side = side.LinearGradient(darkSideGradient(tk))
 	}
 	side.Children(func() {
 		w.sidebarHeader(c, tk)
@@ -663,7 +662,12 @@ func (w *workspace) searchDialog(c *ui.Context, tk tokens) {
 			Enter:        &ui.Motion{Y: -10, Scale: 0.98},
 			Exit:         &ui.Motion{Y: -6, Scale: 0.99},
 		})
-		panel = raised(panel.Width(520).Clip().Radius(12).Background(tk.Background), tk)
+		if liquid(c) && tk.Dark {
+			panel = panel.Width(520).Clip().Radius(12).Material(dialogGlass(tk)).
+				Shadow(0, 40, 100, 0, ui.RGB(0, 0, 0).Alpha(0.5))
+		} else {
+			panel = raised(panel.Width(520).Clip().Radius(12).Background(tk.Background), tk)
+		}
 		panel.Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				field := ui.Row(c).Height(52).FillWidth().AlignItems(ui.Center).Gap(8).

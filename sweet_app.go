@@ -2707,9 +2707,6 @@ func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time
 // not belong in either.
 func sweetAppSurface(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 	if liquid(c) {
-		if tk.Dark {
-			return e.Border(1, tk.Foreground.Alpha(0.10)).Background(tk.Background.MixOklab(tk.Foreground, 0.06))
-		}
 		// The pane's own glass, with the system's rim and no cast shadow:
 		// the warm dialog tint read as a beige-grey slab on white paper, and
 		// a shadow under native glass smears a grey band below it.
@@ -2722,9 +2719,6 @@ func sweetAppSurface(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 // chrome, a lifted paper chip with the app's hairline otherwise.
 func sweetAppChip(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 	if liquid(c) {
-		if tk.Dark {
-			return e.Border(1, tk.Foreground.Alpha(0.15)).Background(tk.Background.MixOklab(tk.Foreground, 0.10))
-		}
 		return e.Material(noticeGlass(tk))
 	}
 	return lit(lifted(e.Background(tk.Background), tk), tk)
@@ -3336,11 +3330,7 @@ func (w *workspace) sweetAppMessageImage(c *ui.Context, tk tokens, img sweetMess
 		width, height := prev.w*scale, prev.h*scale
 		el := ui.Image(c, prev.src).Width(width).Height(height).MaxWidthPercent(100).Radius(12).Clip().Fit(ui.Contain).IgnoreInput(true)
 		if liquid(c) {
-			if tk.Dark {
-				el = el.Border(1, tk.Foreground.Alpha(0.10))
-			} else {
-				el = el.Material(noticeGlass(tk))
-			}
+			el = el.Material(noticeGlass(tk))
 		}
 		if img.Name != "" {
 			el = el.Tooltip(img.Name)
@@ -3410,7 +3400,7 @@ func (w *workspace) sweetAppAssistantFooterPart(c *ui.Context, tk tokens, a *swe
 			})
 			ub = hoverWash(c, ub, tk)
 			if m.UsageOpen && !ub.Hovered() {
-				if glassChrome() && liquid(c) && !tk.Dark {
+				if glassChrome() && liquid(c) {
 					ub = ub.Material(noticeGlass(tk))
 				} else {
 					ub = ub.Background(tk.Foreground.Alpha(0.07))
@@ -3557,7 +3547,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						})
 						ub = hoverWash(c, ub, tk)
 						if m.UsageOpen && !ub.Hovered() {
-							if glassChrome() && liquid(c) && !tk.Dark {
+							if glassChrome() && liquid(c) {
 								ub = ub.Material(noticeGlass(tk))
 							} else {
 								ub = ub.Background(tk.Foreground.Alpha(0.07))
@@ -3596,14 +3586,9 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			if r.W <= 0 || r.H <= 0 {
 				return
 			}
-			if liquid(c) {
-				if tk.Dark {
-					return
-				}
-				if pt.NativeGlassSupported() {
-					pt.Hole(r, [4]float32{})
-					return
-				}
+			if liquid(c) && pt.NativeGlassSupported() {
+				pt.Hole(r, [4]float32{})
+				return
 			}
 			pt.Fill(r, tk.Background, 0)
 		})
@@ -3868,7 +3853,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 								icon = sweetSteerIcon
 							}
 						}
-						if glassChrome() && liquid(c) && !tk.Dark {
+						if glassChrome() && liquid(c) {
 							b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
 							if stopping || ready {
 								b = hoverWash(c, b, tk)
@@ -4100,7 +4085,7 @@ func (w *workspace) sweetAppModelButton(c *ui.Context, tk tokens, a *sweetApp, a
 	mbtn = mbtn.Border(1, ui.Transparent)
 	mbtn = hoverWash(c, mbtn, tk)
 	if a.modelOpen && !mbtn.Hovered() {
-		if glassChrome() && liquid(c) && !tk.Dark {
+		if glassChrome() && liquid(c) {
 			mbtn = mbtn.Material(noticeGlass(tk))
 		} else {
 			mbtn = mbtn.Background(tk.Foreground.Alpha(0.07))
@@ -4461,11 +4446,7 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 								row = row.Background(tk.Foreground.Alpha(0.055))
 							}
 							if current && liquid(c) {
-								if tk.Dark {
-									row = row.Border(1, tk.Foreground.Alpha(0.10)).Background(tk.Foreground.Alpha(0.06))
-								} else {
-									row = rowSkin(row, c, tk)
-								}
+								row = rowSkin(row, c, tk)
 							}
 							row.OnClick(func() {
 								if current {
@@ -4505,11 +4486,7 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 							Cursor(ui.CursorPointer).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
 						if selected {
 							if liquid(c) {
-								if tk.Dark {
-									btn = btn.Border(1, tk.Foreground.Alpha(0.10)).Background(tk.Foreground.Alpha(0.06))
-								} else {
-									btn = rowSkin(btn, c, tk)
-								}
+								btn = rowSkin(btn, c, tk)
 							} else {
 								btn = btn.Background(accent)
 							}

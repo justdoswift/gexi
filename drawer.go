@@ -1184,7 +1184,11 @@ func (w *workspace) drawerView(c *ui.Context, tk tokens) {
 	// glass. Glass over a terminal in light mode reads as a grey sheet, which
 	// is not what the theme's white is meant to say.
 	el = el.Width(width)
-	el = sheet(el.Background(tk.Background).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
+	if liquid(c) && tk.Dark {
+		el = sheet(el.Material(paneGlass(tk)).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
+	} else {
+		el = sheet(el.Background(tk.Background).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
+	}
 	el = el.Clip()
 	// A drawer is an overlay, so Escape closes it wherever the keyboard is.
 	if el.OverlayShortcut(0, ui.KeyEscape) {

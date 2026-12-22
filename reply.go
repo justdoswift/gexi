@@ -723,7 +723,11 @@ func (w *workspace) replyView(c *ui.Context, tk tokens) {
 	} else {
 		el = el.Width(el.Animate("replyWidth", r.widthValue(), sidebarMotion))
 	}
-	el = sheet(el.Background(tk.Background).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
+	if liquid(c) && tk.Dark {
+		el = sheet(el.Material(paneGlass(tk)).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
+	} else {
+		el = sheet(el.Background(tk.Background).BorderWidth(0, 0, 0, 1).BorderColor(tk.Border), tk)
+	}
 	el = el.Clip()
 	if el.OverlayShortcut(0, ui.KeyEscape) {
 		w.closeReply()

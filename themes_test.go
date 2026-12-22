@@ -79,25 +79,36 @@ func TestFloatingSurfacesStepOffThePaper(t *testing.T) {
 	}
 }
 
-// TestDarkWindowLetsGlassThrough checks the dark window keeps enough of the
-// system material to read as liquid glass instead of a flat opaque black: the
-// tint is translucent (below 60%), while the light window stays at its own
-// lighter threshold.
-func TestDarkWindowLetsGlassThrough(t *testing.T) {
-	if glassTintAlphaDark >= 0x99 {
-		t.Fatalf("dark window tint alpha = %#x, too opaque for liquid glass", glassTintAlphaDark)
+// TestDarkWindowKeepsItsOwnColour checks the dark window is the theme's black
+// rather than the wallpaper's colour. The tint is what colours the window, so
+// at the light appearance's alpha a warm desktop turned #18181b into a
+// grey-brown and the whole window took the wallpaper's cast. Composited over
+// any desktop, the dark window has to stay close to the colour the theme asks
+// for.
+func TestDarkWindowKeepsItsOwnColour(t *testing.T) {
+	// How far a channel may drift from the theme's own colour, in 0-255.
+	// At the old shared alpha a warm desktop moved it by 210.
+	const drift = 24
+	desktops := [][3]uint8{
+		{0xf6, 0xf0, 0xe6}, // warm paper
+		{0x3a, 0x3d, 0x42}, // cool grey
+		{255, 255, 255},    // white
+		{0x1c, 0x1c, 0x1e}, // dark
 	}
-	if glassTintAlphaDark <= glassTintAlphaLight {
-		t.Fatalf("dark window tint alpha = %#x, lighter than the light window's %#x",
-			glassTintAlphaDark, glassTintAlphaLight)
-	}
-	// The dark tint must still colour the window with the selected theme:
-	// composited over a dark desktop it stays dark, not neutral white.
 	tk := defaultTokens(true, ui.LightTheme().Accent)
 	a := float64(glassTintAlphaDark) / 255
-	got := float64(tk.Background.R)*a + 0x1c*(1-a)
-	if got > 64 {
-		t.Fatalf("dark window over a dark desktop = %.1f, want a dark surface", got)
+	for _, d := range desktops {
+		for i, base := range []uint8{tk.Background.R, tk.Background.G, tk.Background.B} {
+			got := float64(base)*a + float64(d[i])*(1-a)
+			diff := int(got) - int(base)
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > drift {
+				t.Fatalf("dark window over desktop %v: channel %d drifted %d from the theme's %d",
+					d, i, diff, base)
+			}
+		}
 	}
 }
 

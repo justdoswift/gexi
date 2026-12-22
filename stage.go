@@ -522,14 +522,18 @@ func (w *workspace) stageCardPanel(c *ui.Context, tk tokens, p *pane, pick func(
 	// colour it was drawn on and the thumbnail reads as that terminal; the
 	// name strip above it takes the floating surface, one step off the paper,
 	// as a window's title bar does.
-	panel := ui.Column(c).Fill().Clip().Radius(stageCardRadius).
-		Background(tk.Background).
-		Transition(ui.ElementTransition{
-			Duration: hoverMotion,
-			Ease:     ui.EaseOut,
-			Colors:   true,
-			Shadows:  true,
-		})
+	panel := ui.Column(c).Fill().Clip().Radius(stageCardRadius)
+	if liquid(c) && tk.Dark {
+		panel = panel.Material(paneGlass(tk))
+	} else {
+		panel = panel.Background(tk.Background)
+	}
+	panel = panel.Transition(ui.ElementTransition{
+		Duration: hoverMotion,
+		Ease:     ui.EaseOut,
+		Colors:   true,
+		Shadows:  true,
+	})
 	hover := panel.Hovered()
 	rim := tk.Border
 	if hover {

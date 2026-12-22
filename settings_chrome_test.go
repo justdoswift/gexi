@@ -41,10 +41,9 @@ func TestSettingsChromeFollowsTheDarkTheme(t *testing.T) {
 	if surface.tintCalls != 1 {
 		t.Fatalf("tint calls = %d, want 1", surface.tintCalls)
 	}
-	// The dark side of the light-dark tint is the selected theme's paper at
-	// translucent glass alpha, so the system material stays visible.
-	if !strings.Contains(surface.tint, "#0a141d80") {
-		t.Fatalf("tint = %q, want the Abyssal Trench paper #0a141d at translucent dark glass alpha", surface.tint)
+	// The dark side of the light-dark tint is the selected dark theme's paper.
+	if !strings.Contains(surface.tint, "#0a141df2") {
+		t.Fatalf("tint = %q, want the Abyssal Trench paper #0a141d at dark glass alpha", surface.tint)
 	}
 	if strings.Contains(surface.tint, "f6f6f3") {
 		t.Fatalf("tint = %q still carries the default warm paper", surface.tint)

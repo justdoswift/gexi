@@ -48,19 +48,23 @@ func defaultTokens(dark bool, accent ui.Color) tokens {
 	if dark {
 		return tokens{
 			Dark: true,
-			// A near-black card over a slightly deeper canvas, with light
-			// translucent glass surfaces laid over them (the dark palette
-			// from Liquid Glass UI).
-			Background:      ui.RGB(0x0d, 0x0e, 0x10),
-			Foreground:      ui.RGB(0xf4, 0xf4, 0xf5),
-			Muted:           ui.RGB(0x08, 0x09, 0x0a),
-			MutedForeground: ui.RGB(0xa1, 0xa1, 0xaa),
-			Border:          ui.RGB(0xf4, 0xf4, 0xf5).Alpha(0.075),
-			Sidebar:         ui.RGB(0x08, 0x09, 0x0a),
-			Accent:          ui.RGB(0x13, 0x14, 0x16),
-			Active:          ui.RGB(0x1a, 0x1b, 0x1e),
-			Control:         ui.RGB(0x2b, 0x2c, 0x2f),
-			Raised:          ui.RGB(0x1a, 0x1b, 0x1e),
+			// The card background is the terminal's own background
+			// (ui.DarkTheme), so a pane header and its body read as one
+			// surface; the canvas around it sits a step darker, which is
+			// what makes a comfortable pane look wrapped. The canvas is a
+			// blue-leaning black and the ink a soft white, as leaf's
+			// pages are: neither is pure, so the screen reads as paper
+			// rather than as pixels.
+			Background:      ui.RGB(0x18, 0x18, 0x1b),
+			Foreground:      ui.RGB(0xed, 0xed, 0xf0),
+			Muted:           ui.RGB(0x11, 0x11, 0x13),
+			MutedForeground: ui.RGB(0x9d, 0x9d, 0xa6),
+			Border:          ui.RGB(0x26, 0x26, 0x2a),
+			Sidebar:         ui.RGB(0x11, 0x11, 0x13),
+			Accent:          ui.RGB(0x1c, 0x1c, 0x20),
+			Active:          ui.RGB(0x22, 0x22, 0x26),
+			Control:         ui.RGB(0x35, 0x35, 0x3b),
+			Raised:          ui.RGB(0x2d, 0x2d, 0x32),
 			Working:         ui.RGB(0x22, 0xc5, 0x5e),
 			Waiting:         ui.RGB(0xf5, 0x9e, 0x0b),
 			Danger:          ui.RGB(0xf8, 0x71, 0x71),
@@ -183,11 +187,10 @@ const (
 	// point where the desktop still reads through the frost while the pane
 	// cards carry the contrast.
 	glassTintAlphaLight uint8 = 0x6d
-	// glassTintAlphaDark is the dark window's: strong enough to keep the
-	// theme's tone, but translucent enough that the system glass and desktop
-	// stay visible. Near opaque it read as flat black on both sides of the
-	// window instead of liquid glass.
-	glassTintAlphaDark uint8 = 0x80
+	// glassTintAlphaDark is the dark window's: near opaque, so the window is
+	// the theme's black rather than the wallpaper's colour. At the light
+	// value a warm desktop turned the whole window grey-brown.
+	glassTintAlphaDark uint8 = 0xf2
 )
 
 // paneGlass is the sheet a pane card is made of on the glass chrome.
@@ -199,13 +202,6 @@ const (
 // already painted, which is why it works in a dialog over the app's own
 // chrome and not over an empty window.
 func paneGlass(tk tokens) glass.Glass {
-	if tk.Dark {
-		return glass.Glass{
-			Native:  true,
-			Tint:    tk.Background.Alpha(0.86),
-			Clarity: 0.10,
-		}
-	}
 	return glass.Glass{
 		Native:  true,
 		Tint:    tk.Background.Alpha(0.55),
@@ -371,10 +367,17 @@ func paneSkin(e ui.Element, c *ui.Context, tk tokens) ui.Element {
 	if !liquid(c) {
 		return raised(e, tk)
 	}
-	if tk.Dark {
-		return raised(e.Background(tk.Background), tk)
-	}
 	return e.Material(paneGlass(tk))
+}
+
+// darkSideGradient is the quiet vertical light on the two sides of the dark
+// Liquid Glass window: a little white at the top that fades toward the
+// bottom, so neither side reads as a flat black slab.
+func darkSideGradient(tk tokens) ui.LinearGradient {
+	return ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+		{Color: ui.RGB(0xff, 0xff, 0xff).Alpha(0.07), At: 0},
+		{Color: ui.RGB(0xff, 0xff, 0xff).Alpha(0.02), At: 1},
+	}}
 }
 
 // themeTokensFor returns the chrome's tokens for one appearance: the neutral

@@ -283,7 +283,12 @@ func (w *workspace) fileFinderDialog(c *ui.Context, tk tokens) {
 			Enter:        &ui.Motion{Y: -10, Scale: 0.98},
 			Exit:         &ui.Motion{Y: -6, Scale: 0.99},
 		})
-		panel = raised(panel.Width(560).Clip().Radius(12).Background(tk.Background), tk)
+		if liquid(c) && tk.Dark {
+			panel = panel.Width(560).Clip().Radius(12).Material(dialogGlass(tk)).
+				Shadow(0, 40, 100, 0, ui.RGB(0, 0, 0).Alpha(0.5))
+		} else {
+			panel = raised(panel.Width(560).Clip().Radius(12).Background(tk.Background), tk)
+		}
 		panel.Children(func() {
 			ui.Column(c).FillWidth().Children(func() {
 				field := ui.Row(c).Height(52).FillWidth().AlignItems(ui.Center).Gap(8).
