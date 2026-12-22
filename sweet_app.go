@@ -1944,7 +1944,7 @@ const (
 	sweetAppReadingFont         = "system-ui, PingFang SC, sans-serif"
 )
 
-func sweetAppMeasure() float32 { return sweetAppReadingSize * 46.7 }
+func sweetAppMeasure() float32 { return sweetAppReadingSize * 56.7 }
 
 const sweetTextShimmerPeriod = 1600 * time.Millisecond
 
@@ -2521,7 +2521,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					})
 				}
 				if strings.TrimSpace(m.Text) != "" {
-					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.6).TextColor(tk.Foreground).Children(func() {
+					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.7).TextColor(tk.Foreground).Children(func() {
 						replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground, reading: true})
 					})
 				}
@@ -2556,9 +2556,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 		ui.Column(c).FillWidth().Margin(0, 0, 26, 0).Children(func() {
 			// Thinking and the turn's elapsed time share one left-aligned line;
-			// the loading dots sit in the answer area, right before the text
-			// about to appear.
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			// the loading dots sit in the answer area right after the latest text.
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 8, 0).Children(func() {
 				sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now())
 				if !a.turnStart.IsZero() {
 					ui.Text(c, sweetElapsed(time.Since(a.turnStart))).FontSize(11.5).
@@ -2567,10 +2566,10 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 			})
 			if hasContent && !m.Collapsed {
 				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
-					reading: true, lineHeight: 1.65, paraGap: 13}, true)
+					reading: true, lineHeight: 1.8, paraGap: 18}, true)
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(4, 0, 6, 0).Children(func() {
-				loading.BouncingDots(c, loading.Options{Size: 12, Color: tk.MutedForeground}).IgnoreInput(true)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+				loading.Eclipse(c, loading.Options{Size: 14, Color: tk.MutedForeground}).IgnoreInput(true)
 			})
 		})
 		return
@@ -2595,7 +2594,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		if hasContent && !m.Collapsed {
 			ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
 			replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
-				reading: true, lineHeight: 1.65, paraGap: 13}, true)
+				reading: true, lineHeight: 1.8, paraGap: 18}, true)
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(10, 0, 0, 0).Children(func() {
 				ui.Spacer(c)
 				w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
@@ -2643,10 +2642,10 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
 			// While the reader is scrolled up from the end, a small centered
-			// button over the editor returns to the bottom and resumes
-			// following the reply.
+			// button floats just above the editor and returns to the bottom,
+			// taking no room from the conversation's layout.
 			if a.scroll.MaxY > 0 && a.scroll.Y < a.scroll.MaxY-0.5 {
-				ui.Row(c).FillWidth().Justify(ui.Center).Margin(0, 0, 8, 0).Children(func() {
+				ui.Row(c).Absolute().Left(0).Right(0).Top(-38).Height(28).Justify(ui.Center).ZIndex(1).Children(func() {
 					b := ui.ButtonBase(c).Width(28).Height(28).Radius(14).Center().
 						Cursor(ui.CursorPointer).Tooltip(locales.SweetAppScrollToBottom()).
 						Label(locales.SweetAppScrollToBottom()).OnClick(func() {
@@ -2706,7 +2705,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						}
 					})
 				}
-				in = ui.TextAreaBase(c, &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
+				in = ui.TextAreaBase(c.Key("sweet-input:"+p.ID), &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
 					Font(family).FontSize(size).LineHeight(1.5).Padding(2, 2).Radius(10).
 					Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
 					TextColor(tk.Foreground)
@@ -2738,6 +2737,12 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						}
 					}
 					if added {
+						// Keep typing after a pasted file or screenshot: the new
+						// attachment row shifts the composer, so the input asks
+						// for the focus again on the next frame.
+						if p.ID == ws.FocusedPane {
+							a.wantFocus = true
+						}
 						w.invalidate()
 					}
 					return added
@@ -2899,9 +2904,21 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			mentionQuery, mentionAt, hasMention := sweetMentionQuery(a.draft)
 			if hasMention && !a.modelOpen && !a.slashOpen && !a.mentionDismissed {
 				if !a.mentionOpen && a.mentionShown {
-					// PopoverBase closed it from an outside click or Escape.
+					// PopoverBase closed it from an outside click or Escape:
+					// drop the trailing @query that opened it.
+					if mentionAt >= 0 && mentionAt <= len(a.draft) {
+						cut := len([]rune(a.draft[:mentionAt]))
+						runes := []rune(a.draft)
+						if cut <= len(runes) {
+							a.draft = strings.TrimRight(string(runes[:cut]), " ")
+						}
+					}
+					if p.ID == ws.FocusedPane {
+						a.wantFocus = true
+					}
 					a.mentionDismissed = true
 					a.mentionShown = false
+					w.invalidate()
 				} else if !a.mentionDismissed {
 					a.mentionOpen = true
 					w.sweetAppMentionPicker(c, tk, a, in, mentionQuery, mentionAt)
@@ -3044,7 +3061,9 @@ func (w *workspace) sweetAppMentionPicker(c *ui.Context, tk tokens, a *sweetApp,
 		}
 	}
 	ui.PopoverBase(c, anchor, &a.mentionOpen, func(panel ui.Element) {
-		panel = panel.Width(420).Padding(6).Clip().Radius(14)
+		// Float above the input box, so the list never covers the editor.
+		panel = panel.Width(420).Padding(6).Clip().Radius(14).
+			AttachTo(anchor, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0)
 		panel = sweetAppSurface(c, panel, tk)
 		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
 		panel.Children(func() {
