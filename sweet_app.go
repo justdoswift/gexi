@@ -2693,8 +2693,8 @@ func sweetShimmerSpans(base, peak ui.Color, label string, now time.Time, size fl
 	return spans
 }
 
-func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time.Time) {
-	spans := sweetShimmerSpans(base, peak, label, now, 12.5, 0)
+func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time.Time, size float32) {
+	spans := sweetShimmerSpans(base, peak, label, now, size, 0)
 	if len(spans) == 0 {
 		return
 	}
@@ -2707,6 +2707,9 @@ func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time
 // not belong in either.
 func sweetAppSurface(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 	if liquid(c) {
+		if tk.Dark {
+			return e.Border(1, tk.Foreground.Alpha(0.10)).Background(tk.Background.MixOklab(tk.Foreground, 0.06))
+		}
 		// The pane's own glass, with the system's rim and no cast shadow:
 		// the warm dialog tint read as a beige-grey slab on white paper, and
 		// a shadow under native glass smears a grey band below it.
@@ -2719,6 +2722,9 @@ func sweetAppSurface(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 // chrome, a lifted paper chip with the app's hairline otherwise.
 func sweetAppChip(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 	if liquid(c) {
+		if tk.Dark {
+			return e.Border(1, tk.Foreground.Alpha(0.15)).Background(tk.Background.MixOklab(tk.Foreground, 0.10))
+		}
 		return e.Material(noticeGlass(tk))
 	}
 	return lit(lifted(e.Background(tk.Background), tk), tk)
@@ -2823,7 +2829,7 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 		a.list.ScrollToEnd()
 		a.toEnd = false
 	}
-	rows := a.transcriptRows()
+	rows := a.transcriptRows(c)
 	lastVisible := len(rows) - 1
 	ui.List(c, &a.list, len(rows), func(i int) {
 		r := rows[i]
@@ -2843,12 +2849,21 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 				Enter:    &ui.Motion{Y: 10, Opacity: 0, Scale: 0.985},
 			})
 		}
+		if r.kind == sweetRowAssistantChunk && r.streaming {
+			row = row.Transition(ui.ElementTransition{
+				Duration: 180 * time.Millisecond,
+				Ease:     ui.EaseOut,
+				Enter:    &ui.Motion{Y: 5, Opacity: 0},
+			})
+		}
 		row.Children(func() {
 			switch r.kind {
 			case sweetRowMessage, sweetRowSteer:
 				w.sweetAppMessage(c, tk, a, r.msg, size, family, false, "", last)
 			case sweetRowStream:
 				w.sweetAppMessage(c, tk, a, r.msg, size, family, true, a.statusText(), last)
+			case sweetRowStreamStatus:
+				w.sweetAppStreamStatus(c, tk, a, a.statusText(), size)
 			case sweetRowAssistantChunk:
 				style := replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
 					reading: true, lineHeight: 1.8, paraGap: 18}
@@ -2878,19 +2893,21 @@ const (
 	sweetRowAssistantChunk
 	sweetRowAssistantFooter
 	sweetRowStream
+	sweetRowStreamStatus
 	sweetRowSteer
 	sweetRowExited
 )
 
 type sweetTranscriptRow struct {
-	kind  sweetTranscriptRowKind
-	msg   *paneMessage
-	chunk replyChunk
+	kind      sweetTranscriptRowKind
+	msg       *paneMessage
+	chunk     replyChunk
+	streaming bool
 }
 
 // transcriptRows flattens messages and long answers' block rows for the
 // virtual List: only the rows in view are built on each scroll frame.
-func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
+func (a *sweetApp) transcriptRows(c *ui.Context) []sweetTranscriptRow {
 	rows := make([]sweetTranscriptRow, 0, len(a.msgs)+4)
 	for i := range a.msgs {
 		m := &a.msgs[i]
@@ -2904,7 +2921,25 @@ func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
 		rows = append(rows, sweetTranscriptRow{kind: sweetRowMessage, msg: m})
 	}
 	if a.busy {
-		rows = append(rows, sweetTranscriptRow{kind: sweetRowStream, msg: &a.stream})
+		shown, revealing := a.revealStreamText(c, a.stream.Text)
+		if revealing {
+			c.After(16 * time.Millisecond)
+		}
+		streamMsg := &a.stream
+		if shown != a.stream.Text {
+			partial := a.stream
+			partial.Text = shown
+			partial.clearCachedDocs()
+			streamMsg = &partial
+		}
+		if chunks := sweetReplyChunks(streamMsg); len(chunks) > 0 {
+			for _, ch := range chunks {
+				rows = append(rows, sweetTranscriptRow{kind: sweetRowAssistantChunk, msg: streamMsg, chunk: ch, streaming: true})
+			}
+			rows = append(rows, sweetTranscriptRow{kind: sweetRowStreamStatus})
+		} else {
+			rows = append(rows, sweetTranscriptRow{kind: sweetRowStream, msg: streamMsg})
+		}
 	}
 	for i := range a.steerMsgs {
 		rows = append(rows, sweetTranscriptRow{kind: sweetRowSteer, msg: &a.steerMsgs[i]})
@@ -2913,6 +2948,15 @@ func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
 		rows = append(rows, sweetTranscriptRow{kind: sweetRowExited})
 	}
 	return rows
+}
+
+// sweetAppElapsedLabel formats a completed turn's duration for the reply
+// footer, e.g. "用时 0.5 秒" / "took 0.5s".
+func sweetAppElapsedLabel(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s %.1f%s", locales.SweetAppUsed(), d.Seconds(), locales.SweetAppSecondsUnit())
 }
 
 // sweetMessageTime formats a message's timestamp: today shows only the
@@ -3292,7 +3336,11 @@ func (w *workspace) sweetAppMessageImage(c *ui.Context, tk tokens, img sweetMess
 		width, height := prev.w*scale, prev.h*scale
 		el := ui.Image(c, prev.src).Width(width).Height(height).MaxWidthPercent(100).Radius(12).Clip().Fit(ui.Contain).IgnoreInput(true)
 		if liquid(c) {
-			el = el.Material(noticeGlass(tk))
+			if tk.Dark {
+				el = el.Border(1, tk.Foreground.Alpha(0.10))
+			} else {
+				el = el.Material(noticeGlass(tk))
+			}
 		}
 		if img.Name != "" {
 			el = el.Tooltip(img.Name)
@@ -3362,7 +3410,7 @@ func (w *workspace) sweetAppAssistantFooterPart(c *ui.Context, tk tokens, a *swe
 			})
 			ub = hoverWash(c, ub, tk)
 			if m.UsageOpen && !ub.Hovered() {
-				if glassChrome() && liquid(c) {
+				if glassChrome() && liquid(c) && !tk.Dark {
 					ub = ub.Material(noticeGlass(tk))
 				} else {
 					ub = ub.Background(tk.Foreground.Alpha(0.07))
@@ -3376,9 +3424,30 @@ func (w *workspace) sweetAppAssistantFooterPart(c *ui.Context, tk tokens, a *swe
 			})
 			w.sweetAppUsagePanel(c, tk, ub, m)
 		}
-		if !m.At.IsZero() {
-			ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
+		if label := sweetAppElapsedLabel(m.Elapsed); label != "" {
+			ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).
 				Margin(0, 0, 0, 8).SingleLine()
+		}
+	})
+}
+
+// sweetAppStreamStatus renders the live thinking line under a streaming
+// reply: the Eclipse mark, shimmering status, and elapsed time.
+func (w *workspace) sweetAppStreamStatus(c *ui.Context, tk tokens, a *sweetApp, status string, size float32) {
+	title := strings.TrimRight(status, "…. ")
+	if title == "" {
+		if a.compacting {
+			title = strings.TrimRight(locales.SweetAppCompacting(), "…. ")
+		} else {
+			title = locales.SweetAppThinking()
+		}
+	}
+	ui.Row(c).Key("sweet-stream-loading").FillWidth().AlignItems(ui.Center).Gap(5).Margin(4, 0, 4, 0).Children(func() {
+		loading.Eclipse(c, loading.Options{Size: 13, Color: tk.MutedForeground}).
+			Label(locales.SweetAppThinking()).IgnoreInput(true)
+		sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now(), size)
+		if elapsed, ok := sweetAppElapsed(a); ok {
+			ui.Text(c, elapsed).FontSize(size).TextColor(tk.MutedForeground).SingleLine()
 		}
 	})
 }
@@ -3427,14 +3496,9 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		})
 		return
 	}
-	doc, _ := m.document()
-	if doc == nil && !streaming {
-		return
-	}
 	if streaming {
-		hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 		ui.Column(c).FillWidth().Children(func() {
-			if hasContent {
+			if strings.TrimSpace(m.Text) != "" {
 				body := ui.Column(c.Key("sweet-stream-body")).FillWidth().
 					Transition(ui.ElementTransition{
 						Duration: 200 * time.Millisecond,
@@ -3442,31 +3506,20 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						Enter:    &ui.Motion{Y: 6, Opacity: 0},
 					})
 				body.Children(func() {
-					shown, revealing := a.revealStreamText(c, m.Text)
-					if revealing {
-						c.After(16 * time.Millisecond)
-					}
 					style := replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
 						reading: true, streaming: true, lineHeight: 1.8, paraGap: 18}
-					if shown == m.Text {
-						sweetAppReplyBody(c, tk, m, style)
-						return
-					}
-					partial := *m
-					partial.Text = shown
-					partial.clearCachedDocs()
-					sweetAppReplyBody(c, tk, &partial, style)
-				})
-			} else {
-				ui.Row(c).Key("sweet-stream-loading").FillWidth().AlignItems(ui.Center).Margin(4, 0, 4, 0).Children(func() {
-					loading.Eclipse(c, loading.Options{Size: 13, Color: tk.MutedForeground}).
-						Label(locales.SweetAppThinking()).IgnoreInput(true)
+					sweetAppReplyBody(c, tk, m, style)
 				})
 			}
+			w.sweetAppStreamStatus(c, tk, a, status, size)
 		})
 		return
 	}
-	hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
+	doc, _ := m.document()
+	if doc == nil {
+		return
+	}
+	hasContent := strings.TrimSpace(m.Text) != ""
 	if last {
 		tail = 0
 	} else {
@@ -3504,7 +3557,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						})
 						ub = hoverWash(c, ub, tk)
 						if m.UsageOpen && !ub.Hovered() {
-							if glassChrome() && liquid(c) {
+							if glassChrome() && liquid(c) && !tk.Dark {
 								ub = ub.Material(noticeGlass(tk))
 							} else {
 								ub = ub.Background(tk.Foreground.Alpha(0.07))
@@ -3518,8 +3571,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						})
 						w.sweetAppUsagePanel(c, tk, ub, m)
 					}
-					if !m.At.IsZero() {
-						ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
+					if label := sweetAppElapsedLabel(m.Elapsed); label != "" {
+						ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).
 							Margin(0, 0, 0, 8).SingleLine()
 					}
 				})
@@ -3543,9 +3596,14 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			if r.W <= 0 || r.H <= 0 {
 				return
 			}
-			if liquid(c) && pt.NativeGlassSupported() {
-				pt.Hole(r, [4]float32{})
-				return
+			if liquid(c) {
+				if tk.Dark {
+					return
+				}
+				if pt.NativeGlassSupported() {
+					pt.Hole(r, [4]float32{})
+					return
+				}
 			}
 			pt.Fill(r, tk.Background, 0)
 		})
@@ -3768,6 +3826,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							})
 						})
 						ui.Spacer(c)
+						w.sweetAppPlanChips(c, tk, a, accent)
 						w.sweetAppIconActionSized(c, tk, "paperclip", locales.SweetAppAttach(), 19, func() {
 							w.pickSweetAttachments(a)
 						})
@@ -3809,7 +3868,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 								icon = sweetSteerIcon
 							}
 						}
-						if glassChrome() && liquid(c) {
+						if glassChrome() && liquid(c) && !tk.Dark {
 							b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
 							if stopping || ready {
 								b = hoverWash(c, b, tk)
@@ -3845,22 +3904,6 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 				card = sweetAppSurface(c, card, tk)
 				if (in.Focused() || a.wantFocus) && !liquid(c) {
 					card = card.Border(1, tk.Foreground.Alpha(0.22))
-				}
-				// The working light belongs to the composer rather than the
-				// Sweet App pane: while a turn, a compaction or a subagent runs it
-				// circles the input card, the one control the user sees the work
-				// land in.
-				if p.working() {
-					still := c.Preferences().ReduceMotion || ws == nil || !ws.appActive.Load()
-					start := p.beamStart
-					card = card.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-						// A paint-only frame keeps the light going without a
-						// rebuild; stop it as soon as the work it marks is over.
-						if p.sweet == nil || (!p.sweet.busy && !p.sweet.compacting && p.subagentCount() == 0) {
-							return
-						}
-						paintBorderBeam(pt, r, tk, 22, pt.Now(), still, start)
-					})
 				}
 			})
 			// The command and mention palettes are popovers anchored to the
@@ -3911,13 +3954,11 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 }
 
 // sweetAppComposerPills lays out the row just above the input card: a queued
-// prompt on the left, the live thinking status in the center, and the plan
-// and subagent badges on the right.
+// prompt on the left and the compaction status in the center.
 func (w *workspace) sweetAppComposerPills(c *ui.Context, tk tokens, a *sweetApp, size float32, family string, accent ui.Color) {
-	status := a.busy || a.compacting
-	plan := len(a.checklist) > 0 || len(a.subagentCalls) > 0
+	compacting := a.compacting
 	pending := a.pendingPrompt != nil
-	if !status && !plan && !pending {
+	if !compacting && !pending {
 		return
 	}
 	ui.Row(c).Key("sweet-composer-pills").FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 6, 2).Children(func() {
@@ -3927,55 +3968,57 @@ func (w *workspace) sweetAppComposerPills(c *ui.Context, tk tokens, a *sweetApp,
 			}
 		})
 		ui.Row(c).Key("sweet-composer-center").Shrink(0).AlignItems(ui.Center).Children(func() {
-			if status {
+			if compacting {
 				w.sweetAppThinkingStatus(c, tk, a, accent)
 			}
 		})
-		ui.Row(c).Key("sweet-composer-right").Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-			if plan {
-				w.sweetAppPlanChips(c, tk, a, accent)
-			}
-		})
+		ui.Row(c).Key("sweet-composer-right").Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {})
 	})
 }
 
-// sweetAppThinkingStatus is the live status: the shimmering status and its
-// elapsed seconds as plain text above the input card.
+// sweetAppThinkingStatus is the compaction status above the input card: the
+// shimmering title and its percentage. The elapsed clock sits beside the
+// speed badge in the bottom toolbar.
 func (w *workspace) sweetAppThinkingStatus(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	if !a.busy && !a.compacting {
+	if !a.compacting {
 		return
 	}
 	pill := ui.Row(c).Key("sweet-thinking-status").Height(24).AlignItems(ui.Center).Gap(5).Shrink(0)
 	pill.Children(func() {
 		title := strings.TrimRight(a.statusText(), "…. ")
 		if title == "" {
-			if a.compacting {
-				title = strings.TrimRight(locales.SweetAppCompacting(), "…. ")
-			} else {
-				title = locales.SweetAppThinking()
-			}
+			title = strings.TrimRight(locales.SweetAppCompacting(), "…. ")
 		}
-		sweetShimmerText(c, tk.MutedForeground, accent, title, time.Now())
-		if a.compacting {
-			if a.compactionPct > 0 {
-				ui.Text(c, fmt.Sprintf("%d%%", a.compactionPct)).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-			}
-			start := a.compactionStarted
-			if start.IsZero() {
-				start = time.Now()
-			}
-			ui.Text(c, sweetElapsed(time.Since(start))).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-		} else {
-			start := a.turnStart
-			if start.IsZero() {
-				start = a.stepStart
-			}
-			if start.IsZero() {
-				start = time.Now()
-			}
-			ui.Text(c, sweetElapsed(time.Since(start))).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+		sweetShimmerText(c, tk.MutedForeground, accent, title, time.Now(), 12.5)
+		if a.compactionPct > 0 {
+			ui.Text(c, fmt.Sprintf("%d%%", a.compactionPct)).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+		}
+		if elapsed, ok := sweetAppElapsed(a); ok {
+			ui.Text(c, elapsed).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 		}
 	})
+}
+
+// sweetAppElapsed reports the live elapsed time on the thinking line while a
+// turn or compaction runs, and in the compaction status above the composer.
+func sweetAppElapsed(a *sweetApp) (string, bool) {
+	if a == nil || (!a.busy && !a.compacting) {
+		return "", false
+	}
+	var start time.Time
+	if a.compacting && !a.compactionStarted.IsZero() {
+		start = a.compactionStarted
+	}
+	if start.IsZero() {
+		start = a.turnStart
+	}
+	if start.IsZero() {
+		start = a.stepStart
+	}
+	if start.IsZero() {
+		return sweetElapsed(0), true
+	}
+	return sweetElapsed(time.Since(start)), true
 }
 
 // sweetAppPlanChips shows the plan and subagent badges in the composer's
@@ -4057,7 +4100,7 @@ func (w *workspace) sweetAppModelButton(c *ui.Context, tk tokens, a *sweetApp, a
 	mbtn = mbtn.Border(1, ui.Transparent)
 	mbtn = hoverWash(c, mbtn, tk)
 	if a.modelOpen && !mbtn.Hovered() {
-		if glassChrome() && liquid(c) {
+		if glassChrome() && liquid(c) && !tk.Dark {
 			mbtn = mbtn.Material(noticeGlass(tk))
 		} else {
 			mbtn = mbtn.Background(tk.Foreground.Alpha(0.07))
@@ -4418,7 +4461,11 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 								row = row.Background(tk.Foreground.Alpha(0.055))
 							}
 							if current && liquid(c) {
-								row = rowSkin(row, c, tk)
+								if tk.Dark {
+									row = row.Border(1, tk.Foreground.Alpha(0.10)).Background(tk.Foreground.Alpha(0.06))
+								} else {
+									row = rowSkin(row, c, tk)
+								}
 							}
 							row.OnClick(func() {
 								if current {
@@ -4458,7 +4505,11 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 							Cursor(ui.CursorPointer).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
 						if selected {
 							if liquid(c) {
-								btn = rowSkin(btn, c, tk)
+								if tk.Dark {
+									btn = btn.Border(1, tk.Foreground.Alpha(0.10)).Background(tk.Foreground.Alpha(0.06))
+								} else {
+									btn = rowSkin(btn, c, tk)
+								}
 							} else {
 								btn = btn.Background(accent)
 							}

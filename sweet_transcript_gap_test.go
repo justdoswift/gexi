@@ -84,13 +84,13 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	// Completed reply: the footer time stays right under the body and the same
 	// compact gap holds above the composer.
 	tester, a = sweetGapTestFixture(t, false)
-	lastAt := time.Date(2021, 2, 3, 4, 5, 0, 0, time.Local)
-	a.msgs[len(a.msgs)-1].At = lastAt
+	a.msgs[len(a.msgs)-1].Elapsed = 2500 * time.Millisecond
 	tester.Frame()
 	tester.Frame()
-	footer, ok := sweetLowestRect(tester, sweetMessageTime(lastAt))
+	footerLabel := sweetAppElapsedLabel(2500 * time.Millisecond)
+	footer, ok := sweetLowestRect(tester, footerLabel)
 	if !ok {
-		t.Fatalf("completed reply footer time not rendered: %q", tester.Texts())
+		t.Fatalf("completed reply footer duration not rendered: %q", tester.Texts())
 	}
 	send, ok := tester.Find("Send")
 	if !ok {

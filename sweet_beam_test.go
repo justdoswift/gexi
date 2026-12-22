@@ -7,9 +7,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestSweetAppBeamRidesComposer checks that the working light belongs to the
-// Sweet App composer card, not the pane's own border.
-func TestSweetAppBeamRidesComposer(t *testing.T) {
+// TestSweetAppComposerHasNoWorkingBeam checks that the Sweet App composer
+// no longer draws the working border beam.
+func TestSweetAppComposerHasNoWorkingBeam(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	w := &workspace{}
 	p := &pane{ID: "sweet-beam", initialDir: t.TempDir(), ws: w}
@@ -27,17 +27,8 @@ func TestSweetAppBeamRidesComposer(t *testing.T) {
 	tester := ui.NewTester(view, 760, 360)
 	tester.Frame()
 	tester.Advance(700 * time.Millisecond)
-	if n := beamColored(tester.Image()); n == 0 {
-		t.Fatal("working Sweet App composer has no beam")
-	}
-
-	// A resting composer carries no light.
-	a.busy = false
-	tester = ui.NewTester(view, 760, 360)
-	tester.Frame()
-	tester.Advance(700 * time.Millisecond)
 	if n := beamColored(tester.Image()); n != 0 {
-		t.Fatalf("resting Sweet App composer kept %d beam pixels", n)
+		t.Fatalf("working Sweet App composer still has %d beam pixels", n)
 	}
 
 	// The pane itself does not paint the beam for a Sweet App pane; the

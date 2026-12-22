@@ -30,7 +30,7 @@ func TestSweetAppTranscriptChunksLongAssistant(t *testing.T) {
 	msgAt := time.Now().Add(-time.Hour)
 	a.msgs = []paneMessage{
 		{FromUser: true, Agent: agentSweet, Text: "请分析", At: msgAt.Add(-time.Minute)},
-		{Agent: agentSweet, Text: b.String(), At: msgAt},
+		{Agent: agentSweet, Text: b.String(), At: msgAt, Elapsed: 3 * time.Second},
 	}
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
@@ -42,7 +42,7 @@ func TestSweetAppTranscriptChunksLongAssistant(t *testing.T) {
 	if tester.HasText("第 0 节") {
 		t.Fatalf("first block was built while far outside the viewport: %q", tester.Texts())
 	}
-	footerTime := sweetMessageTime(msgAt)
+	footerTime := sweetAppElapsedLabel(3 * time.Second)
 	if !tester.HasText(footerTime) {
 		t.Fatalf("reply footer not shown at the end: %q", tester.Texts())
 	}

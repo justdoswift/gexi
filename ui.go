@@ -407,10 +407,20 @@ func (w *workspace) sidebar(c *ui.Context, tk tokens, width float32) {
 		return
 	}
 	c.Key("sidebar")
-	// The sidebar paints no background of its own: the root's surface runs
-	// under it and under the canvas, so the two sides are one backdrop.
-	// Collapsed, it takes no width and the canvas covers the surface.
+	// On Liquid Glass the sidebar carries a faint wash over the window
+	// material: in dark mode a light wash lifts it above the darker pane
+	// paper, as in Rex; in light mode a faint ink wash sets it slightly off
+	// the paper. Flat chrome paints the theme's sidebar tone.
 	side := ui.Column(c).Width(width).FillHeight().Clip().Shrink(0)
+	if liquid(c) {
+		alpha := float32(0.03)
+		if tk.Dark {
+			alpha = 0.10
+		}
+		side = side.Background(tk.Foreground.Alpha(alpha))
+	} else {
+		side = side.Background(tk.Sidebar)
+	}
 	side.Children(func() {
 		w.sidebarHeader(c, tk)
 		// MinHeight(0) lets the body give way under the header: its own
