@@ -1331,14 +1331,14 @@ func (p *pane) paneBeam() bool {
 }
 
 // working reports whether an agent is at work in the pane: a turn its hooks
-// have not ended, a subagent still running, or a title whose spinner still
-// moves. A pane opened or switched mid-turn can miss agent.start; its title
-// still carries the animated spinner while it works, so the session loader
-// does not stop under a running terminal. The sidebar's mark and the pane's
-// beam both read it.
+// have not ended, a subagent still running, a Sweet App compaction in flight,
+// or a title whose spinner still moves. A pane opened or switched mid-turn can
+// miss agent.start; its title still carries the animated spinner while it
+// works, so the session loader does not stop under a running terminal. The
+// sidebar's mark and the pane's beam both read it.
 func (p *pane) working() bool {
 	working := p.subagentCount() > 0 || p.titleWorking() ||
-		p.sweet != nil && p.sweet.busy ||
+		p.sweet != nil && (p.sweet.busy || p.sweet.compacting) ||
 		p.activity != nil && p.activity.State == activityWorking && !p.activityLapsed()
 	if !working {
 		p.beamStart = time.Time{}

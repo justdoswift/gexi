@@ -63,6 +63,7 @@ type piRecord struct {
 	Aborted               bool              `json:"aborted,omitempty"`
 	WillRetry             bool              `json:"willRetry,omitempty"`
 	ErrorMessage          string            `json:"errorMessage,omitempty"`
+	Reason                string            `json:"reason,omitempty"`
 
 	Method     string   `json:"method,omitempty"`
 	Title      string   `json:"title,omitempty"`
