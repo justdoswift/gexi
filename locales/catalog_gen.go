@@ -6474,11 +6474,11 @@ func (msgs Messages) SweetAppThinking() string {
 	return Catalog.Format(msgs.locale, "sweetAppThinking", nil)
 }
 
-// SweetAppRunning says "Running"
+// SweetAppRunning says "Working"
 // in the language the app shows.
 func SweetAppRunning() string { return In(i18n.Locale()).SweetAppRunning() }
 
-// SweetAppRunning says "Running"
+// SweetAppRunning says "Working"
 // in the language of msgs.
 func (msgs Messages) SweetAppRunning() string {
 	return Catalog.Format(msgs.locale, "sweetAppRunning", nil)
@@ -6492,6 +6492,58 @@ func SweetAppCompacting() string { return In(i18n.Locale()).SweetAppCompacting()
 // in the language of msgs.
 func (msgs Messages) SweetAppCompacting() string {
 	return Catalog.Format(msgs.locale, "sweetAppCompacting", nil)
+}
+
+// SweetAppContextCompacted says "Context compacted"
+// in the language the app shows.
+func SweetAppContextCompacted() string { return In(i18n.Locale()).SweetAppContextCompacted() }
+
+// SweetAppContextCompacted says "Context compacted"
+// in the language of msgs.
+func (msgs Messages) SweetAppContextCompacted() string {
+	return Catalog.Format(msgs.locale, "sweetAppContextCompacted", nil)
+}
+
+// SweetAppAutoContextCompacted says "Context auto-compacted"
+// in the language the app shows.
+func SweetAppAutoContextCompacted() string { return In(i18n.Locale()).SweetAppAutoContextCompacted() }
+
+// SweetAppAutoContextCompacted says "Context auto-compacted"
+// in the language of msgs.
+func (msgs Messages) SweetAppAutoContextCompacted() string {
+	return Catalog.Format(msgs.locale, "sweetAppAutoContextCompacted", nil)
+}
+
+// SweetAppContextAlreadyCompacted says "Context already compacted"
+// in the language the app shows.
+func SweetAppContextAlreadyCompacted() string {
+	return In(i18n.Locale()).SweetAppContextAlreadyCompacted()
+}
+
+// SweetAppContextAlreadyCompacted says "Context already compacted"
+// in the language of msgs.
+func (msgs Messages) SweetAppContextAlreadyCompacted() string {
+	return Catalog.Format(msgs.locale, "sweetAppContextAlreadyCompacted", nil)
+}
+
+// SweetAppCompactionFailed says "Compaction failed"
+// in the language the app shows.
+func SweetAppCompactionFailed() string { return In(i18n.Locale()).SweetAppCompactionFailed() }
+
+// SweetAppCompactionFailed says "Compaction failed"
+// in the language of msgs.
+func (msgs Messages) SweetAppCompactionFailed() string {
+	return Catalog.Format(msgs.locale, "sweetAppCompactionFailed", nil)
+}
+
+// SweetAppCompactionCancelled says "Compaction cancelled"
+// in the language the app shows.
+func SweetAppCompactionCancelled() string { return In(i18n.Locale()).SweetAppCompactionCancelled() }
+
+// SweetAppCompactionCancelled says "Compaction cancelled"
+// in the language of msgs.
+func (msgs Messages) SweetAppCompactionCancelled() string {
+	return Catalog.Format(msgs.locale, "sweetAppCompactionCancelled", nil)
 }
 
 // SweetAppStarting says "Starting Sweet…"

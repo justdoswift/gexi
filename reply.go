@@ -79,6 +79,9 @@ type paneMessage struct {
 	Text      string
 	At        time.Time
 	Truncated bool
+	// Notice marks a centered transcript note rather than a chat message,
+	// such as Sweet App's record that the context was compacted.
+	Notice bool
 	// Elapsed is how long the turn that produced an assistant message took,
 	// for the Sweet App pane's completed line. Zero when not measured.
 	Elapsed time.Duration

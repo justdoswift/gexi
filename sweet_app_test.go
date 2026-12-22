@@ -147,8 +147,11 @@ func TestSweetAppEventFlow(t *testing.T) {
 	if len(a.files) != 1 || a.files[0] != "sweet/rpc.go" {
 		t.Fatalf("files = %+v", a.files)
 	}
-	if !strings.Contains(a.status, "edit") || !strings.Contains(a.status, "sweet/rpc.go") {
+	if !strings.Contains(a.status, locales.SweetAppRunning()) || !strings.Contains(a.status, "sweet/rpc.go") {
 		t.Fatalf("status = %q", a.status)
+	}
+	if strings.Contains(a.status, "edit") {
+		t.Fatalf("status leaks the raw tool name: %q", a.status)
 	}
 	a.handle(piRecord{Type: "tool_execution_end", ToolName: "edit"})
 	if strings.Contains(a.status, "edit") {

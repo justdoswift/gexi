@@ -262,9 +262,12 @@ type sweetApp struct {
 	// compacting covers an automatic or manual /compact in flight;
 	// compactionErr remembers the last failure so auto-compaction does not
 	// retry in a loop, matching Sweet's own TUI.
-	compacting    bool
-	compactionErr string
-	pendingPrompt *sweetPendingPrompt
+	compacting        bool
+	compactionErr     string
+	compactionStarted time.Time
+	compactionPct     int
+	compactionAuto    bool
+	pendingPrompt     *sweetPendingPrompt
 
 	scroll ui.ScrollState
 	toEnd  bool
@@ -279,6 +282,9 @@ func (a *sweetApp) transcriptScrollKey() int {
 	n := len(a.msgs)*1315423911 + len(a.steerMsgs)*2654435761 + len(a.stream.Text)*31
 	if a.busy {
 		n += len(a.status)*17 + 1<<20
+	}
+	if a.compacting {
+		n += len(a.status)*17 + 1<<23
 	}
 	if a.exited {
 		n += 1 << 21
@@ -558,7 +564,7 @@ func (a *sweetApp) close() {
 }
 
 func (a *sweetApp) isEmpty() bool {
-	return len(a.msgs) == 0 && a.streaming == "" && a.turnText == "" && !a.busy
+	return len(a.msgs) == 0 && a.streaming == "" && a.turnText == "" && !a.busy && !a.compacting
 }
 
 func (a *sweetApp) checklistCounts() (done, total int) {
@@ -570,11 +576,11 @@ func (a *sweetApp) checklistCounts() (done, total int) {
 	return done, len(a.checklist)
 }
 
-func (a *sweetApp) contextPercent() (int, bool) {
-	if a.contextWindow <= 0 || a.contextTokens <= 0 {
+func sweetContextPercent(tokens, window int) (int, bool) {
+	if window <= 0 || tokens <= 0 {
 		return 0, false
 	}
-	p := (a.contextTokens*100 + a.contextWindow/2) / a.contextWindow
+	p := (tokens*100 + window/2) / window
 	if p < 0 {
 		p = 0
 	}
@@ -582,6 +588,10 @@ func (a *sweetApp) contextPercent() (int, bool) {
 		p = 100
 	}
 	return p, true
+}
+
+func (a *sweetApp) contextPercent() (int, bool) {
+	return sweetContextPercent(a.contextTokens, a.contextWindow)
 }
 
 // autoCompactPercent reads Sweet's own auto-compact threshold from the
@@ -612,21 +622,25 @@ func (a *sweetApp) maybeAutoCompact() bool {
 	if !a.shouldAutoCompact() {
 		return false
 	}
-	a.requestCompaction("")
+	a.requestCompaction("", true)
 	return true
 }
 
 // requestCompaction asks Pi to compact the session in the background.
 // compaction_start/end drive the visible state and release any pending prompt.
-func (a *sweetApp) requestCompaction(args string) {
+func (a *sweetApp) requestCompaction(args string, auto bool) {
 	rpc := a.rpc
 	if rpc == nil {
 		return
 	}
 	w := a.ws
 	gen := a.gen
+	pct, _ := a.contextPercent()
 	a.compacting = true
 	a.compactionErr = ""
+	a.compactionStarted = time.Now()
+	a.compactionPct = pct
+	a.compactionAuto = auto
 	a.contextTokens = 0
 	a.status = locales.SweetAppCompacting()
 	if w != nil {
@@ -679,13 +693,30 @@ func sweetCompactionBenign(reason string) bool {
 	return strings.EqualFold(detail, "already compacted")
 }
 
-// finishCompactionSuccess clears the compacting state and sends a prompt that
-// waited behind the compaction.
-func (a *sweetApp) finishCompactionSuccess() {
+// addTranscriptNotice records an app-level event in the conversation, so a
+// completed or failed compaction stays visible after its status clears.
+func (a *sweetApp) addTranscriptNotice(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	a.msgs = append(a.msgs, paneMessage{Agent: agentSweet, Notice: true, Text: text, At: time.Now()})
+}
+
+// finishCompaction closes a compaction request, records its outcome in the
+// transcript when there is one, and sends a prompt that waited behind it.
+func (a *sweetApp) finishCompaction(note string) {
 	a.compacting = false
 	a.status = ""
 	a.compactionErr = ""
 	a.contextTokens = 0
+	a.compactionStarted = time.Time{}
+	a.compactionPct = 0
+	a.compactionAuto = false
+	if note != "" {
+		a.addTranscriptNotice(note)
+	}
+	a.saveHistory()
 	p := a.pendingPrompt
 	a.pendingPrompt = nil
 	if p != nil {
@@ -695,11 +726,35 @@ func (a *sweetApp) finishCompactionSuccess() {
 	}
 }
 
+// finishCompactionSuccess records the completed compaction in the transcript
+// and sends a prompt that waited behind it. afterPct is the estimated usage
+// after compaction; it is only shown when known.
+func (a *sweetApp) finishCompactionSuccess(afterPct int, hasAfter bool) {
+	label := locales.SweetAppContextCompacted()
+	if a.compactionAuto {
+		label = locales.SweetAppAutoContextCompacted()
+	}
+	if before := a.compactionPct; before > 0 && hasAfter {
+		label = fmt.Sprintf("%s · %d%% → %d%%", label, before, afterPct)
+	}
+	a.finishCompaction(label)
+}
+
+// finishCompactionAlreadyCompacted closes a benign "already compacted"
+// rejection and resumes any prompt that waited behind it.
+func (a *sweetApp) finishCompactionAlreadyCompacted() {
+	a.finishCompaction(locales.SweetAppContextAlreadyCompacted())
+}
+
 // finishCompactionFailure records a terminal failure so auto-compaction does
-// not retry in a loop, and returns any waiting prompt to the composer.
+// not retry in a loop, notes it in the transcript, and returns any waiting
+// prompt to the composer.
 func (a *sweetApp) finishCompactionFailure(reason string, aborted bool) {
 	a.compacting = false
 	a.status = ""
+	a.compactionStarted = time.Time{}
+	a.compactionPct = 0
+	a.compactionAuto = false
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		if aborted {
@@ -709,6 +764,23 @@ func (a *sweetApp) finishCompactionFailure(reason string, aborted bool) {
 		}
 	}
 	a.compactionErr = reason
+	detail := reason
+	lower := strings.ToLower(detail)
+	for _, prefix := range []string{"compaction failed: ", "compaction cancelled: "} {
+		if strings.HasPrefix(lower, prefix) {
+			detail = strings.TrimSpace(detail[len(prefix):])
+			break
+		}
+	}
+	note := locales.SweetAppCompactionFailed()
+	if aborted {
+		note = locales.SweetAppCompactionCancelled()
+	}
+	if detail != "" && !strings.EqualFold(detail, "cancelled") && !strings.EqualFold(detail, "compaction failed") && detail != note {
+		note += " · " + detail
+	}
+	a.addTranscriptNotice(note)
+	a.saveHistory()
 	if a.ws != nil {
 		a.ws.flash(locales.SweetAppError() + reason)
 	}
@@ -1302,7 +1374,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 			a.toggleModelPicker()
 		}
 	case "compact":
-		a.requestCompaction(args)
+		a.requestCompaction(args, false)
 	case "new":
 		rpc := a.rpc
 		if rpc == nil {
@@ -1821,7 +1893,7 @@ func (a *sweetApp) submit(text string) {
 			a.pendingPrompt = &sweetPendingPrompt{text: text, atts: atts, mentions: mentions}
 		}
 		if !a.compacting {
-			a.requestCompaction("")
+			a.requestCompaction("", true)
 		} else if a.ws != nil {
 			a.ws.invalidate()
 		}
@@ -2257,9 +2329,9 @@ func (a *sweetApp) handle(rec piRecord) {
 		}
 		summary := sweetToolSummary(rec.ToolName, rec.Args)
 		if summary != "" {
-			a.status = fmt.Sprintf("%s %s · %s", locales.SweetAppRunning(), rec.ToolName, summary)
+			a.status = fmt.Sprintf("%s · %s", locales.SweetAppRunning(), summary)
 		} else {
-			a.status = fmt.Sprintf("%s %s", locales.SweetAppRunning(), rec.ToolName)
+			a.status = locales.SweetAppRunning()
 		}
 		a.busy = true
 	case "tool_execution_end":
@@ -2310,6 +2382,13 @@ func (a *sweetApp) handle(rec piRecord) {
 			_ = a.rpc.AnswerExtension(rec.ID, map[string]any{"cancelled": true})
 		}
 	case "compaction_start":
+		if !a.compacting || a.compactionStarted.IsZero() {
+			a.compactionStarted = time.Now()
+			a.compactionAuto = rec.Reason != "" && rec.Reason != "manual"
+			if pct, ok := a.contextPercent(); ok {
+				a.compactionPct = pct
+			}
+		}
 		a.compacting = true
 		a.contextTokens = 0
 		a.status = locales.SweetAppCompacting()
@@ -2321,7 +2400,7 @@ func (a *sweetApp) handle(rec piRecord) {
 		msg := strings.TrimSpace(rec.ErrorMessage)
 		if msg != "" || rec.WillRetry {
 			if sweetCompactionBenign(msg) {
-				a.finishCompactionSuccess()
+				a.finishCompactionAlreadyCompacted()
 				return
 			}
 			if msg == "" {
@@ -2330,7 +2409,20 @@ func (a *sweetApp) handle(rec piRecord) {
 			a.finishCompactionFailure(msg, false)
 			return
 		}
-		a.finishCompactionSuccess()
+		var result struct {
+			TokensBefore         int `json:"tokensBefore"`
+			EstimatedTokensAfter int `json:"estimatedTokensAfter"`
+		}
+		if len(rec.Result) > 0 {
+			_ = json.Unmarshal(rec.Result, &result)
+		}
+		if a.compactionPct == 0 {
+			if pct, ok := sweetContextPercent(result.TokensBefore, a.contextWindow); ok {
+				a.compactionPct = pct
+			}
+		}
+		afterPct, hasAfter := sweetContextPercent(result.EstimatedTokensAfter, a.contextWindow)
+		a.finishCompactionSuccess(afterPct, hasAfter)
 	}
 }
 
@@ -2449,7 +2541,7 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	}
 	a.toEnd = false
 	a.scrollKey = key
-	if a.busy {
+	if a.busy || a.compacting {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
 		// shimmer's 80ms cadence (which also keeps the tenths smooth).
@@ -2517,12 +2609,33 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, p 
 				for i := range a.steerMsgs {
 					w.sweetAppMessage(c, tk, a, &a.steerMsgs[i], size, family, false, "")
 				}
+				if a.compacting && !a.busy {
+					w.sweetAppCompactionRow(c, tk, a)
+				}
 				if a.exited {
 					ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
 						ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 					})
 				}
 			})
+		})
+	})
+}
+
+// sweetAppCompactionRow shows a running compaction under the transcript:
+// its spinner, prior usage and elapsed time stay visible while it runs.
+func (w *workspace) sweetAppCompactionRow(c *ui.Context, tk tokens, a *sweetApp) {
+	title := strings.TrimRight(a.statusText(), "…. ")
+	ui.Column(c).FillWidth().Margin(0, 0, 26, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
+			loading.Eclipse(c, loading.Options{Size: 14, Color: tk.MutedForeground}).IgnoreInput(true)
+			sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now())
+			if a.compactionPct > 0 {
+				ui.Text(c, fmt.Sprintf("%d%%", a.compactionPct)).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+			}
+			if !a.compactionStarted.IsZero() {
+				ui.Text(c, sweetElapsed(time.Since(a.compactionStarted))).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+			}
 		})
 	})
 }
@@ -2954,6 +3067,15 @@ func (w *workspace) sweetAppMessageFile(c *ui.Context, tk tokens, file sweetMess
 }
 
 func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, family string, streaming bool, status string) {
+	if m.Notice {
+		ui.Row(c).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(8).Margin(8, 0, 22, 0).Children(func() {
+			ui.Text(c, m.Text).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+			if !m.At.IsZero() {
+				ui.Text(c, sweetMessageTime(m.At)).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+			}
+		})
+		return
+	}
 	if m.FromUser {
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 22, 0).Children(func() {
 			// The user's own message sits on the same liquid surface as the
@@ -3003,9 +3125,9 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		return
 	}
 	if streaming {
-		// While the turn runs its header sits above the accumulating answer:
-		// the live status without the trailing ellipsis (the spinner shows
-		// that it is still going).
+		// The live status and elapsed time share the loading row below the
+		// accumulating answer: the loading indicator leads, then the status
+		// shimmer (without the trailing ellipsis) and the elapsed clock.
 		title := status
 		if title == "" {
 			title = locales.SweetAppThinking()
@@ -3013,21 +3135,17 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		title = strings.TrimRight(title, "…. ")
 		hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 		ui.Column(c).FillWidth().Margin(0, 0, 26, 0).Children(func() {
-			// Thinking and the turn's elapsed time share one left-aligned line;
-			// the loading dots sit in the answer area right after the latest text.
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 8, 0).Children(func() {
+			if hasContent && !m.Collapsed {
+				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+					reading: true, lineHeight: 1.8, paraGap: 18}, true)
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
+				loading.Eclipse(c, loading.Options{Size: 14, Color: tk.MutedForeground}).IgnoreInput(true)
 				sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now())
 				if !a.turnStart.IsZero() {
 					ui.Text(c, sweetElapsed(time.Since(a.turnStart))).FontSize(11.5).
 						TextColor(tk.MutedForeground).SingleLine()
 				}
-			})
-			if hasContent && !m.Collapsed {
-				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
-					reading: true, lineHeight: 1.8, paraGap: 18}, true)
-			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
-				loading.Eclipse(c, loading.Options{Size: 14, Color: tk.MutedForeground}).IgnoreInput(true)
 			})
 		})
 		return
@@ -3233,13 +3351,11 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							}
 						}
 					}
-					if added {
-						// Keep typing after a pasted file or screenshot: the new
-						// attachment row shifts the composer, so the input asks
-						// for the focus again on the next frame.
-						if p.ID == ws.FocusedPane {
-							a.wantFocus = true
-						}
+					// Keep the caret in the input after any paste: a pasted file
+					// or screenshot adds an attachment row above it, and plain
+					// text pasted from another app can leave it unfocused too.
+					if p.ID == ws.FocusedPane {
+						a.wantFocus = true
 						w.invalidate()
 					}
 					return added
@@ -3378,15 +3494,16 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 				card = card.Border(1, tk.Foreground.Alpha(0.22))
 			}
 			// The working light belongs to the composer rather than the
-			// Sweet App pane: while a turn or a subagent runs it circles the
-			// input card, the one control the user sees the work land in.
+			// Sweet App pane: while a turn, a compaction or a subagent runs it
+			// circles the input card, the one control the user sees the work
+			// land in.
 			if p.working() {
 				still := c.Preferences().ReduceMotion || ws == nil || !ws.appActive.Load()
 				start := p.beamStart
 				card = card.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 					// A paint-only frame keeps the light going without a
 					// rebuild; stop it as soon as the work it marks is over.
-					if p.sweet == nil || (!p.sweet.busy && p.subagentCount() == 0) {
+					if p.sweet == nil || (!p.sweet.busy && !p.sweet.compacting && p.subagentCount() == 0) {
 						return
 					}
 					paintBorderBeam(pt, r, tk, 22, pt.Now(), still, start)
