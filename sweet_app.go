@@ -2438,7 +2438,7 @@ func sweetAppAccent(c *ui.Context, tk tokens) ui.Color {
 // column that follows the size. Code blocks stay in the terminal's mono.
 const (
 	sweetAppReadingSize float32 = 15
-	sweetAppReadingFont         = "system-ui, PingFang SC, sans-serif"
+	sweetAppReadingFont         = terminalFont + terminalFallbacks
 )
 
 // sweetAppMeasure is the composer's width cap: the transcript fills the
@@ -2527,7 +2527,7 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a := p.sweet
 	a.ensureStarted()
 	size := sweetAppReadingSize
-	family := sweetAppReadingFont
+	family := w.terminalTextFont().Family
 	if a.busy || a.compacting || a.checklistRunning() {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
