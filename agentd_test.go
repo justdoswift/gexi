@@ -46,7 +46,7 @@ while IFS= read -r line; do
     *'"prompt"'*)
       printf '{"type":"response","id":"%s","command":"prompt","success":true}\n' "$id"
       printf '{"type":"message_start","message":{"role":"assistant"}}\n'
-      printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"A"}}\n'
+      printf '{"type":"message_update","message":{"role":"assistant","content":[{"type":"text","text":"A"}]},"assistantMessageEvent":{"type":"text_delta","delta":"A"}}\n'
       sleep 0.4
       printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"B"}}\n'
       printf '{"type":"agent_settled"}\n' ;;
@@ -102,6 +102,9 @@ func TestAgentdDetachReplayKeepsPiAlive(t *testing.T) {
 	})
 	if first.seq == 0 {
 		t.Fatal("daemon event has no sequence")
+	}
+	if len(first.Message) != 0 {
+		t.Fatalf("daemon forwarded full message_update snapshot: %s", first.Message)
 	}
 	epoch := c1.Epoch()
 	lastSeq := first.seq

@@ -79,6 +79,26 @@ done
 	}
 }
 
+func TestPiClientHandleDropsMessageUpdateSnapshot(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	c := &piClient{events: make(chan piRecord, 4), done: make(chan struct{})}
+	c.handle([]byte(`{"type":"message_update","message":{"role":"assistant","content":[{"type":"text","text":"累计正文"}]},"assistantMessageEvent":{"type":"text_delta","delta":"后续","partial":{"role":"assistant","content":[{"type":"text","text":"累计正文后续"}]}}}`))
+	update := <-c.events
+	if len(update.Message) != 0 {
+		t.Fatalf("message_update kept full message snapshot: %s", update.Message)
+	}
+	if update.AssistantMessageEvent == nil || update.AssistantMessageEvent.Delta != "后续" {
+		t.Fatalf("delta = %+v, want 后续", update.AssistantMessageEvent)
+	}
+	for _, typ := range []string{"message_start", "message_end"} {
+		c.handle([]byte(`{"type":"` + typ + `","message":{"role":"assistant","content":[{"type":"text","text":"最终正文"}]}}`))
+		rec := <-c.events
+		if len(rec.Message) == 0 || !strings.Contains(string(rec.Message), "最终正文") {
+			t.Fatalf("%s lost full message: %s", typ, rec.Message)
+		}
+	}
+}
+
 // TestStartPiClientSessionArgs checks that a pane resumes by explicit session
 // file when it exists, else by the stable session id.
 func TestStartPiClientSessionArgs(t *testing.T) {

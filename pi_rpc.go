@@ -309,6 +309,13 @@ func (c *piClient) handle(line []byte) {
 		return
 	}
 	rec.at = time.Now()
+	// Pi repeats the whole accumulated message (and assistantMessageEvent.
+	// partial, already ignored by piAssistantEvent) on every streaming update.
+	// Sweet App only consumes the delta, so drop that snapshot before agentd
+	// caches or forwards it; message_start/message_end keep their full message.
+	if rec.Type == "message_update" {
+		rec.Message = nil
+	}
 	c.dispatch(rec)
 }
 
