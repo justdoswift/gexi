@@ -1089,7 +1089,7 @@ func replyParagraph(c *ui.Context, tk tokens, source []byte, n ast.Node, base re
 	if style.family != "" {
 		el = el.Font(style.family)
 	}
-	if _, tight := n.Parent().(*ast.ListItem); !tight {
+	if _, tight := n.Parent().(*ast.ListItem); !tight && n.NextSibling() != nil {
 		gap := style.paraGap
 		if gap <= 0 {
 			gap = 8

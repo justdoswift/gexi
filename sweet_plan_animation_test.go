@@ -64,15 +64,18 @@ func TestSweetAppPlanOpenCloseAnimatesSmoothly(t *testing.T) {
 	}
 	planOpen, _ := tester.Find(planLabel)
 	sendOpen, _ := tester.Find(locales.SweetAppSend())
-	if math.Abs(float64(planOpen.Y-planBefore.Y)) > 0.5 || math.Abs(float64(sendOpen.Y-sendBefore.Y)) > 0.5 {
-		t.Fatalf("composer shifted while planning opened: plan %.1f->%.1f send %.1f->%.1f", planBefore.Y, planOpen.Y, sendBefore.Y, sendOpen.Y)
+	if math.Abs(float64(sendOpen.Y-sendBefore.Y)) > 0.5 {
+		t.Fatalf("composer shifted while planning opened: send %.1f->%.1f", sendBefore.Y, sendOpen.Y)
+	}
+	if planOpen.Y >= planBefore.Y-20 {
+		t.Fatalf("plan chip did not ride the growing card top: plan %.1f->%.1f", planBefore.Y, planOpen.Y)
 	}
 
 	a.checklistOpen = false
 	tester.Frame()
 	planCloseStart, _ := tester.Find(planLabel)
-	if math.Abs(float64(planCloseStart.Y-planBefore.Y)) > 0.5 {
-		t.Fatalf("plan chip moved on the first close frame: %.1f -> %.1f", planBefore.Y, planCloseStart.Y)
+	if math.Abs(float64(planCloseStart.Y-planOpen.Y)) > 0.5 {
+		t.Fatalf("plan chip jumped on the first close frame: %.1f -> %.1f", planOpen.Y, planCloseStart.Y)
 	}
 	if _, ok := tester.Find("步骤一"); !ok {
 		t.Fatal("plan block vanished before its close animation started")
