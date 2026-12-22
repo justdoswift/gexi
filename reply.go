@@ -74,12 +74,15 @@ type sweetMessageFile struct {
 // does not throw the log away.
 type paneMessage struct {
 	// FromUser marks the user's own words rather than the agent's answer.
-	FromUser  bool
-	Agent     agentKind
-	Session   string
-	Text      string
-	At        time.Time
-	Truncated bool
+	FromUser bool
+	Agent    agentKind
+	Session  string
+	Text     string
+	// AnswerStart marks where the final answer begins in Text after earlier
+	// assistant progress updates of the same turn; 0 means no divider.
+	AnswerStart int
+	At          time.Time
+	Truncated   bool
 	// Notice marks a centered transcript note rather than a chat message,
 	// such as Sweet App's record that the context was compacted.
 	Notice bool
@@ -102,8 +105,12 @@ type paneMessage struct {
 	Files []sweetMessageFile
 	// doc is the parsed markdown, made when the reader first shows this
 	// message and kept for the frames after it.
-	doc    ast.Node
-	source []byte
+	doc          ast.Node
+	source       []byte
+	beforeDoc    ast.Node
+	beforeSource []byte
+	afterDoc     ast.Node
+	afterSource  []byte
 }
 
 // document parses the message's markdown once.
@@ -116,6 +123,35 @@ func (m *paneMessage) document() (ast.Node, []byte) {
 		m.doc = replyMarkdown.Parser().Parse(text.NewReader(m.source))
 	}
 	return m.doc, m.source
+}
+
+func (m *paneMessage) clearCachedDocs() {
+	if m == nil {
+		return
+	}
+	m.doc, m.source = nil, nil
+	m.beforeDoc, m.beforeSource = nil, nil
+	m.afterDoc, m.afterSource = nil, nil
+}
+
+// splitDocuments parses the progress text and final answer separately when
+// AnswerStart marks a conclusion after earlier progress updates.
+func (m *paneMessage) splitDocuments() (ast.Node, []byte, ast.Node, []byte) {
+	if m == nil || m.AnswerStart <= 0 || m.AnswerStart >= len(m.Text) {
+		return nil, nil, nil, nil
+	}
+	if m.beforeDoc == nil {
+		before := strings.TrimSpace(m.Text[:m.AnswerStart])
+		after := strings.TrimSpace(m.Text[m.AnswerStart:])
+		if before == "" || after == "" {
+			return nil, nil, nil, nil
+		}
+		m.beforeSource = []byte(before)
+		m.beforeDoc = replyMarkdown.Parser().Parse(text.NewReader(m.beforeSource))
+		m.afterSource = []byte(after)
+		m.afterDoc = replyMarkdown.Parser().Parse(text.NewReader(m.afterSource))
+	}
+	return m.beforeDoc, m.beforeSource, m.afterDoc, m.afterSource
 }
 
 var replyMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))

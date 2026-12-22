@@ -149,11 +149,9 @@ func (a *sweetApp) releaseMarkdownCaches() {
 		return
 	}
 	for i := range a.msgs {
-		a.msgs[i].doc = nil
-		a.msgs[i].source = nil
+		a.msgs[i].clearCachedDocs()
 	}
-	a.stream.doc = nil
-	a.stream.source = nil
+	a.stream.clearCachedDocs()
 }
 
 // stop detaches and closes the current Pi process and invalidates callbacks
@@ -172,6 +170,7 @@ func (a *sweetApp) stop() {
 	a.status = ""
 	a.streaming = ""
 	a.turnText = ""
+	a.turnAnswerStart = 0
 	a.stream = paneMessage{Agent: agentSweet}
 	a.toolStarts = nil
 	a.turnStart = time.Time{}

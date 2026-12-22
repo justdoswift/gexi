@@ -207,10 +207,11 @@ type sweetApp struct {
 	sessionName string
 	// turnText accumulates the assistant text of the steps already finished
 	// in the current turn; the turn becomes one reply only when it settles.
-	turnText  string
-	busy      bool
-	status    string
-	turnStart time.Time
+	turnText        string
+	turnAnswerStart int
+	busy            bool
+	status          string
+	turnStart       time.Time
 
 	// Current turn's timing and usage accumulation.
 	turnModelTime  time.Duration
@@ -1385,6 +1386,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				a.stream = paneMessage{Agent: agentSweet}
 				a.streaming = ""
 				a.turnText = ""
+				a.turnAnswerStart = 0
 				a.attachments = nil
 				a.mentions = nil
 				a.checklist = nil
@@ -1941,6 +1943,7 @@ func (a *sweetApp) submit(text string) {
 		a.status = locales.SweetAppThinking()
 		a.streaming = ""
 		a.turnText = ""
+		a.turnAnswerStart = 0
 		a.stream = paneMessage{Agent: agentSweet, At: time.Now()}
 		a.toEnd = true
 		a.wantFocus = true
@@ -2139,11 +2142,12 @@ func (a *sweetApp) finalizeTurn() {
 			SpeedOK:    a.turnSpeedOK,
 			Usage:      u,
 		}
-		msg := paneMessage{Agent: agentSweet, Text: text, At: time.Now(), Elapsed: elapsed, SweetMeta: meta}
+		msg := paneMessage{Agent: agentSweet, Text: text, AnswerStart: a.turnAnswerStart, At: time.Now(), Elapsed: elapsed, SweetMeta: meta}
 		a.msgs = append(a.msgs, msg)
 		a.saveHistory()
 	}
 	a.turnText = ""
+	a.turnAnswerStart = 0
 	a.streaming = ""
 	a.stream = paneMessage{Agent: agentSweet}
 	a.turnStart = time.Time{}
@@ -2201,8 +2205,7 @@ func (a *sweetApp) handle(rec piRecord) {
 				}
 				a.streaming += ev.Delta
 				a.stream.Text = sweetAppendTurnText(a.turnText, a.streaming)
-				a.stream.doc = nil
-				a.stream.source = nil
+				a.stream.clearCachedDocs()
 			}
 		}
 	case "message_end":
@@ -2222,20 +2225,31 @@ func (a *sweetApp) handle(rec piRecord) {
 			return
 		}
 		var b strings.Builder
+		hasToolCall := false
 		for _, c := range msg.Content {
-			if c.Type == "text" {
+			switch c.Type {
+			case "text":
 				b.WriteString(c.Text)
+			case "toolCall", "tool_call", "tool_use":
+				hasToolCall = true
 			}
 		}
 		text := b.String()
 		if strings.TrimSpace(text) == "" {
 			text = a.streaming
 		}
+		conclusion := msg.StopReason == "stop" && !hasToolCall
+		prior := strings.TrimSpace(a.turnText)
 		a.streaming = ""
 		a.turnText = sweetAppendTurnText(a.turnText, text)
+		if conclusion && a.turnAnswerStart == 0 && prior != "" && strings.TrimSpace(text) != "" {
+			if idx := strings.LastIndex(a.turnText, strings.TrimSpace(text)); idx > 0 {
+				a.turnAnswerStart = idx
+			}
+		}
+		a.stream.AnswerStart = a.turnAnswerStart
 		a.stream.Text = a.turnText
-		a.stream.doc = nil
-		a.stream.source = nil
+		a.stream.clearCachedDocs()
 		if msg.Provider != "" {
 			a.turnUsage.Provider = msg.Provider
 		}
@@ -2908,6 +2922,7 @@ func (w *workspace) sweetAppFork(a *sweetApp, m *paneMessage) {
 				}
 				a.streaming = ""
 				a.turnText = ""
+				a.turnAnswerStart = 0
 				a.stream = paneMessage{Agent: agentSweet}
 				if state != nil {
 					if sweetSessionIDValid(state.SessionID) {
@@ -2988,6 +3003,7 @@ func (w *workspace) sweetAppFork(a *sweetApp, m *paneMessage) {
 			}
 			a.streaming = ""
 			a.turnText = ""
+			a.turnAnswerStart = 0
 			a.stream = paneMessage{Agent: agentSweet}
 			a.toEnd = true
 			w.flash(locales.SweetAppForkDone())
@@ -3107,6 +3123,24 @@ func (w *workspace) sweetAppMessageFile(c *ui.Context, tk tokens, file sweetMess
 	})
 }
 
+// sweetAppReplyBody renders a reply's markdown; when AnswerStart marks a
+// final conclusion after earlier progress text, it draws the TUI's dim rule
+// between them.
+func sweetAppReplyBody(c *ui.Context, tk tokens, m *paneMessage, style replyStyle) {
+	beforeDoc, beforeSource, afterDoc, afterSource := m.splitDocuments()
+	if beforeDoc != nil && afterDoc != nil {
+		replyBlocks(c, tk, beforeSource, beforeDoc, style, true)
+		ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.10)).Margin(8, 0, 12, 0)
+		replyBlocks(c, tk, afterSource, afterDoc, style, false)
+		return
+	}
+	doc, source := m.document()
+	if doc == nil {
+		return
+	}
+	replyBlocks(c, tk, source, doc, style, true)
+}
+
 func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, family string, streaming bool, status string) {
 	if m.Notice {
 		ui.Row(c).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(8).Margin(8, 0, 22, 0).Children(func() {
@@ -3161,7 +3195,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		})
 		return
 	}
-	doc, source := m.document()
+	doc, _ := m.document()
 	if doc == nil && !streaming {
 		return
 	}
@@ -3184,8 +3218,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						Enter:    &ui.Motion{Y: 6, Opacity: 0},
 					})
 				body.Children(func() {
-					replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
-						reading: true, streaming: true, lineHeight: 1.8, paraGap: 18}, true)
+					sweetAppReplyBody(c, tk, m, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+						reading: true, streaming: true, lineHeight: 1.8, paraGap: 18})
 				})
 			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
@@ -3226,8 +3260,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 				})
 			body.Children(func() {
 				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
-				replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
-					reading: true, lineHeight: 1.8, paraGap: 18}, true)
+				sweetAppReplyBody(c, tk, m, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+					reading: true, lineHeight: 1.8, paraGap: 18})
 				// One quiet row under the reply, left-aligned with its text:
 				// 24pt actions on a 2pt gap, a compact usage chip, then the time.
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.Start).Gap(2).
