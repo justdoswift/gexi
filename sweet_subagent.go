@@ -471,8 +471,14 @@ func sweetSubagentHasActive(a *sweetApp) bool {
 }
 
 func (w *workspace) sweetAppSubagentPanel(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	panel := ui.Column(c).FillWidth().Gap(8).Padding(0, 0, 12, 0).Margin(0, 0, 4, 0).
+	panel := ui.Column(c.Key("sweet-subagent-panel")).FillWidth().Gap(8).Padding(0, 0, 12, 0).Margin(0, 0, 4, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(tk.Foreground.Alpha(0.08))
+	panel = panel.Transition(ui.ElementTransition{
+		Duration: 220 * time.Millisecond,
+		Ease:     ui.EaseOut,
+		Enter:    &ui.Motion{Collapse: true},
+		Exit:     &ui.Motion{Collapse: true},
+	})
 	panel.Children(func() {
 		for ci := range a.subagentCalls {
 			call := &a.subagentCalls[ci]

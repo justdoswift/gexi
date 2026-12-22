@@ -619,6 +619,7 @@ type replyStyle struct {
 	// terminal grid correction or kern=0, and uses lineHeight and paraGap
 	// when they are set.
 	reading    bool
+	streaming  bool
 	lineHeight float32
 	paraGap    float32
 }
@@ -648,8 +649,21 @@ func replyEmphasisFont(family string) string {
 // that opens a message, which takes the room it needs from the question above
 // rather than from the space between turns.
 func replyBlocks(c *ui.Context, tk tokens, source []byte, n ast.Node, base replyStyle, first bool) {
+	stream := base.streaming
+	base.streaming = false
 	for child := n.FirstChild(); child != nil; child = child.NextSibling() {
-		replyBlock(c, tk, source, child, base, first)
+		if stream {
+			block := ui.Column(c).FillWidth().Transition(ui.ElementTransition{
+				Duration: 180 * time.Millisecond,
+				Ease:     ui.EaseOut,
+				Enter:    &ui.Motion{Y: 5, Opacity: 0},
+			})
+			block.Children(func() {
+				replyBlock(c, tk, source, child, base, first)
+			})
+		} else {
+			replyBlock(c, tk, source, child, base, first)
+		}
 		first = false
 	}
 }

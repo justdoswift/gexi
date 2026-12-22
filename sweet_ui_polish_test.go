@@ -105,11 +105,22 @@ func TestSweetAppChecklistInProgressShimmers(t *testing.T) {
 	p.sweet = newSweetApp(w, p)
 	p.sweet.started = true
 	p.sweet.checklist = []sweetChecklistItem{{Text: "执行步骤", Status: "in_progress"}}
-	p.sweet.checklistOpen = true
+	p.sweet.checklistOpen = false
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
+	p.sweet.checklistOpen = true
+	tester.Frame()
+	tester.Advance(100 * time.Millisecond)
+	tester.Frame()
 	if all := strings.Join(tester.Texts(), ""); !strings.Contains(all, "执行步骤") {
 		t.Fatalf("in-progress plan text missing: %q", all)
+	}
+	p.sweet.checklistOpen = false
+	tester.Frame()
+	tester.Advance(300 * time.Millisecond)
+	tester.Frame()
+	if all := strings.Join(tester.Texts(), ""); strings.Contains(all, "执行步骤") {
+		t.Fatalf("closed plan panel still shown: %q", all)
 	}
 }
