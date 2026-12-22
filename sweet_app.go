@@ -2447,16 +2447,19 @@ func sweetAppAccent(c *ui.Context, tk tokens) ui.Color {
 	return tk.SystemAccent
 }
 
-// Sweet App prose reads as prose, not terminal output: the system's sans
-// (SF Pro Text / PingFang SC) at 15 with a generous leading, and a reading
-// column that follows the size. Code blocks stay in the terminal's mono.
+// Sweet App prose follows the TUI's terminal font at 15 with a generous
+// leading and the same centered reading column geometry. Code blocks stay in
+// the terminal's mono.
 const (
 	sweetAppReadingSize float32 = 15
 	sweetAppReadingFont         = terminalFont + terminalFallbacks
+	// sweetAppPadX is the TUI's two-cell side padding at the reading size.
+	sweetAppPadX float32 = 18
 )
 
-// sweetAppMeasure is the composer's width cap: the transcript fills the
-// pane, but the input keeps the earlier ~850px measure centered under it.
+// sweetAppMeasure is the reading column's width cap: matching TUI's
+// 116-cell centered column on wide panes, while narrow panes keep the side
+// padding.
 func sweetAppMeasure() float32 { return sweetAppReadingSize * 56.7 }
 
 const sweetTextShimmerPeriod = 1600 * time.Millisecond
@@ -2636,45 +2639,47 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 		exitedAt = n
 		n++
 	}
-	ui.List(c, &a.list, n, func(i int) {
-		recent := false
-		switch {
-		case i < len(a.msgs):
-			at := a.msgs[i].At
-			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
-		case streamAt >= 0 && i == streamAt:
-			at := a.stream.At
-			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
-		case i >= steerAt && i < steerAt+len(a.steerMsgs):
-			at := a.steerMsgs[i-steerAt].At
-			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
-		}
-		row := ui.Column(c).FillWidth().Selectable()
-		if recent {
-			row = row.Transition(ui.ElementTransition{
-				Duration: 220 * time.Millisecond,
-				Ease:     ui.EaseOut,
-				Enter:    &ui.Motion{Y: 10, Opacity: 0, Scale: 0.985},
-			})
-		}
-		row.Children(func() {
+	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Center).Children(func() {
+		ui.List(c, &a.list, n, func(i int) {
+			recent := false
 			switch {
 			case i < len(a.msgs):
-				w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
+				at := a.msgs[i].At
+				recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
 			case streamAt >= 0 && i == streamAt:
-				w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
+				at := a.stream.At
+				recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
 			case i >= steerAt && i < steerAt+len(a.steerMsgs):
-				w.sweetAppMessage(c, tk, a, &a.steerMsgs[i-steerAt], size, family, false, "")
-			case compactAt >= 0 && i == compactAt:
-				w.sweetAppCompactionRow(c, tk, a)
-			case exitedAt >= 0 && i == exitedAt:
-				ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
-					ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+				at := a.steerMsgs[i-steerAt].At
+				recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+			}
+			row := ui.Column(c).FillWidth().Selectable()
+			if recent {
+				row = row.Transition(ui.ElementTransition{
+					Duration: 220 * time.Millisecond,
+					Ease:     ui.EaseOut,
+					Enter:    &ui.Motion{Y: 10, Opacity: 0, Scale: 0.985},
 				})
 			}
-		})
-	}).FillWidth().Grow(1).Shrink(1).MinHeight(0).
-		Padding(56, 18, 16, 18)
+			row.Children(func() {
+				switch {
+				case i < len(a.msgs):
+					w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
+				case streamAt >= 0 && i == streamAt:
+					w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
+				case i >= steerAt && i < steerAt+len(a.steerMsgs):
+					w.sweetAppMessage(c, tk, a, &a.steerMsgs[i-steerAt], size, family, false, "")
+				case compactAt >= 0 && i == compactAt:
+					w.sweetAppCompactionRow(c, tk, a)
+				case exitedAt >= 0 && i == exitedAt:
+					ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
+						ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+					})
+				}
+			})
+		}).FillWidth().MaxWidth(sweetAppMeasure()).Grow(1).Shrink(1).MinHeight(0).
+			Padding(56, sweetAppPadX, 16, sweetAppPadX)
+	})
 }
 
 // sweetAppCompactionRow shows a running compaction under the transcript:
@@ -3308,7 +3313,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 
 func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32, family string) {
 	accent := sweetAppAccent(c, tk)
-	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
+	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, sweetAppPadX, 12, sweetAppPadX).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(sweetAppMeasure()).Children(func() {
 			// While the reader is scrolled up from the end, a small centered
 			// button floats just above the editor and returns to the bottom,
