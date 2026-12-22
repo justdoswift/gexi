@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -156,6 +157,9 @@ type sweetConversation struct {
 	Pane  *pane
 	Title string
 	Msgs  []paneMessage
+	// SessionFile is the Pi log of a terminal Sweet session, read only when
+	// that conversation is actually mentioned.
+	SessionFile string
 }
 
 // sweetApp is the state of one native Sweet App pane. Everything in it is
@@ -244,6 +248,29 @@ type sweetApp struct {
 
 	scroll ui.ScrollState
 	toEnd  bool
+	// scrollKey is the transcript content last seen, so the view only follows
+	// the end when something grew and not on every build.
+	scrollKey int
+}
+
+// transcriptScrollKey changes whenever the transcript's content changes
+// enough to move its end: new messages, streaming text or a fold.
+func (a *sweetApp) transcriptScrollKey() int {
+	n := len(a.msgs)*1315423911 + len(a.steerMsgs)*2654435761 + len(a.stream.Text)*31
+	if a.busy {
+		n += len(a.status)*17 + 1<<20
+	}
+	if a.exited {
+		n += 1 << 21
+	}
+	for i := range a.msgs {
+		n += len(a.msgs[i].Text) * 7
+		if a.msgs[i].Collapsed {
+			n += 1 << 22
+		}
+		n += (len(a.msgs[i].Images) + len(a.msgs[i].Files)) * 131
+	}
+	return n
 }
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
@@ -1255,12 +1282,161 @@ func sweetMentionQuery(draft string) (string, int, bool) {
 	return q, i, true
 }
 
-// sweetAppConversations lists the other Sweet App conversations in the
-// workspace that have something to mention.
+// sweetCommandSessionID pulls the session id out of a Sweet terminal
+// command, whether it was given as --session id or --session=id.
+func sweetCommandSessionID(command []string) string {
+	raw, ok := rawCommand(command)
+	if !ok {
+		return ""
+	}
+	fields := strings.Fields(raw)
+	for i, f := range fields {
+		var v string
+		switch {
+		case f == "--session" && i+1 < len(fields):
+			v = fields[i+1]
+		case strings.HasPrefix(f, "--session="):
+			v = strings.TrimPrefix(f, "--session=")
+		default:
+			continue
+		}
+		v = strings.Trim(v, "\"'")
+		if sweetSessionIDValid(v) {
+			return v
+		}
+	}
+	return ""
+}
+
+// sweetSessionFileForPane finds the Pi log of a terminal Sweet session in
+// its working directory's session folder.
+func sweetSessionFileForPane(p *pane) string {
+	if p == nil {
+		return ""
+	}
+	id := sweetCommandSessionID(p.command)
+	if id == "" {
+		return ""
+	}
+	var dirs []string
+	if p.initialDir != "" {
+		dirs = append(dirs, p.initialDir)
+	}
+	if d := p.dir(); d != "" && (len(dirs) == 0 || d != dirs[0]) {
+		dirs = append(dirs, d)
+	}
+	for _, dir := range dirs {
+		sessionsDir := piSessionsDir(dir, piAgentDir())
+		entries, err := os.ReadDir(sessionsDir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), "_"+id+".jsonl") {
+				continue
+			}
+			return filepath.Join(sessionsDir, e.Name())
+		}
+	}
+	return ""
+}
+
+// sweetReadPiTranscript reads the recent text turns of a Pi session log for
+// an @ mention. Only the tail is read so long sessions stay quick, and only
+// the user and assistant prose is kept.
+func sweetReadPiTranscript(path string) []paneMessage {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	const tail = 8 << 20
+	size := st.Size()
+	start := int64(0)
+	if size > tail {
+		start = size - tail
+	}
+	buf := make([]byte, size-start)
+	n, err := f.ReadAt(buf, start)
+	if err != nil && n == 0 {
+		return nil
+	}
+	buf = buf[:n]
+	if start > 0 {
+		i := bytes.IndexByte(buf, '\n')
+		if i < 0 {
+			return nil
+		}
+		buf = buf[i+1:]
+	}
+	var msgs []paneMessage
+	for _, line := range bytes.Split(buf, []byte{'\n'}) {
+		if len(line) == 0 {
+			continue
+		}
+		var rec struct {
+			Type    string `json:"type"`
+			Message struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &rec) != nil || rec.Type != "message" {
+			continue
+		}
+		role := rec.Message.Role
+		if role != "user" && role != "assistant" {
+			continue
+		}
+		var parts []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(rec.Message.Content, &parts) != nil {
+			continue
+		}
+		var b strings.Builder
+		for _, part := range parts {
+			if part.Type != "text" || strings.TrimSpace(part.Text) == "" {
+				continue
+			}
+			if b.Len() > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString(part.Text)
+		}
+		text := strings.TrimSpace(b.String())
+		if text == "" {
+			continue
+		}
+		msgs = append(msgs, paneMessage{FromUser: role == "user", Agent: agentSweet, Text: text})
+		if len(msgs) > 120 {
+			msgs = msgs[len(msgs)-120:]
+		}
+	}
+	return msgs
+}
+
+// sweetAppConversations lists the other Sweet conversations in the
+// workspace that have something to mention: native Sweet App panes and
+// terminal Sweet sessions. Terminal transcripts stay unread until picked.
 func (w *workspace) sweetAppConversations(current *pane) []sweetConversation {
 	var out []sweetConversation
 	if w == nil {
 		return out
+	}
+	shortTitle := func(title string) string {
+		if title == "" {
+			title = locales.NewSweetApp()
+		}
+		if r := []rune(title); len(r) > 28 {
+			title = string(r[:28]) + "…"
+		}
+		return title
 	}
 	for _, pr := range w.Projects {
 		if pr == nil || pr.remote != nil {
@@ -1271,32 +1447,41 @@ func (w *workspace) sweetAppConversations(current *pane) []sweetConversation {
 				continue
 			}
 			for _, p := range ss.Root.panes() {
-				if p == nil || p.sweet == nil || p == current {
+				if p == nil || p == current {
 					continue
 				}
-				msgs := append([]paneMessage(nil), p.sweet.msgs...)
-				if len(msgs) == 0 {
+				if p.sweet != nil {
+					msgs := append([]paneMessage(nil), p.sweet.msgs...)
+					if len(msgs) == 0 {
+						continue
+					}
+					title := ss.Label
+					if title == "" {
+						title = p.Label
+					}
+					if title == "" {
+						for _, m := range msgs {
+							if m.FromUser && strings.TrimSpace(m.Text) != "" {
+								title = strings.Join(strings.Fields(m.Text), " ")
+								break
+							}
+						}
+					}
+					out = append(out, sweetConversation{Pane: p, Title: shortTitle(title), Msgs: msgs})
+					continue
+				}
+				if len(p.command) == 0 || !paneRunsSweet(p.command) {
+					continue
+				}
+				file := sweetSessionFileForPane(p)
+				if file == "" {
 					continue
 				}
 				title := ss.Label
 				if title == "" {
 					title = p.Label
 				}
-				if title == "" {
-					for _, m := range msgs {
-						if m.FromUser && strings.TrimSpace(m.Text) != "" {
-							title = strings.Join(strings.Fields(m.Text), " ")
-							break
-						}
-					}
-				}
-				if title == "" {
-					title = locales.NewSweetApp()
-				}
-				if r := []rune(title); len(r) > 28 {
-					title = string(r[:28]) + "…"
-				}
-				out = append(out, sweetConversation{Pane: p, Title: title, Msgs: msgs})
+				out = append(out, sweetConversation{Pane: p, Title: shortTitle(title), SessionFile: file})
 			}
 		}
 	}
@@ -1314,8 +1499,12 @@ func (w *workspace) sweetAppMentionContext(current *pane, text string) string {
 		if !strings.Contains(text, "@"+cv.Title) {
 			continue
 		}
+		msgs := cv.Msgs
+		if len(msgs) == 0 && cv.SessionFile != "" {
+			msgs = sweetReadPiTranscript(cv.SessionFile)
+		}
 		var b strings.Builder
-		for _, m := range cv.Msgs {
+		for _, m := range msgs {
 			who := locales.SweetAppMentionAssistant()
 			if m.FromUser {
 				who = locales.SweetAppMentionUser()
@@ -1944,7 +2133,8 @@ const (
 	sweetAppReadingFont         = "system-ui, PingFang SC, sans-serif"
 )
 
-func sweetAppMeasure() float32 { return sweetAppReadingSize * 56.7 }
+// sweetAppMeasure was the reading column's width cap; the conversation now
+// fills the pane's available width with its side padding.
 
 const sweetTextShimmerPeriod = 1600 * time.Millisecond
 
@@ -2007,13 +2197,17 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a.ensureStarted()
 	size := sweetAppReadingSize
 	family := sweetAppReadingFont
-	// Follow the end while the view sits at it, or a message just asked to:
-	// the container clamps Y to the new frame's MaxY, and a growing reply or
-	// a newly sent message keeps pulling it down. Scrolling up leaves it.
-	if a.toEnd || a.scroll.Y >= a.scroll.MaxY {
-		a.toEnd = false
+	// Follow the end only when content changed while the view was at the
+	// bottom, or a message just asked to. Requesting the end on every frame
+	// makes the scroll container clamp Y back each layout and marks the window
+	// animating forever, which stutters opening and splitting panes.
+	key := a.transcriptScrollKey()
+	atBottom := a.scroll.MaxY <= 0 || a.scroll.Y >= a.scroll.MaxY-0.5
+	if a.toEnd || (atBottom && key != a.scrollKey) {
 		a.scroll.Y = math.MaxFloat32
 	}
+	a.toEnd = false
+	a.scrollKey = key
 	if a.busy {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
@@ -2071,7 +2265,7 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, p 
 	scroll := ui.Scroll(c.Key("sweet-scroll-" + p.ID)).FillWidth().Grow(1).Shrink(1).MinHeight(0).TrackScroll(&a.scroll)
 	scroll.Children(func() {
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(0, 30, 0, 30).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(sweetAppMeasure()).
+			ui.Column(c).FillWidth().
 				Padding(26, 18, 16, 18).Selectable().Children(func() {
 				for i := range a.msgs {
 					w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
@@ -2638,9 +2832,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 
 func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32, family string) {
 	accent := sweetAppAccent(c, tk)
-	measure := sweetAppMeasure()
 	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(measure).Children(func() {
+		ui.Column(c).FillWidth().Children(func() {
 			// While the reader is scrolled up from the end, a small centered
 			// button floats just above the editor and returns to the bottom,
 			// taking no room from the conversation's layout.
@@ -2657,7 +2850,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					b = pressFeedback(b)
 					b.Children(func() {
 						if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-							ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+							ui.Image(c, src).Width(20).Height(20).IgnoreInput(true)
 						}
 					})
 				})
