@@ -759,6 +759,7 @@ func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
 		return
 	}
 	w.sweetAutoCompactSeen = w.sweetAutoCompactChoice
+	w.maybeAutoCompactSweetApps()
 }
 
 // agentsPage is Settings › Agent: the agents Gexi launches and the one

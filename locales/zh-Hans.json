@@ -665,6 +665,7 @@
   "sweetAppAttach": "上传文件或图片",
   "sweetAppMention": "提及对话",
   "sweetAppAttachRemove": "移除附件",
+  "sweetAppRemoveMention": "移除会话",
   "sweetAppNoConversations": "没有可提及的对话",
   "sweetAppAttachmentFailed": "附件读取失败：",
   "sweetAppAttachImageTag": "图片",

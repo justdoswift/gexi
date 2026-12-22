@@ -1357,8 +1357,22 @@ func hasHan(s string) bool {
 	return false
 }
 
+// replyReadingSpacing is the letter spacing of Sweet App's reading prose:
+// 0.06em, close to the terminal's two-cell CJK advance (1.066em) so Chinese
+// and Latin both keep the airy rhythm of Sweet's TUI.
+func replyReadingSpacing(size float32) float32 {
+	if size <= 0 {
+		size = 13
+	}
+	return size * 0.06
+}
+
 func replyInlineText(c *ui.Context, value string, style replyStyle) {
 	if value == "" {
+		return
+	}
+	if style.reading && !style.code {
+		replyInlineTextRun(c, value, style, replyReadingSpacing(style.size))
 		return
 	}
 	grid := style.code || style.family != "" && !style.reading

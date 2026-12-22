@@ -674,6 +674,7 @@
   "sweetAppAttach": "Attach files or images",
   "sweetAppMention": "Mention a conversation",
   "sweetAppAttachRemove": "Remove attachment",
+  "sweetAppRemoveMention": "Remove conversation",
   "sweetAppNoConversations": "No conversations to mention",
   "sweetAppAttachmentFailed": "Couldn't read attachment: ",
   "sweetAppAttachImageTag": "Image",
