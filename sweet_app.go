@@ -3545,10 +3545,10 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 }
 
 func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	if len(a.checklist) == 0 && len(a.subagentCalls) == 0 && !a.starting {
-		return
-	}
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Margin(10, 0, 0, 0).Children(func() {
+	// The plan and subagent status row sits under the composer. Keep its
+	// height reserved even when empty, so a plan arriving mid-turn does not
+	// lift the input card off the bottom of the pane.
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Height(22).Margin(10, 0, 0, 0).Children(func() {
 		if a.starting {
 			ui.Text(c, locales.SweetAppStarting()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 		}
