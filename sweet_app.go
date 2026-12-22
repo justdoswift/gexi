@@ -2447,13 +2447,17 @@ func sweetAppMeasure() float32 { return sweetAppReadingSize * 56.7 }
 
 const sweetTextShimmerPeriod = 1600 * time.Millisecond
 
+var sweetSendIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><path d="M9 15V4M4.5 8.5 9 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
+var sweetStopIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><rect x="4.5" y="4.5" width="9" height="9" rx="1.8" fill="currentColor"/></svg>`))
+var sweetSendIconMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.16}}
+
 // sweetShimmerText draws a line of status text with a soft highlight that
 // sweeps left to right, matching Sweet's own TUI status shimmer. The peak
 // follows the system accent and the resting colour is the muted foreground.
-func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time.Time) {
+func sweetShimmerSpans(base, peak ui.Color, label string, now time.Time, size float32, weight int) []ui.Span {
 	runes := []rune(label)
 	if len(runes) == 0 {
-		return
+		return nil
 	}
 	period := sweetTextShimmerPeriod.Milliseconds()
 	p := now.UnixMilli() % period
@@ -2470,10 +2474,19 @@ func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time
 			intensity = 1
 		}
 		spans = append(spans, ui.Span{
-			Text:  string(r),
-			Size:  12.5,
-			Color: base.MixOklab(peak, float32(intensity)),
+			Text:   string(r),
+			Size:   size,
+			Weight: weight,
+			Color:  base.MixOklab(peak, float32(intensity)),
 		})
+	}
+	return spans
+}
+
+func sweetShimmerText(c *ui.Context, base, peak ui.Color, label string, now time.Time) {
+	spans := sweetShimmerSpans(base, peak, label, now, 12.5, 0)
+	if len(spans) == 0 {
+		return
 	}
 	ui.RichText(c, spans...)
 }
@@ -2501,12 +2514,21 @@ func sweetAppChip(c *ui.Context, e ui.Element, tk tokens) ui.Element {
 	return lit(lifted(e.Background(tk.Background), tk), tk)
 }
 
+func (a *sweetApp) checklistRunning() bool {
+	for _, it := range a.checklist {
+		if it.Status == "in_progress" {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a := p.sweet
 	a.ensureStarted()
 	size := sweetAppReadingSize
 	family := sweetAppReadingFont
-	if a.busy || a.compacting {
+	if a.busy || a.compacting || a.checklistRunning() {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
 		// shimmer's 80ms cadence (which also keeps the tenths smooth).
@@ -3018,7 +3040,7 @@ func (w *workspace) sweetAppMessageImage(c *ui.Context, tk tokens, img sweetMess
 			scale = 1
 		}
 		width, height := prev.w*scale, prev.h*scale
-		el := ui.Image(c, prev.src).Width(width).Height(height).Radius(12).Fit(ui.Contain).IgnoreInput(true)
+		el := ui.Image(c, prev.src).Width(width).Height(height).MaxWidthPercent(100).Radius(12).Clip().Fit(ui.Contain).IgnoreInput(true)
 		if liquid(c) {
 			el = el.Material(noticeGlass(tk))
 		}
@@ -3067,8 +3089,8 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 22, 0).Children(func() {
 			// The user's own message sits on the same liquid surface as the
 			// composer, with a lifted paper card where glass is off.
-			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8)
-			bubble = sweetAppSurface(c, bubble, tk)
+			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8)
+			bubble = sweetAppSurface(c, bubble, tk).Clip()
 			bubble.Children(func() {
 				if len(m.Images) > 0 {
 					ui.Row(c).Wrap().Gap(6).Children(func() {
@@ -3426,54 +3448,64 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						w.invalidate()
 					})
 					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
-					if a.busy && !ready {
-						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
-							Cursor(ui.CursorPointer).Label(locales.SweetAppStop()).OnClick(a.abort)
-						if glassChrome() && liquid(c) {
-							b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
-							b = hoverWash(c, b, tk)
-						} else {
-							b = b.Border(1, tk.Border).Background(tk.Foreground.Alpha(0.07))
-							if b.Hovered() {
-								b = b.Background(tk.Foreground.Alpha(0.11))
+					stopping := a.busy && !ready
+					label := locales.SweetAppSend()
+					if stopping {
+						label = locales.SweetAppStop()
+					}
+					b := ui.ButtonBase(c.Key("sweet-send")).Width(32).Height(32).Radius(16).Center().
+						Cursor(ui.CursorPointer).Label(label).Disabled(!stopping && !ready).
+						OnClick(func() {
+							if stopping {
+								a.abort()
+								return
 							}
-						}
-						b = pressFeedback(b)
-						b.Children(func() {
-							ui.Box(c).Width(10).Height(10).Radius(2).Background(tk.Foreground)
+							if ready {
+								a.submit(a.draft)
+							}
 						})
-					} else {
-						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
-							Cursor(ui.CursorPointer).Label(locales.SweetAppSend()).Disabled(!ready).
-							OnClick(func() { a.submit(a.draft) })
-						if ready {
-							glyph := ui.RGB(255, 255, 255)
-							if glassChrome() && liquid(c) {
-								b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
-								b = hoverWash(c, b, tk)
-								glyph = accent
-							} else {
-								fill := accent
-								if b.Hovered() {
-									fill = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
-								}
-								b = b.Background(fill)
-							}
-							b = pressFeedback(b)
-							b.Children(func() {
-								ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(glyph)
-							})
-						} else {
-							if liquid(c) {
-								b = b.Material(noticeGlass(tk))
-							} else {
-								b = b.Background(tk.Foreground.Alpha(0.06))
-							}
-							b.Children(func() {
-								ui.Text(c, "↑").FontSize(17).FontWeight(600).TextColor(tk.MutedForeground.Alpha(0.6))
-							})
+					iconColor := tk.MutedForeground.Alpha(0.6)
+					icon := sweetSendIcon
+					if stopping {
+						iconColor = tk.Foreground
+						icon = sweetStopIcon
+					} else if ready {
+						iconColor = ui.RGB(255, 255, 255)
+						if glassChrome() && liquid(c) {
+							iconColor = accent
 						}
 					}
+					if glassChrome() && liquid(c) {
+						b = b.Border(1, ui.Transparent).Material(noticeGlass(tk))
+						if stopping || ready {
+							b = hoverWash(c, b, tk)
+						}
+					} else {
+						border := ui.Transparent
+						bg := tk.Foreground.Alpha(0.06)
+						switch {
+						case stopping:
+							border = tk.Border
+							bg = tk.Foreground.Alpha(0.07)
+							if b.Hovered() {
+								bg = tk.Foreground.Alpha(0.11)
+							}
+						case ready:
+							bg = accent
+							if b.Hovered() {
+								bg = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
+							}
+						}
+						b = b.Border(1, border)
+						b = b.Background(b.AnimateColor("sweetSendBg", bg, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}))
+					}
+					if stopping || ready {
+						b = pressFeedback(b)
+					}
+					b.Children(func() {
+						ui.Icon(c, icon).Width(18).Height(18).TextColor(iconColor).
+							ContentTransition(ui.ContentTransition{Animation: &sweetSendIconMotion})
+					})
 				})
 			})
 			card = sweetAppSurface(c, card, tk)
@@ -3566,9 +3598,7 @@ func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent 
 				w.invalidate()
 			})
 			chip = chip.Border(1, ui.Transparent)
-			if chip.Hovered() {
-				chip = chip.Background(tk.Foreground.Alpha(0.055))
-			}
+			chip = hoverWash(c, chip, tk)
 			chip.Children(func() {
 				ui.Row(c).Width(30).Height(4).Radius(2).Background(tk.Foreground.Alpha(0.12)).Children(func() {
 					if pct > 0 {
@@ -3591,9 +3621,7 @@ func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent 
 				w.invalidate()
 			})
 			chip = chip.Border(1, ui.Transparent)
-			if chip.Hovered() {
-				chip = chip.Background(tk.Foreground.Alpha(0.055))
-			}
+			chip = hoverWash(c, chip, tk)
 			chip.Children(func() {
 				dot := tk.MutedForeground
 				if sweetSubagentHasActive(a) {
@@ -3859,7 +3887,11 @@ func (w *workspace) sweetAppChecklist(c *ui.Context, tk tokens, a *sweetApp, acc
 					ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
 						ui.Box(c).Width(7).Height(7).Radius(4).Background(accent)
 					})
-					ui.Text(c, it.Text).FontSize(12.5).FontWeight(500).TextColor(tk.Foreground).Grow(1).SingleLine()
+					if spans := sweetShimmerSpans(tk.Foreground, accent, it.Text, time.Now(), 12.5, 500); len(spans) > 0 {
+						ui.RichText(c, spans...).Grow(1).SingleLine()
+					} else {
+						ui.Text(c, it.Text).FontSize(12.5).FontWeight(500).TextColor(tk.Foreground).Grow(1).SingleLine()
+					}
 				default:
 					ui.Box(c).Width(15).Height(15).Radius(8).Center().Children(func() {
 						ui.Box(c).Width(7).Height(7).Radius(4).Border(1.5, tk.MutedForeground.Alpha(0.65))
