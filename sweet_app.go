@@ -2453,8 +2453,8 @@ func sweetAppAccent(c *ui.Context, tk tokens) ui.Color {
 const (
 	sweetAppReadingSize float32 = 15
 	sweetAppReadingFont         = terminalFont + terminalFallbacks
-	// sweetAppPadX is the TUI's two-cell side padding at the reading size.
-	sweetAppPadX float32 = 18
+	// sweetAppPadX is the visual side padding matching the TUI's reading column.
+	sweetAppPadX float32 = 50
 )
 
 // sweetAppMeasure is the reading column's width cap: matching TUI's
@@ -2543,8 +2543,9 @@ func (a *sweetApp) checklistRunning() bool {
 func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a := p.sweet
 	a.ensureStarted()
-	size := sweetAppReadingSize
-	family := w.terminalTextFont().Family
+	font := w.terminalTextFont()
+	size := font.Size
+	family := font.Family
 	if a.busy || a.compacting || a.checklistRunning() {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
@@ -2639,47 +2640,45 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 		exitedAt = n
 		n++
 	}
-	ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Center).Children(func() {
-		ui.List(c, &a.list, n, func(i int) {
-			recent := false
+	ui.List(c, &a.list, n, func(i int) {
+		recent := false
+		switch {
+		case i < len(a.msgs):
+			at := a.msgs[i].At
+			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+		case streamAt >= 0 && i == streamAt:
+			at := a.stream.At
+			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+		case i >= steerAt && i < steerAt+len(a.steerMsgs):
+			at := a.steerMsgs[i-steerAt].At
+			recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+		}
+		row := ui.Column(c).FillWidth().Selectable()
+		if recent {
+			row = row.Transition(ui.ElementTransition{
+				Duration: 220 * time.Millisecond,
+				Ease:     ui.EaseOut,
+				Enter:    &ui.Motion{Y: 10, Opacity: 0, Scale: 0.985},
+			})
+		}
+		row.Children(func() {
 			switch {
 			case i < len(a.msgs):
-				at := a.msgs[i].At
-				recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+				w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
 			case streamAt >= 0 && i == streamAt:
-				at := a.stream.At
-				recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
+				w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
 			case i >= steerAt && i < steerAt+len(a.steerMsgs):
-				at := a.steerMsgs[i-steerAt].At
-				recent = !at.IsZero() && time.Since(at) < 800*time.Millisecond
-			}
-			row := ui.Column(c).FillWidth().Selectable()
-			if recent {
-				row = row.Transition(ui.ElementTransition{
-					Duration: 220 * time.Millisecond,
-					Ease:     ui.EaseOut,
-					Enter:    &ui.Motion{Y: 10, Opacity: 0, Scale: 0.985},
+				w.sweetAppMessage(c, tk, a, &a.steerMsgs[i-steerAt], size, family, false, "")
+			case compactAt >= 0 && i == compactAt:
+				w.sweetAppCompactionRow(c, tk, a)
+			case exitedAt >= 0 && i == exitedAt:
+				ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
+					ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 				})
 			}
-			row.Children(func() {
-				switch {
-				case i < len(a.msgs):
-					w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
-				case streamAt >= 0 && i == streamAt:
-					w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
-				case i >= steerAt && i < steerAt+len(a.steerMsgs):
-					w.sweetAppMessage(c, tk, a, &a.steerMsgs[i-steerAt], size, family, false, "")
-				case compactAt >= 0 && i == compactAt:
-					w.sweetAppCompactionRow(c, tk, a)
-				case exitedAt >= 0 && i == exitedAt:
-					ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
-						ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-					})
-				}
-			})
-		}).FillWidth().MaxWidth(sweetAppMeasure()).Grow(1).Shrink(1).MinHeight(0).
-			Padding(56, sweetAppPadX, 16, sweetAppPadX)
-	})
+		})
+	}).FillWidth().Grow(1).Shrink(1).MinHeight(0).
+		Padding(56, sweetAppPadX, 16, sweetAppPadX)
 }
 
 // sweetAppCompactionRow shows a running compaction under the transcript:
