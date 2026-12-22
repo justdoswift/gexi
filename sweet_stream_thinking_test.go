@@ -39,7 +39,7 @@ func TestSweetAppStreamRevealAnimation(t *testing.T) {
 	}
 }
 
-func TestSweetAppTopBarPlacesStatusPlanAndModel(t *testing.T) {
+func TestSweetAppComposerHeaderPlacesStatusPlanAndModel(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	w := &workspace{}
 	p := &pane{ID: "p", initialDir: t.TempDir(), ws: w}
@@ -71,21 +71,26 @@ func TestSweetAppTopBarPlacesStatusPlanAndModel(t *testing.T) {
 	if !ok {
 		t.Fatal("stop button not found")
 	}
-	if plan.Y >= 50 || status.Y >= 50 || model.Y >= 50 {
-		t.Fatalf("top bar items are not at the top: plan.y=%.1f status.y=%.1f model.y=%.1f", plan.Y, status.Y, model.Y)
+	if plan.Y < 500 || status.Y < 500 || model.Y < 500 {
+		t.Fatalf("header items are not inside the input card: plan.y=%.1f status.y=%.1f model.y=%.1f", plan.Y, status.Y, model.Y)
 	}
-	if status.X >= 150 {
-		t.Fatalf("thinking status is not at the top-left: x=%.1f", status.X)
+	if send.Y-(plan.Y+plan.H) < 20 || send.Y-(status.Y+status.H) < 20 || send.Y-(model.Y+model.H) < 20 {
+		t.Fatalf("header items are not above the input toolbar: plan=%.1f status=%.1f model=%.1f send=%.1f", plan.Y+plan.H, status.Y+status.H, model.Y+model.H, send.Y)
+	}
+	if status.X >= 180 {
+		t.Fatalf("thinking status is not at the input's top-left: x=%.1f", status.X)
 	}
 	if center := plan.X + plan.W/2; math.Abs(float64(center-450)) > 45 {
-		t.Fatalf("plan chip is not centered at the top: center=%.1f x=%.1f w=%.1f", center, plan.X, plan.W)
+		t.Fatalf("plan chip is not centered in the input header: center=%.1f x=%.1f w=%.1f", center, plan.X, plan.W)
 	}
 	if model.X < 650 {
-		t.Fatalf("model button is not at the top-right: x=%.1f", model.X)
+		t.Fatalf("model button is not at the input's top-right: x=%.1f", model.X)
 	}
-	if send.Y <= plan.Y+100 {
-		t.Fatalf("composer moved up into the top bar: send.y=%.1f", send.Y)
+	row := plan.Y + plan.H/2
+	if math.Abs(float64(status.Y+status.H/2-row)) > 8 || math.Abs(float64(model.Y+model.H/2-row)) > 8 {
+		t.Fatalf("status/plan/model are not on the input header row: status=%.1f plan=%.1f model=%.1f", status.Y+status.H/2, row, model.Y+model.H/2)
 	}
+
 }
 
 func TestSweetAppModelPickerShowsThinkingLevels(t *testing.T) {
@@ -131,8 +136,12 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	if !ok {
 		t.Fatalf("compaction status not shown: %q", tester.Texts())
 	}
-	if compaction.Y >= 50 || compaction.X >= 150 {
-		t.Fatalf("compaction status is not at the top-left: x=%.1f y=%.1f", compaction.X, compaction.Y)
+	send, ok := tester.Find(locales.SweetAppSend())
+	if !ok {
+		t.Fatalf("send button not found: %q", tester.Texts())
+	}
+	if compaction.Y < 500 || compaction.Y >= send.Y || send.Y-compaction.Y > 150 || compaction.X >= 180 {
+		t.Fatalf("compaction status is not at the input's top-left: x=%.1f y=%.1f send y=%.1f", compaction.X, compaction.Y, send.Y)
 	}
 	if _, ok := tester.Find("71%"); !ok {
 		t.Fatalf("compaction percentage not shown: %q", tester.Texts())
@@ -149,8 +158,12 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	if !ok {
 		t.Fatalf("thinking status not shown: %q", tester.Texts())
 	}
-	if thinking.Y >= 50 {
-		t.Fatalf("thinking status is not in the top bar: y=%.1f", thinking.Y)
+	stop, ok := tester.Find(locales.SweetAppStop())
+	if !ok {
+		t.Fatalf("stop button not found: %q", tester.Texts())
+	}
+	if thinking.Y < 500 || thinking.Y >= stop.Y || stop.Y-thinking.Y > 150 {
+		t.Fatalf("thinking status is not in the input header: y=%.1f stop y=%.1f", thinking.Y, stop.Y)
 	}
 	if math.Abs(float64(compaction.X-thinking.X)) > 1.5 {
 		t.Fatalf("compaction and thinking status are not left-aligned: compaction x=%.1f thinking x=%.1f", compaction.X, thinking.X)
@@ -185,11 +198,11 @@ func TestSweetAppPendingPromptSitsAboveComposer(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found")
 	}
-	if status.Y >= 50 {
-		t.Fatalf("compaction status is not in the top bar: status y=%.1f", status.Y)
+	if status.Y < 500 || status.Y >= send.Y {
+		t.Fatalf("compaction status is not inside the input card: status y=%.1f send y=%.1f", status.Y, send.Y)
 	}
-	if pending.Y >= send.Y || pending.Y <= status.Y+80 {
-		t.Fatalf("pending prompt is not floating above the composer: pending y=%.1f status y=%.1f send y=%.1f", pending.Y, status.Y, send.Y)
+	if pending.Y >= status.Y || pending.Y >= send.Y {
+		t.Fatalf("pending prompt is not floating above the input card: pending y=%.1f status y=%.1f send y=%.1f", pending.Y, status.Y, send.Y)
 	}
 	if center := pending.X + pending.W/2; math.Abs(float64(center-450)) > 40 {
 		t.Fatalf("pending prompt preview is not centered: center=%.1f", center)
@@ -230,8 +243,8 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	if math.Abs(float64(active.Y-idle.Y)) > 0.5 {
 		t.Fatalf("composer moved when status appeared: send y %.1f -> %.1f", idle.Y, active.Y)
 	}
-	if thinking.Y >= 50 || thinking.X >= 150 {
-		t.Fatalf("thinking status is not at the top-left: x=%.1f y=%.1f", thinking.X, thinking.Y)
+	if thinking.Y < 500 || thinking.Y >= active.Y || thinking.X >= 180 {
+		t.Fatalf("thinking status is not at the input's top-left: x=%.1f y=%.1f send y=%.1f", thinking.X, thinking.Y, active.Y)
 	}
 
 	a.busy = false

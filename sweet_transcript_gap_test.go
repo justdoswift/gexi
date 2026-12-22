@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 func sweetGapTestFixture(t *testing.T, busy bool) (*ui.Tester, *sweetApp) {
@@ -71,8 +73,15 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	if !ok {
 		t.Fatal("stop button not found while streaming")
 	}
-	if gap := stop.Y - (last.Y + last.H); gap > 80 {
-		t.Fatalf("streaming reply leaves %.1f DIP blank before composer", gap)
+	header, ok := tester.Find(locales.NewSweetApp())
+	if !ok {
+		t.Fatal("input header not found while streaming")
+	}
+	if gap := header.Y - (last.Y + last.H); gap > 80 {
+		t.Fatalf("streaming reply leaves %.1f DIP blank above the input card", gap)
+	}
+	if gap := stop.Y - (last.Y + last.H); gap > 150 {
+		t.Fatalf("streaming reply leaves %.1f DIP blank before the composer toolbar", gap)
 	}
 
 	// Completed reply: the footer time stays right under the body and the same
@@ -90,7 +99,14 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found when idle")
 	}
-	if gap := send.Y - (footer.Y + footer.H); gap > 80 {
-		t.Fatalf("completed reply leaves %.1f DIP blank before composer", gap)
+	header, ok = tester.Find(locales.NewSweetApp())
+	if !ok {
+		t.Fatal("input header not found when idle")
+	}
+	if gap := header.Y - (footer.Y + footer.H); gap > 80 {
+		t.Fatalf("completed reply leaves %.1f DIP blank above the input card", gap)
+	}
+	if gap := send.Y - (footer.Y + footer.H); gap > 150 {
+		t.Fatalf("completed reply leaves %.1f DIP blank before the composer toolbar", gap)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/justdoswift/gexi/locales"
 )
 
 func TestSweetAppPaneHeaderShowsWorktreeControl(t *testing.T) {
@@ -112,5 +114,39 @@ func TestNewSweetAppSessionOpensProjectDirNotWorktree(t *testing.T) {
 	}
 	if p.initialDir != dir || p.dir() != dir {
 		t.Fatalf("new Sweet App opened in %q, want project dir %q", p.dir(), dir)
+	}
+}
+
+func TestSweetAppComposerHeaderShowsWorktreeControl(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	dir := t.TempDir()
+	w := &workspace{settings: defaultSettings(), prHosts: map[string]bool{dir: true}}
+	p := newSweetAppPane(w, "sweet-wd-header", dir)
+	a := p.sweet
+	a.started = true
+	a.model = "Input Header Model"
+	w.FocusedPane = p.ID
+	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester.Frame()
+	wd, ok := tester.Find("WD")
+	if !ok {
+		t.Fatalf("Sweet App input header has no WD control: %q", tester.Texts())
+	}
+	model, ok := tester.Find(a.model)
+	if !ok {
+		t.Fatalf("Sweet App input header has no model button: %q", tester.Texts())
+	}
+	send, ok := tester.Find(locales.SweetAppSend())
+	if !ok {
+		t.Fatal("send button not found")
+	}
+	if wd.Y < 500 || model.Y < 500 || wd.Y >= send.Y || model.Y >= send.Y {
+		t.Fatalf("WD/model are not inside the input card header: wd.y=%.1f model.y=%.1f send.y=%.1f", wd.Y, model.Y, send.Y)
+	}
+	if wd.X < 500 || model.X < 500 {
+		t.Fatalf("WD/model are not at the input's top-right: wd.x=%.1f model.x=%.1f", wd.X, model.X)
+	}
+	if wd.X+wd.W > model.X+1 {
+		t.Fatalf("WD is not beside the model on the right: wd right=%.1f model x=%.1f", wd.X+wd.W, model.X)
 	}
 }

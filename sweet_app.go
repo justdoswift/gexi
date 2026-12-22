@@ -381,12 +381,16 @@ func (a *sweetApp) agentKey() string {
 // openPiClient attaches to the resident agentd session, falling back to a
 // direct Pi child when the daemon cannot be reached.
 func (a *sweetApp) openPiClient(dir, sessionID, sessionFile string) (*piClient, error) {
+	paneID := ""
+	if a.pane != nil {
+		paneID = a.pane.ID
+	}
 	if key := a.agentKey(); key != "" {
-		if rpc, err := attachAgentdPiClient(dir, key, sessionID, sessionFile, a.agentSeq, a.agentEpoch); err == nil {
+		if rpc, err := attachAgentdPiClient(dir, key, sessionID, sessionFile, a.agentSeq, a.agentEpoch, paneID); err == nil {
 			return rpc, nil
 		}
 	}
-	return startPiClient(dir, sessionID, sessionFile)
+	return startPiClient(dir, sessionID, sessionFile, paneID)
 }
 
 func (a *sweetApp) start() {
@@ -2743,7 +2747,6 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 			w.sweetAppLaunchError(c, tk, a)
 			return
 		}
-		w.sweetAppTopBar(c, tk, a)
 		if a.historyLoading {
 			ui.Row(c).FillWidth().Grow(1).Shrink(1).Center().Children(func() {
 				loading.Eclipse(c, loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
@@ -2806,8 +2809,8 @@ func (w *workspace) sweetAppWelcome(c *ui.Context, tk tokens, a *sweetApp) {
 
 func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, size float32, family string) {
 	a.list.FollowEnd = true
-	// The composer stays measured above the transcript; the top bar already
-	// consumes 36 DIPs, so 20 here lands the first row at y=56 as before.
+	// The composer stays measured above the transcript; its floating card
+	// leaves the sides of the last rows visible.
 	bottomInset := a.composerH
 	if bottomInset < 0 {
 		bottomInset = 0
@@ -2865,7 +2868,7 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 			}
 		})
 	}).FillWidth().Grow(1).Shrink(1).MinHeight(0).
-		Padding(20, sweetAppPadX, bottomInset, sweetAppPadX)
+		Padding(56, sweetAppPadX, bottomInset, sweetAppPadX)
 }
 
 type sweetTranscriptRowKind uint8
@@ -3619,8 +3622,9 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			var card ui.Element
 			frame := ui.Column(c).FillWidth()
 			frame.Children(func() {
-				card = ui.Column(c).FillWidth().Gap(4).Padding(16, 18, 12, 18).Radius(22)
+				card = ui.Column(c).FillWidth().Gap(4).Padding(14, 18, 12, 18).Radius(22)
 				card.Children(func() {
+					w.sweetAppComposerHeader(c, tk, a, accent, p)
 					if a.subagentsOpen && len(a.subagentCalls) > 0 {
 						w.sweetAppSubagentPanel(c, tk, a, accent)
 					}
@@ -3937,12 +3941,14 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 	})
 }
 
-func (w *workspace) sweetAppTopBar(c *ui.Context, tk tokens, a *sweetApp) {
-	accent := sweetAppAccent(c, tk)
-	ui.Row(c).Key("sweet-top-bar").FillWidth().Height(36).Shrink(0).Children(func() {
+// sweetAppComposerHeader is the input card's top line: the live status at
+// left, the plan and subagent badges centered, and the worktree and model
+// controls at right. Living inside the card keeps every one off the border.
+func (w *workspace) sweetAppComposerHeader(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color, p *pane) {
+	ui.Row(c).Key("sweet-composer-header").FillWidth().Height(26).Children(func() {
 		if a.starting || a.busy || a.compacting {
-			status := ui.Row(c).Key("sweet-thinking-status").Absolute().Left(24).Top(0).Height(36).
-				AlignItems(ui.Center).Gap(5).MaxWidthPercent(34)
+			status := ui.Row(c).Key("sweet-thinking-status").Absolute().Left(0).Top(0).Height(26).
+				AlignItems(ui.Center).Gap(5).MaxWidthPercent(36)
 			status.Children(func() {
 				if a.starting && !a.busy && !a.compacting {
 					ui.Text(c, locales.SweetAppStarting()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
@@ -3971,7 +3977,7 @@ func (w *workspace) sweetAppTopBar(c *ui.Context, tk tokens, a *sweetApp) {
 			})
 		}
 		if len(a.checklist) > 0 || len(a.subagentCalls) > 0 {
-			center := ui.Row(c).Key("sweet-plan-bar").Absolute().Left(0).Right(0).Top(0).Height(36).
+			center := ui.Row(c).Key("sweet-plan-bar").Absolute().Left(0).Right(0).Top(0).Height(26).
 				Justify(ui.Center).AlignItems(ui.Center).Gap(6)
 			center.Children(func() {
 				if len(a.checklist) > 0 {
@@ -4032,9 +4038,10 @@ func (w *workspace) sweetAppTopBar(c *ui.Context, tk tokens, a *sweetApp) {
 				}
 			})
 		}
-		right := ui.Row(c).Key("sweet-model-bar").Absolute().Right(24).Top(0).Height(36).
-			AlignItems(ui.Center).MaxWidthPercent(40)
+		right := ui.Row(c).Key("sweet-composer-right").Absolute().Right(0).Top(0).Height(26).
+			AlignItems(ui.Center).Gap(4).MaxWidthPercent(50)
 		right.Children(func() {
+			w.paneWorktreeButton(c, tk, p)
 			model := a.model
 			if model == "" {
 				model = locales.NewSweetApp()
