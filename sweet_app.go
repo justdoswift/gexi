@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/loading"
@@ -179,6 +180,13 @@ type sweetPendingPrompt struct {
 
 // sweetApp is the state of one native Sweet App pane. Everything in it is
 // owned by the main thread; the RPC goroutine posts back through onMain.
+type sweetStreamReveal struct {
+	src   string
+	shown int
+	carry float64
+	last  time.Time
+}
+
 type sweetApp struct {
 	ws   *workspace
 	pane *pane
@@ -197,9 +205,10 @@ type sweetApp struct {
 	// gen invalidates callbacks from an older Pi process after sleep/close.
 	gen uint64
 
-	msgs      []paneMessage
-	stream    paneMessage
-	streaming string
+	msgs         []paneMessage
+	stream       paneMessage
+	streaming    string
+	streamReveal sweetStreamReveal
 	// steerMsgs are user messages sent while the turn is still running. They
 	// show under the streaming answer and move into msgs before the next
 	// assistant step, so the transcript keeps the order the user spoke in.
@@ -242,24 +251,26 @@ type sweetApp struct {
 	focusedOnce                   bool
 	wantFocus                     bool
 
-	checklist     []sweetChecklistItem
-	checklistOpen bool
-	subagentCalls []sweetSubagentCall
-	subagentsOpen bool
-	files         []string
-	fileSet       map[string]bool
-	model         string
-	modelID       string
-	modelProvider string
-	modelVendor   string
-	models        []sweetModel
-	modelOpen     bool
-	modelLoading  bool
-	modelErr      string
-	modelSeq      int
-	modelScroll   ui.ScrollState
-	contextTokens int
-	contextWindow int
+	checklist      []sweetChecklistItem
+	checklistOpen  bool
+	subagentCalls  []sweetSubagentCall
+	subagentsOpen  bool
+	files          []string
+	fileSet        map[string]bool
+	model          string
+	modelID        string
+	modelProvider  string
+	modelVendor    string
+	models         []sweetModel
+	modelOpen      bool
+	modelLoading   bool
+	modelErr       string
+	modelSeq       int
+	modelScroll    ui.ScrollState
+	thinkingLevel  string
+	thinkingLevels []string
+	contextTokens  int
+	contextWindow  int
 	// compacting covers an automatic or manual /compact in flight;
 	// compactionErr remembers the last failure so auto-compaction does not
 	// retry in a loop, matching Sweet's own TUI.
@@ -414,9 +425,10 @@ type sweetPiState struct {
 		Provider      string `json:"provider"`
 		ContextWindow int    `json:"contextWindow"`
 	} `json:"model"`
-	SessionName string `json:"sessionName"`
-	SessionID   string `json:"sessionId"`
-	SessionFile string `json:"sessionFile"`
+	ThinkingLevel string `json:"thinkingLevel"`
+	SessionName   string `json:"sessionName"`
+	SessionID     string `json:"sessionId"`
+	SessionFile   string `json:"sessionFile"`
 }
 
 func fetchSweetPiState(ctx context.Context, rpc *piClient) (*sweetPiState, error) {
@@ -469,6 +481,9 @@ func (a *sweetApp) loadState(gen uint64, rpc *piClient) {
 		a.modelProvider = state.Model.Provider
 		a.modelVendor = vendor
 		a.contextWindow = window
+		if state.ThinkingLevel != "" {
+			a.thinkingLevel = state.ThinkingLevel
+		}
 		a.sessionName = state.SessionName
 		if sweetSessionIDValid(state.SessionID) {
 			a.sessionID = state.SessionID
@@ -1016,6 +1031,19 @@ func (a *sweetApp) toggleModelPicker() {
 				msg = locales.SweetAppNoModels()
 			}
 		}
+		var levels []string
+		if lr, lerr := rpc.Call(ctx, map[string]any{"type": "get_available_thinking_levels"}); lerr == nil && lr.Success {
+			var ld struct {
+				Levels []string `json:"levels"`
+			}
+			if json.Unmarshal(lr.Data, &ld) == nil {
+				levels = ld.Levels
+			}
+		}
+		level := ""
+		if st, serr := fetchSweetPiState(ctx, rpc); serr == nil && st != nil {
+			level = st.ThinkingLevel
+		}
 		if w.win == nil {
 			return
 		}
@@ -1029,6 +1057,12 @@ func (a *sweetApp) toggleModelPicker() {
 				a.modelErr = ""
 			} else if len(a.models) == 0 {
 				a.modelErr = msg
+			}
+			if len(levels) > 0 {
+				a.thinkingLevels = levels
+			}
+			if level != "" {
+				a.thinkingLevel = level
 			}
 			w.invalidate()
 		})
@@ -1383,6 +1417,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				a.streaming = ""
 				a.turnText = ""
 				a.turnAnswerStart = 0
+				a.resetStreamReveal()
 				a.attachments = nil
 				a.mentions = nil
 				a.checklist = nil
@@ -1946,6 +1981,7 @@ func (a *sweetApp) submit(text string) {
 		a.streaming = ""
 		a.turnText = ""
 		a.turnAnswerStart = 0
+		a.resetStreamReveal()
 		a.stream = paneMessage{Agent: agentSweet, At: time.Now()}
 		a.toEnd = true
 		a.wantFocus = true
@@ -2122,6 +2158,7 @@ func sweetAppendTurnText(base, next string) string {
 // finalizeTurn turns everything the turn's assistant steps said into one
 // reply, with the turn's single "Done · took" header and timestamp.
 func (a *sweetApp) finalizeTurn() {
+	a.resetStreamReveal()
 	text := strings.TrimSpace(a.turnText)
 	if text != "" {
 		elapsed := time.Duration(0)
@@ -2157,6 +2194,57 @@ func (a *sweetApp) finalizeTurn() {
 	a.turnSpeed, a.turnSpeedOK = 0, false
 	a.turnUsage = sweetTurnUsage{}
 	a.toolStarts = nil
+}
+
+func (a *sweetApp) resetStreamReveal() { a.streamReveal = sweetStreamReveal{} }
+
+// revealStreamText paces streamed model text like mygo's markdown Reveal:
+// bursts catch up within 250ms, revealing text a little each frame so replies
+// come in smoothly instead of jumping in whole chunks.
+func (a *sweetApp) revealStreamText(c *ui.Context, src string) (string, bool) {
+	if strings.TrimSpace(src) == "" {
+		a.resetStreamReveal()
+		return "", false
+	}
+	r := &a.streamReveal
+	now := c.Now()
+	prefix := r.shown
+	if prefix > len(r.src) {
+		prefix = len(r.src)
+	}
+	if r.shown > len(src) || prefix > 0 && !strings.HasPrefix(src, r.src[:prefix]) {
+		*r = sweetStreamReveal{}
+		prefix = 0
+	}
+	r.src = src
+	target := len(src)
+	if r.shown >= target {
+		return src, false
+	}
+	dt := now.Sub(r.last)
+	if r.last.IsZero() || dt > 100*time.Millisecond || dt < 0 {
+		dt = 16 * time.Millisecond
+	}
+	r.last = now
+	rate := max(float64(target-r.shown)/0.25, 240)
+	r.carry += rate * dt.Seconds()
+	n := int(r.carry)
+	if n <= 0 {
+		return src[:r.shown], true
+	}
+	r.carry -= float64(n)
+	next := min(r.shown+n, target)
+	for next > 0 && next < target && !utf8.RuneStart(src[next]) {
+		next--
+	}
+	if next <= r.shown {
+		next = r.shown + 1
+		for next < target && !utf8.RuneStart(src[next]) {
+			next++
+		}
+	}
+	r.shown = next
+	return src[:r.shown], r.shown < target
 }
 
 // piEventTime returns when a Pi record arrived; direct test records without an
@@ -2480,6 +2568,7 @@ const sweetTextShimmerPeriod = 1600 * time.Millisecond
 var sweetSendIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><path d="M9 15V4M4.5 8.5 9 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 var sweetStopIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><rect x="4.5" y="4.5" width="9" height="9" rx="1.8" fill="currentColor"/></svg>`))
 var sweetSendIconMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.16}}
+var sweetSpeedIconMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.12}}
 
 // sweetShimmerText draws a line of status text with a soft highlight that
 // sweeps left to right, matching Sweet's own TUI status shimmer. The peak
@@ -3176,7 +3265,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 22, 0).Children(func() {
 			// The user's own message sits on the same liquid surface as the
 			// composer, with a lifted paper card where glass is off.
-			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8)
+			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).MinWidth(0).Padding(12, 16).Radius(18).Gap(8)
 			bubble = sweetAppSurface(c, bubble, tk).Clip()
 			bubble.Children(func() {
 				if len(m.Images) > 0 {
@@ -3194,25 +3283,23 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					})
 				}
 				if strings.TrimSpace(m.Text) != "" {
-					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.7).TextColor(tk.Foreground).Children(func() {
+					ui.RichText(c).MinWidth(0).Font(family).FontSize(size).LineHeight(1.7).TextColor(tk.Foreground).Children(func() {
 						replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground, reading: true})
 					})
 				}
+				if !m.At.IsZero() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(2).Children(func() {
+						if strings.TrimSpace(m.Text) != "" {
+							w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
+								mygo.Clipboard.WriteText(m.Text)
+								w.flash(locales.ReplyCopied())
+							})
+						}
+						ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
+							Margin(0, 0, 0, 8).SingleLine()
+					})
+				}
 			})
-			if !m.At.IsZero() {
-				// Same order and rhythm as the reply footer: actions first,
-				// the time at the far right.
-				ui.Row(c).AlignItems(ui.Center).Gap(2).Margin(8, 0, 0, 0).Children(func() {
-					if strings.TrimSpace(m.Text) != "" {
-						w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
-							mygo.Clipboard.WriteText(m.Text)
-							w.flash(locales.ReplyCopied())
-						})
-					}
-					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
-						Margin(0, 0, 0, 8).SingleLine()
-				})
-			}
 		})
 		return
 	}
@@ -3221,14 +3308,6 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		return
 	}
 	if streaming {
-		// The live status and elapsed time share the loading row below the
-		// accumulating answer: the loading indicator leads, then the status
-		// shimmer (without the trailing ellipsis) and the elapsed clock.
-		title := status
-		if title == "" {
-			title = locales.SweetAppThinking()
-		}
-		title = strings.TrimRight(title, "…. ")
 		hasContent := doc != nil && strings.TrimSpace(m.Text) != ""
 		ui.Column(c).FillWidth().Children(func() {
 			if hasContent && !m.Collapsed {
@@ -3239,18 +3318,22 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 						Enter:    &ui.Motion{Y: 6, Opacity: 0},
 					})
 				body.Children(func() {
-					sweetAppReplyBody(c, tk, m, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
-						reading: true, streaming: true, lineHeight: 1.8, paraGap: 18})
+					shown, revealing := a.revealStreamText(c, m.Text)
+					if revealing {
+						c.After(16 * time.Millisecond)
+					}
+					style := replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
+						reading: true, streaming: true, lineHeight: 1.8, paraGap: 18}
+					if shown == m.Text {
+						sweetAppReplyBody(c, tk, m, style)
+						return
+					}
+					partial := *m
+					partial.Text = shown
+					partial.clearCachedDocs()
+					sweetAppReplyBody(c, tk, &partial, style)
 				})
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
-				loading.Eclipse(c, loading.Options{Size: 14, Color: tk.MutedForeground}).IgnoreInput(true)
-				sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now())
-				if !a.turnStart.IsZero() {
-					ui.Text(c, sweetElapsed(time.Since(a.turnStart))).FontSize(11.5).
-						TextColor(tk.MutedForeground).SingleLine()
-				}
-			})
 		})
 		return
 	}
@@ -3359,6 +3442,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					})
 				})
 			}
+			w.sweetAppStatusBar(c, tk, a, accent)
 			var in ui.Element
 			card := ui.Column(c).FillWidth().Gap(4).Padding(16, 18, 12, 18).Radius(22)
 			card.Children(func() {
@@ -3570,7 +3654,8 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						badge = hoverWash(c, badge, tk)
 						badge.Children(func() {
 							if src := iconSource(sweetSpeedIcon(speed, ok), colorHex(color)); src != nil {
-								ui.Image(c, src).Width(19).Height(19).IgnoreInput(true)
+								ui.Image(c, src).Key("sweet-speed-icon").Width(19).Height(19).IgnoreInput(true).
+									ContentTransition(ui.ContentTransition{Animation: &sweetSpeedIconMotion})
 							}
 						})
 					})
@@ -3579,10 +3664,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						w.pickSweetAttachments(a)
 					})
 					w.sweetAppIconActionSized(c, tk, "at", locales.SweetAppMention(), 19, func() {
-						a.slashDismissed, a.mentionDismissed = false, false
-						a.draft += "@"
-						a.wantFocus = true
-						w.invalidate()
+						a.toggleMentionPicker()
 					})
 					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
 					stopping := a.busy && !ready
@@ -3688,7 +3770,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			mentionQuery, mentionAt, hasMention := sweetMentionQuery(a.draft)
 			if hasMention && !a.modelOpen && !a.slashOpen && !a.mentionDismissed {
 				a.mentionOpen = true
-				w.sweetAppMentionPicker(c, tk, a, in, mentionQuery, mentionAt)
+				w.sweetAppMentionPicker(c, tk, a, card, mentionQuery, mentionAt)
 				if !a.mentionOpen {
 					// PopoverBase closed it from an outside click or Escape:
 					// drop the trailing @query that opened it.
@@ -3708,18 +3790,33 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			} else {
 				a.mentionOpen = false
 			}
-			w.sweetAppStats(c, tk, a, accent)
 		})
 	})
 }
 
-func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	// The plan and subagent status row sits under the composer. Keep its
-	// height reserved even when empty, so a plan arriving mid-turn does not
-	// lift the input card off the bottom of the pane.
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Height(22).Margin(10, 0, 0, 0).Children(func() {
-		if a.starting {
-			ui.Text(c, locales.SweetAppStarting()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+func (w *workspace) sweetAppStatusBar(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
+	// The live turn status sits outside and above the input card, the plan
+	// summary is centered on the same line, and subagents stay at the right.
+	// Keep the row's height reserved even when empty so the composer does not
+	// jump as work starts or a plan arrives.
+	ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Justify(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+		if a.starting || a.busy {
+			status := ui.Row(c).Absolute().Left(0).Top(0).Height(22).AlignItems(ui.Center).Gap(6).MaxWidthPercent(45)
+			status.Children(func() {
+				if a.starting && !a.busy {
+					ui.Text(c, locales.SweetAppStarting()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+					return
+				}
+				title := strings.TrimRight(a.statusText(), "…. ")
+				if title == "" {
+					title = locales.SweetAppThinking()
+				}
+				loading.Eclipse(c, loading.Options{Size: 14, Color: tk.MutedForeground}).IgnoreInput(true)
+				sweetShimmerText(c, tk.MutedForeground, accent, title, time.Now())
+				if !a.turnStart.IsZero() {
+					ui.Text(c, sweetElapsed(time.Since(a.turnStart))).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+				}
+			})
 		}
 		if len(a.checklist) > 0 {
 			done, total := a.checklistCounts()
@@ -3755,26 +3852,29 @@ func (w *workspace) sweetAppStats(c *ui.Context, tk tokens, a *sweetApp, accent 
 			})
 		}
 		if len(a.subagentCalls) > 0 {
-			total := sweetSubagentCount(a)
-			label := fmt.Sprintf("%s %d", locales.SweetAppSubagents(), total)
-			chip := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).AlignItems(ui.Center).Gap(6).
-				Cursor(ui.CursorPointer).Label(label).OnClick(func() {
-				a.subagentsOpen = !a.subagentsOpen
-				a.saveHistory()
-				w.invalidate()
-			})
-			chip = chip.Border(1, ui.Transparent)
-			chip = hoverWash(c, chip, tk)
-			chip.Children(func() {
-				dot := tk.MutedForeground
-				if sweetSubagentHasActive(a) {
-					dot = tk.Working
-				}
-				ui.Box(c).Width(6).Height(6).Radius(3).Background(dot)
-				ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-					ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
-				}
+			status := ui.Row(c).Absolute().Right(0).Top(0).Height(22).AlignItems(ui.Center).MaxWidthPercent(35)
+			status.Children(func() {
+				total := sweetSubagentCount(a)
+				label := fmt.Sprintf("%s %d", locales.SweetAppSubagents(), total)
+				chip := ui.ButtonBase(c).Height(22).Padding(0, 6).Radius(6).AlignItems(ui.Center).Gap(6).
+					Cursor(ui.CursorPointer).Label(label).OnClick(func() {
+					a.subagentsOpen = !a.subagentsOpen
+					a.saveHistory()
+					w.invalidate()
+				})
+				chip = chip.Border(1, ui.Transparent)
+				chip = hoverWash(c, chip, tk)
+				chip.Children(func() {
+					dot := tk.MutedForeground
+					if sweetSubagentHasActive(a) {
+						dot = tk.Working
+					}
+					ui.Box(c).Width(6).Height(6).Radius(3).Background(dot)
+					ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+					if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
+						ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
+					}
+				})
 			})
 		}
 	})
@@ -3830,6 +3930,46 @@ func (w *workspace) sweetAppSlashPicker(c *ui.Context, tk tokens, a *sweetApp, a
 			})
 		})
 	})
+}
+
+// toggleMentionPicker toggles the @ mention popup from the composer button:
+// closed shows it (adding a trailing @ when needed), open closes it and
+// drops the trailing @query the same way Escape/outside click does.
+func (a *sweetApp) toggleMentionPicker() {
+	_, at, hasMention := sweetMentionQuery(a.draft)
+	showing := hasMention && !a.mentionDismissed && !a.modelOpen && !a.slashOpen
+	if showing {
+		a.mentionDismissed = true
+		a.mentionOpen = false
+		if at >= 0 && at <= len(a.draft) {
+			cut := len([]rune(a.draft[:at]))
+			runes := []rune(a.draft)
+			if cut <= len(runes) {
+				a.draft = strings.TrimRight(string(runes[:cut]), " ")
+			}
+		}
+		a.wantFocus = true
+		if a.ws != nil {
+			a.ws.invalidate()
+		}
+		return
+	}
+	a.slashDismissed, a.mentionDismissed = false, false
+	a.modelOpen = false
+	a.mentionOpen = false
+	if !hasMention {
+		if a.draft != "" {
+			runes := []rune(a.draft)
+			if r := runes[len(runes)-1]; r != ' ' && r != 10 && r != 9 {
+				a.draft += " "
+			}
+		}
+		a.draft += "@"
+	}
+	a.wantFocus = true
+	if a.ws != nil {
+		a.ws.invalidate()
+	}
 }
 
 // sweetAppMentionPicker lists the other Sweet App conversations matching the
@@ -3907,6 +4047,62 @@ func (w *workspace) sweetAppMentionPicker(c *ui.Context, tk tokens, a *sweetApp,
 	})
 }
 
+func sweetThinkingLevelLabel(level string) string {
+	switch level {
+	case "off":
+		return "关闭"
+	case "minimal":
+		return "最低"
+	case "low":
+		return "低"
+	case "medium":
+		return "中"
+	case "high":
+		return "高"
+	case "xhigh":
+		return "超高"
+	case "max":
+		return "最大"
+	}
+	return level
+}
+
+func (a *sweetApp) chooseThinkingLevel(level string) {
+	if level == "" || level == a.thinkingLevel || a.rpc == nil {
+		return
+	}
+	rpc := a.rpc
+	w := a.ws
+	old := a.thinkingLevel
+	a.thinkingLevel = level
+	if w != nil {
+		w.invalidate()
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		resp, err := rpc.Call(ctx, map[string]any{"type": "set_thinking_level", "level": level})
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		} else if !resp.Success {
+			msg = resp.Error
+		}
+		if w == nil || w.win == nil {
+			return
+		}
+		w.onMain(func() {
+			if msg != "" {
+				if a.thinkingLevel == level {
+					a.thinkingLevel = old
+				}
+				w.flash(locales.SweetAppError() + msg)
+			}
+			w.invalidate()
+		})
+	}()
+}
+
 // sweetAppModelPicker is the list of models Pi can switch to, in a popover
 // anchored to the model button in the composer.
 func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color, anchor ui.Element) {
@@ -3915,6 +4111,33 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 		panel = sweetAppSurface(c, panel, tk)
 		panel = panel.Border(1, tk.Foreground.Alpha(0.10))
 		panel.Children(func() {
+			if len(a.thinkingLevels) > 0 {
+				ui.Column(c).FillWidth().Gap(6).Padding(4, 6).Children(func() {
+					ui.Text(c, "思考强度").FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+					ui.Row(c).FillWidth().Wrap().Gap(4).Children(func() {
+						for _, lv := range a.thinkingLevels {
+							level := lv
+							label := sweetThinkingLevelLabel(level)
+							selected := level == a.thinkingLevel
+							btn := ui.ButtonBase(c).Height(26).Padding(0, 9).Radius(7).AlignItems(ui.Center).
+								Cursor(ui.CursorPointer).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
+							if selected {
+								btn = btn.Background(accent)
+							} else {
+								btn = hoverWash(c, btn, tk)
+							}
+							btn.Children(func() {
+								color := tk.MutedForeground
+								if selected {
+									color = ui.RGB(255, 255, 255)
+								}
+								ui.Text(c, label).FontSize(11.5).TextColor(color).SingleLine()
+							})
+						}
+					})
+				})
+				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(2, 0, 4, 0)
+			}
 			if a.modelLoading {
 				ui.Text(c, locales.SweetAppModels()).FontSize(12).TextColor(tk.MutedForeground).
 					Padding(8, 10).SingleLine()

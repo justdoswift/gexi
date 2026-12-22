@@ -647,7 +647,6 @@ type replyStyle struct {
 	underline bool
 	strike    bool
 	code      bool
-	codeBg    ui.Color
 	// syntax turns on source colouring (chroma for fenced code, semantic
 	// colours for inline code) the way Sweet's own markdown renderer does.
 	syntax bool
@@ -1368,14 +1367,9 @@ func replyInline(c *ui.Context, tk tokens, source []byte, n ast.Node, style repl
 	case *ast.CodeSpan:
 		code := style
 		code.code = true
-		// One step further from the page than a fenced block, and in the
-		// same direction, so code reads as the same material in both
-		// appearances instead of floating on top of the page in dark.
-		code.codeBg = tk.Muted.MixOklab(ui.RGB(0, 0, 0), 0.04)
 		code.size = style.size - 0.5
 		code.color = tk.Foreground
 		if style.syntax {
-			code.codeBg = tk.Foreground.Alpha(0.06)
 			code.color = replyInlineCodeColor(tk, string(n.Text(source)))
 		}
 		replyInlineText(c, string(n.Text(source)), code)
@@ -1559,9 +1553,6 @@ func replyInlineTextRun(c *ui.Context, value string, style replyStyle, spacing f
 	}
 	if style.code {
 		el = el.Font(replyMonoFont)
-		if style.codeBg.A > 0 {
-			el = el.TextBackground(style.codeBg)
-		}
 	}
 	if style.code || style.family != "" && !style.reading {
 		el = el.FontFeatures("kern=0")
