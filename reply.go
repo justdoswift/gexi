@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -925,12 +926,50 @@ type replyCodeSpan struct {
 	italic bool
 }
 
-// replyCodeHighlighted draws one fenced code block with chroma's tokens,
-// keeping the same one-element-per-line layout as the plain path. Unknown
-// languages, or a lexer error, fall back to the plain foreground.
-func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono float32) {
-	style := replySyntaxStyle(tk.Dark)
+type replyCodeCacheKey struct {
+	hash uint64
+	size int
+	lang string
+	dark bool
+}
+
+var replyCodeCache struct {
+	sync.Mutex
+	entries map[replyCodeCacheKey][][]replyCodeSpan
+}
+
+func replyCodeHash(s string) uint64 {
+	h := uint64(14695981039346656037)
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return h
+}
+
+// replyCachedCodeLines tokenises one fenced block once per (language, dark)
+// and caches its coloured lines. The transcript keeps these lines across
+// frames and reuses them while scrolling or typing in the composer.
+func replyCachedCodeLines(value, language string, dark bool) [][]replyCodeSpan {
 	lang := strings.TrimSpace(strings.ToLower(language))
+	if lang == "" {
+		return nil
+	}
+	style := replySyntaxStyle(dark)
+	if style == nil {
+		return nil
+	}
+	lexer := lexers.Get(lang)
+	if lexer == nil {
+		return nil
+	}
+	key := replyCodeCacheKey{hash: replyCodeHash(value), size: len(value), lang: lang, dark: dark}
+	replyCodeCache.Lock()
+	if lines, ok := replyCodeCache.entries[key]; ok {
+		replyCodeCache.Unlock()
+		return lines
+	}
+	replyCodeCache.Unlock()
 	var lines [][]replyCodeSpan
 	cur := []replyCodeSpan{}
 	push := func(text string, col ui.Color, weight int, italic bool) {
@@ -948,31 +987,53 @@ func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono
 			cur = append(cur, replyCodeSpan{text: part, color: col, weight: weight, italic: italic})
 		}
 	}
-	if lang != "" && style != nil {
-		if lexer := lexers.Get(lang); lexer != nil {
-			if toks, err := chroma.Tokenise(chroma.Coalesce(lexer), nil, value); err == nil && len(toks) > 0 {
-				for _, tok := range toks {
-					if tok.Value == "" {
-						continue
-					}
-					entry := style.Get(tok.Type)
-					col := tk.Foreground
-					if entry.Colour.IsSet() {
-						col = ui.RGB(entry.Colour.Red(), entry.Colour.Green(), entry.Colour.Blue())
-					}
-					weight := 0
-					if entry.Bold == chroma.Yes {
-						weight = 600
-					}
-					push(tok.Value, col, weight, entry.Italic == chroma.Yes)
-				}
+	toks, err := chroma.Tokenise(chroma.Coalesce(lexer), nil, value)
+	if err != nil || len(toks) == 0 {
+		return nil
+	}
+	for _, tok := range toks {
+		if tok.Value == "" {
+			continue
+		}
+		entry := style.Get(tok.Type)
+		col := ui.Color{}
+		if entry.Colour.IsSet() {
+			col = ui.RGB(entry.Colour.Red(), entry.Colour.Green(), entry.Colour.Blue())
+		}
+		weight := 0
+		if entry.Bold == chroma.Yes {
+			weight = 600
+		}
+		push(tok.Value, col, weight, entry.Italic == chroma.Yes)
+	}
+	if len(lines) == 0 && len(cur) == 0 {
+		return nil
+	}
+	lines = append(lines, cur)
+	replyCodeCache.Lock()
+	if replyCodeCache.entries == nil || len(replyCodeCache.entries) >= 256 {
+		replyCodeCache.entries = map[replyCodeCacheKey][][]replyCodeSpan{}
+	}
+	replyCodeCache.entries[key] = lines
+	replyCodeCache.Unlock()
+	return lines
+}
+
+// replyCodeHighlighted draws one fenced code block with chroma's tokens,
+// keeping the same one-element-per-line layout as the plain path. Unknown
+// languages, or a lexer error, fall back to the plain foreground.
+func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono float32) {
+	lines := replyCachedCodeLines(value, language, tk.Dark)
+	if len(lines) == 0 {
+		lines = make([][]replyCodeSpan, 0, strings.Count(value, "\n")+1)
+		for _, part := range strings.Split(value, "\n") {
+			if part == "" {
+				lines = append(lines, nil)
+			} else {
+				lines = append(lines, []replyCodeSpan{{text: part}})
 			}
 		}
 	}
-	if len(lines) == 0 && len(cur) == 0 {
-		push(value, tk.Foreground, 0, false)
-	}
-	lines = append(lines, cur)
 	lineH := mono * 1.5
 	for _, line := range lines {
 		if len(line) == 0 {
@@ -987,9 +1048,13 @@ func replyCodeHighlighted(c *ui.Context, tk tokens, value, language string, mono
 			if sp.weight >= 600 {
 				font = replyEmphasisFont(font)
 			}
+			col := sp.color
+			if col.A == 0 {
+				col = tk.Foreground
+			}
 			spans = append(spans, ui.Span{
 				Text: sp.text, Font: font, Size: mono,
-				Color: sp.color, Weight: sp.weight, Italic: sp.italic,
+				Color: col, Weight: sp.weight, Italic: sp.italic,
 			})
 		}
 		ui.RichText(c, spans...).FixedLineHeight(lineH)

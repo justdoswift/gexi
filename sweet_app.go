@@ -269,34 +269,10 @@ type sweetApp struct {
 	compactionAuto    bool
 	pendingPrompt     *sweetPendingPrompt
 
-	scroll ui.ScrollState
-	toEnd  bool
-	// scrollKey is the transcript content last seen, so the view only follows
-	// the end when something grew and not on every build.
-	scrollKey int
-}
-
-// transcriptScrollKey changes whenever the transcript's content changes
-// enough to move its end: new messages, streaming text or a fold.
-func (a *sweetApp) transcriptScrollKey() int {
-	n := len(a.msgs)*1315423911 + len(a.steerMsgs)*2654435761 + len(a.stream.Text)*31
-	if a.busy {
-		n += len(a.status)*17 + 1<<20
-	}
-	if a.compacting {
-		n += len(a.status)*17 + 1<<23
-	}
-	if a.exited {
-		n += 1 << 21
-	}
-	for i := range a.msgs {
-		n += len(a.msgs[i].Text) * 7
-		if a.msgs[i].Collapsed {
-			n += 1 << 22
-		}
-		n += (len(a.msgs[i].Images) + len(a.msgs[i].Files)) * 131
-	}
-	return n
+	list           ui.ListState
+	listReady      bool
+	toEnd          bool
+	historyLoading bool
 }
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
@@ -352,7 +328,7 @@ func (w *workspace) newSweetAppSession(pr *project) {
 }
 
 func (a *sweetApp) ensureStarted() {
-	if a == nil || a.started || a.starting || a.exited {
+	if a == nil || a.started || a.starting || a.exited || a.historyLoading {
 		return
 	}
 	// A tester frame has no window: the view is drawn from state alone.
@@ -363,7 +339,7 @@ func (a *sweetApp) ensureStarted() {
 }
 
 func (a *sweetApp) start() {
-	if a == nil || a.starting || a.started {
+	if a == nil || a.starting || a.started || a.historyLoading {
 		return
 	}
 	if a.rpc != nil {
@@ -2530,17 +2506,6 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 	a.ensureStarted()
 	size := sweetAppReadingSize
 	family := sweetAppReadingFont
-	// Follow the end only when content changed while the view was at the
-	// bottom, or a message just asked to. Requesting the end on every frame
-	// makes the scroll container clamp Y back each layout and marks the window
-	// animating forever, which stutters opening and splitting panes.
-	key := a.transcriptScrollKey()
-	atBottom := a.scroll.MaxY <= 0 || a.scroll.Y >= a.scroll.MaxY-0.5
-	if a.toEnd || (atBottom && key != a.scrollKey) {
-		a.scroll.Y = math.MaxFloat32
-	}
-	a.toEnd = false
-	a.scrollKey = key
 	if a.busy || a.compacting {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
@@ -2553,13 +2518,20 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 			w.sweetAppLaunchError(c, tk, a)
 			return
 		}
-		if a.isEmpty() {
+		if a.historyLoading {
+			ui.Row(c).FillWidth().Grow(1).Shrink(1).Center().Children(func() {
+				loading.Eclipse(c, loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
+			})
+		} else if a.isEmpty() {
 			w.sweetAppWelcome(c, tk, a)
 		} else {
-			w.sweetAppTranscript(c, tk, a, p, size, family)
+			w.sweetAppTranscript(c, tk, a, size, family)
 		}
 		w.sweetAppComposer(c, tk, a, p, w, size, family)
 	})
+	if !a.historyLoading && !a.isEmpty() {
+		a.listReady = true
+	}
 	return col
 }
 
@@ -2594,32 +2566,47 @@ func (w *workspace) sweetAppWelcome(c *ui.Context, tk tokens, a *sweetApp) {
 	})
 }
 
-func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, p *pane, size float32, family string) {
-	scroll := ui.Scroll(c.Key("sweet-scroll-" + p.ID)).FillWidth().Grow(1).Shrink(1).MinHeight(0).TrackScroll(&a.scroll)
-	scroll.Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(0, 30, 0, 30).Children(func() {
-			ui.Column(c).FillWidth().
-				Padding(26, 18, 16, 18).Selectable().Children(func() {
-				for i := range a.msgs {
-					w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
-				}
-				if a.busy {
-					w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
-				}
-				for i := range a.steerMsgs {
-					w.sweetAppMessage(c, tk, a, &a.steerMsgs[i], size, family, false, "")
-				}
-				if a.compacting && !a.busy {
-					w.sweetAppCompactionRow(c, tk, a)
-				}
-				if a.exited {
-					ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
-						ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
-					})
-				}
-			})
+func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, size float32, family string) {
+	a.list.FollowEnd = true
+	if a.toEnd {
+		a.list.ScrollToEnd()
+		a.toEnd = false
+	}
+	n := len(a.msgs)
+	streamAt, compactAt, exitedAt := -1, -1, -1
+	if a.busy {
+		streamAt = n
+		n++
+	}
+	steerAt := n
+	n += len(a.steerMsgs)
+	if a.compacting && !a.busy {
+		compactAt = n
+		n++
+	}
+	if a.exited {
+		exitedAt = n
+		n++
+	}
+	ui.List(c, &a.list, n, func(i int) {
+		ui.Column(c).FillWidth().Selectable().Children(func() {
+			switch {
+			case i < len(a.msgs):
+				w.sweetAppMessage(c, tk, a, &a.msgs[i], size, family, false, "")
+			case streamAt >= 0 && i == streamAt:
+				w.sweetAppMessage(c, tk, a, &a.stream, size, family, true, a.statusText())
+			case i >= steerAt && i < steerAt+len(a.steerMsgs):
+				w.sweetAppMessage(c, tk, a, &a.steerMsgs[i-steerAt], size, family, false, "")
+			case compactAt >= 0 && i == compactAt:
+				w.sweetAppCompactionRow(c, tk, a)
+			case exitedAt >= 0 && i == exitedAt:
+				ui.Row(c).FillWidth().Justify(ui.Center).Margin(14, 0, 0, 0).Children(func() {
+					ui.Text(c, locales.SweetAppExited()).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+				})
+			}
 		})
-	})
+	}).FillWidth().Grow(1).Shrink(1).MinHeight(0).
+		Padding(56, 18, 46, 18)
 }
 
 // sweetAppCompactionRow shows a running compaction under the transcript:
@@ -3221,12 +3208,12 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			// While the reader is scrolled up from the end, a small centered
 			// button floats just above the editor and returns to the bottom,
 			// taking no room from the conversation's layout.
-			if a.scroll.MaxY > 0 && a.scroll.Y < a.scroll.MaxY-0.5 {
+			if !a.historyLoading && !a.isEmpty() && a.listReady && !a.list.AtEnd() {
 				ui.Row(c).Absolute().Left(0).Right(0).Top(-38).Height(28).Justify(ui.Center).ZIndex(1).Children(func() {
 					b := ui.ButtonBase(c).Width(28).Height(28).Radius(14).Center().
 						Cursor(ui.CursorPointer).Tooltip(locales.SweetAppScrollToBottom()).
 						Label(locales.SweetAppScrollToBottom()).OnClick(func() {
-						a.toEnd = true
+						a.list.ScrollToEnd()
 						w.invalidate()
 					})
 					b = sweetAppChip(c, b, tk)

@@ -48,18 +48,19 @@ func sweetPaneFileSafe(id string) bool {
 	return id != "" && !strings.ContainsAny(id, "/\\")
 }
 
-func (a *sweetApp) loadHistory() {
-	if a == nil || !a.persist || a.pane == nil || !sweetPaneFileSafe(a.pane.ID) {
-		return
-	}
-	data, err := os.ReadFile(sweetChatPath(strings.TrimSpace(a.pane.ID)))
+func readSweetSavedChat(path string) (sweetSavedChat, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return sweetSavedChat{}, false
 	}
 	var saved sweetSavedChat
 	if json.Unmarshal(data, &saved) != nil {
-		return
+		return sweetSavedChat{}, false
 	}
+	return saved, true
+}
+
+func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 	if sweetSessionIDValid(saved.SessionID) {
 		a.sessionID = saved.SessionID
 	}
@@ -77,8 +78,40 @@ func (a *sweetApp) loadHistory() {
 	a.expireRestoredSubagents()
 }
 
-func (a *sweetApp) saveHistory() {
+func (a *sweetApp) loadHistory() {
 	if a == nil || !a.persist || a.pane == nil || !sweetPaneFileSafe(a.pane.ID) {
+		return
+	}
+	id := strings.TrimSpace(a.pane.ID)
+	path := sweetChatPath(id)
+	// Headless renderers and tests have no window event loop: load in place.
+	// With a real window the JSON parse runs off the UI thread; the pane can
+	// paint its frame while a big transcript comes in, and Pi waits for it so
+	// the saved session pointer is applied before start().
+	if w := a.ws; w != nil && w.win != nil {
+		a.historyLoading = true
+		go func() {
+			saved, ok := readSweetSavedChat(path)
+			w.onMain(func() {
+				if a.pane == nil || strings.TrimSpace(a.pane.ID) != id {
+					return
+				}
+				a.historyLoading = false
+				if ok {
+					a.applySavedChat(saved)
+				}
+				w.invalidate()
+			})
+		}()
+		return
+	}
+	if saved, ok := readSweetSavedChat(path); ok {
+		a.applySavedChat(saved)
+	}
+}
+
+func (a *sweetApp) saveHistory() {
+	if a == nil || !a.persist || a.pane == nil || !sweetPaneFileSafe(a.pane.ID) || a.historyLoading {
 		return
 	}
 	path := sweetChatPath(strings.TrimSpace(a.pane.ID))
