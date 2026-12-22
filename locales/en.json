@@ -590,6 +590,7 @@
   "settingsSweetStatsDayTooltip": "{date} · {ok} succeeded · {failed} failed",
   "settingsSweetStatsLegendSucceeded": "Succeeded",
   "settingsSweetStatsLegendFailed": "Failed",
+  "settingsSweetStatsLegendUnfinished": "Unfinished",
   "settingsSweetStatsMoreAttention": "+{count} more",
   "settingsSweetStatsVersions": "By Sweet version",
   "settingsSweetStatsVersionMeta": "{calls} ops · {tasks} tasks · {time} · {tokens} tokens · {cost}",

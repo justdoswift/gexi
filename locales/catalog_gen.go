@@ -6002,6 +6002,18 @@ func (msgs Messages) SettingsSweetStatsLegendFailed() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsLegendFailed", nil)
 }
 
+// SettingsSweetStatsLegendUnfinished says "Unfinished"
+// in the language the app shows.
+func SettingsSweetStatsLegendUnfinished() string {
+	return In(i18n.Locale()).SettingsSweetStatsLegendUnfinished()
+}
+
+// SettingsSweetStatsLegendUnfinished says "Unfinished"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsLegendUnfinished() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsLegendUnfinished", nil)
+}
+
 // SettingsSweetStatsMoreAttention says "+{count} more"
 // in the language the app shows.
 func SettingsSweetStatsMoreAttention(count string) string {

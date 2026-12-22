@@ -114,6 +114,16 @@ func isInterruptionError(msg string) bool {
 	return strings.Contains(lower, "aborted") || strings.Contains(lower, "cancelled") || strings.Contains(lower, "canceled") || strings.Contains(lower, "trace closed before settle")
 }
 
+// sweetTaskInterrupted reports whether a task stopped because the user
+// aborted it or its trace closed before it settled. Those tasks are shown as
+// unfinished rather than failed and are never counted as succeeded.
+func sweetTaskInterrupted(success bool, failureKind, errMsg string) bool {
+	if success {
+		return false
+	}
+	return failureKind == "user_aborted" || failureKind == "unsettled" || isInterruptionError(errMsg)
+}
+
 func mergeCountMaps(dst *map[string]int, src map[string]int) {
 	if len(src) == 0 {
 		return
@@ -239,6 +249,7 @@ type sweetTaskEntry struct {
 	Prompt          string
 	TraceFile       string
 	Error           string
+	FailureKind     string
 	InputTokens     int
 	OutputTokens    int
 	CacheRead       int
@@ -274,6 +285,7 @@ type sweetStats struct {
 	OpTimeMs          int64
 	Tasks             int
 	TaskFailures      int
+	TaskUnfinished    int
 	TaskTimeMs        int64
 	Requests          int
 	InputTokens       int
@@ -495,21 +507,31 @@ func loadSweetStats() sweetStats {
 					}
 				}
 			}
-			// Old summaries counted aborted or unsettled tasks as failures.
-			if taskFailures > 0 && len(session.Tasks) > 0 {
-				interruptedTasks := 0
-				for _, t := range session.Tasks {
-					if !t.Success && (isInterruptionError(t.Error) || t.FailureKind == "user_aborted" || t.FailureKind == "unsettled") {
-						interruptedTasks++
-					}
+			// Aborted and unsettled tasks are unfinished, never failures or
+			// successes. Count them once from the task entries; old summaries
+			// had also folded them into task_failures.
+			taskUnfinished := 0
+			for _, t := range session.Tasks {
+				if sweetTaskInterrupted(t.Success, t.FailureKind, t.Error) {
+					taskUnfinished++
 				}
+			}
+			if taskFailures > 0 && len(session.Tasks) > 0 {
+				interruptedTasks := taskUnfinished
 				if interruptedTasks > taskFailures {
 					interruptedTasks = taskFailures
 				}
 				taskFailures -= interruptedTasks
 			}
 			st.Tasks += taskCalls
-			st.Interruptions += session.Interruptions
+			st.TaskUnfinished += taskUnfinished
+			if len(session.Tasks) > 0 {
+				// session.Interruptions sums the request, turn and task layers;
+				// the task entries already record each interruption once.
+				st.Interruptions += taskUnfinished
+			} else {
+				st.Interruptions += session.Interruptions
+			}
 			st.TaskFailures += taskFailures
 			st.TaskTimeMs += taskTime
 			st.Requests += session.Requests
@@ -533,7 +555,7 @@ func loadSweetStats() sweetStats {
 			for _, t := range session.Tasks {
 				entry := sweetTaskEntry{
 					DurationMs: t.DurationMs, Success: t.Success, Prompt: t.Prompt,
-					TraceFile: session.TraceFile, Error: t.Error,
+					TraceFile: session.TraceFile, Error: t.Error, FailureKind: t.FailureKind,
 					InputTokens: t.InputTokens, OutputTokens: t.OutputTokens,
 					CacheRead: t.CacheRead, CacheWrite: t.CacheWrite,
 					ReasoningTokens: t.ReasoningTokens, CostUSD: t.CostUSD,
@@ -556,16 +578,17 @@ func loadSweetStats() sweetStats {
 		op.AttentionFailures, op.TrialFailures = sweetFailureBuckets(*op)
 		all = append(all, *op)
 		st.Calls += op.Count
+		// A turn spans its requests and tool calls. Its time, failures and
+		// interruptions mirror those children, so totals count the leaf
+		// (non-turn) operations only to avoid counting one event twice.
+		if op.Kind == "turn" {
+			continue
+		}
 		st.Failures += op.Failures
 		st.AttentionFailures += op.AttentionFailures
 		st.TrialFailures += op.TrialFailures
 		st.OpInterruptions += op.Interruptions
-		// A turn spans its requests and tool calls. Adding both the parent
-		// turn and its children double-counts the same wall time, so the
-		// operations total is the sum of the leaf (non-turn) operations.
-		if op.Kind != "turn" {
-			st.OpTimeMs += op.TotalMs
-		}
+		st.OpTimeMs += op.TotalMs
 	}
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i], all[j]
@@ -590,7 +613,7 @@ func loadSweetStats() sweetStats {
 	}
 	st.Slowest = all
 	for _, op := range all {
-		if op.Failures > 0 {
+		if op.Kind != "turn" && op.Failures > 0 {
 			st.FailureOps = append(st.FailureOps, op)
 		}
 	}
@@ -612,6 +635,9 @@ func loadSweetStats() sweetStats {
 		return a.Name < b.Name
 	})
 	for _, op := range all {
+		if op.Kind == "turn" {
+			continue
+		}
 		if op.AttentionFailures > 0 {
 			st.AttentionOps = append(st.AttentionOps, op)
 		}
@@ -725,12 +751,13 @@ func sweetStatsHeading(c *ui.Context, tk tokens, title, meta string) {
 
 // sweetDayCount is one calendar day in the activity chart.
 type sweetDayCount struct {
-	Date   time.Time
-	Total  int
-	OK     int
-	Failed int
-	Label  string
-	Today  bool
+	Date       time.Time
+	Total      int
+	OK         int
+	Failed     int
+	Unfinished int
+	Label      string
+	Today      bool
 }
 
 // sweetTaskDays buckets dated tasks into sweetChartDays calendar days. The
@@ -779,9 +806,12 @@ func sweetTaskDays(st sweetStats, now time.Time) []sweetDayCount {
 			continue
 		}
 		days[i].Total++
-		if task.Success {
+		switch {
+		case task.Success:
 			days[i].OK++
-		} else {
+		case sweetTaskInterrupted(false, task.FailureKind, task.Error):
+			days[i].Unfinished++
+		default:
 			days[i].Failed++
 		}
 	}
@@ -816,7 +846,7 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				ui.Text(c, locales.SettingsSweetStatsEmptyShort()).FontSize(12).TextColor(tk.MutedForeground).SingleLine()
 			})
 		} else {
-			okTasks := st.Tasks - st.TaskFailures
+			okTasks := st.Tasks - st.TaskFailures - st.TaskUnfinished
 			if okTasks < 0 {
 				okTasks = 0
 			}
@@ -825,9 +855,12 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				avgTask = st.TaskTimeMs / int64(st.Tasks)
 			}
 			showCost := st.Requests > 0 || st.InputTokens+st.OutputTokens > 0 || st.CostUSD > 0
+			taskHint := locales.SettingsSweetStatsTasksMeta(strconv.Itoa(okTasks), strconv.Itoa(st.TaskFailures))
+			if st.TaskUnfinished > 0 {
+				taskHint += " · " + locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskUnfinished))
+			}
 			ui.Row(c).FillWidth().Padding(14, 18, 14, 18).Gap(18).AlignItems(ui.Center).Children(func() {
-				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks),
-					locales.SettingsSweetStatsTasksMeta(strconv.Itoa(okTasks), strconv.Itoa(st.TaskFailures)))
+				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks), taskHint)
 				sweetMetricDivider(c, tk)
 				timeHint := ""
 				if st.Tasks > 0 {
@@ -842,6 +875,13 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				}
 			})
 
+			if st.TaskUnfinished > 0 {
+				ui.Row(c).FillWidth().Padding(0, 18, 4, 18).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Width(6).Height(6).Radius(3).Background(tk.Waiting)
+					ui.Text(c, locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskUnfinished))).
+						FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				})
+			}
 			sweetStatsChart(c, tk, sweetTaskDays(st, time.Now()))
 			sweetStatsAttention(c, tk, st)
 		}
@@ -893,6 +933,14 @@ func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
 	const maxFill float32 = 82
 	okColor := tk.SystemAccent
 	failedColor := tk.Danger
+	unfinishedColor := tk.Waiting
+	hasUnfinished := false
+	for _, d := range days {
+		if d.Unfinished > 0 {
+			hasUnfinished = true
+			break
+		}
+	}
 	legend := func(color ui.Color, label string) {
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Width(8).Height(8).Radius(4).Background(color)
@@ -906,6 +954,10 @@ func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
 			legend(okColor, locales.SettingsSweetStatsLegendSucceeded())
 			ui.Row(c).Width(8)
 			legend(failedColor, locales.SettingsSweetStatsLegendFailed())
+			if hasUnfinished {
+				ui.Row(c).Width(8)
+				legend(unfinishedColor, locales.SettingsSweetStatsLegendUnfinished())
+			}
 		})
 		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.End).Children(func() {
 			for i, day := range days {
@@ -917,7 +969,11 @@ func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
 					if day.Today {
 						dayLabel = locales.SettingsSweetStatsToday()
 					}
-					dcol = dcol.Tooltip(locales.SettingsSweetStatsDayTooltip(dayLabel, strconv.Itoa(day.OK), strconv.Itoa(day.Failed)))
+					tip := locales.SettingsSweetStatsDayTooltip(dayLabel, strconv.Itoa(day.OK), strconv.Itoa(day.Failed))
+					if day.Unfinished > 0 {
+						tip += " · " + locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(day.Unfinished))
+					}
+					dcol = dcol.Tooltip(tip)
 				}
 				dcol.Children(func() {
 					ui.Row(c).Height(14).AlignItems(ui.Center).Children(func() {
@@ -937,6 +993,7 @@ func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
 							}
 							ui.Box(c).Width(16).Height(h).Radius(8).Background(color)
 						}
+						segment(day.Unfinished, unfinishedColor)
 						segment(day.Failed, failedColor)
 						segment(day.OK, okColor)
 					})

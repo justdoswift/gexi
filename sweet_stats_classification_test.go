@@ -17,8 +17,9 @@ func TestSweetStatsExcludeInterruptionsAndNormalizeOldSummaries(t *testing.T) {
 	if st.Err != "" {
 		t.Fatalf("loadSweetStats: %s", st.Err)
 	}
-	if st.Tasks != 3 || st.TaskFailures != 0 {
-		t.Fatalf("tasks=%d failures=%d, want 3 and 0 (aborted/unsettled excluded)", st.Tasks, st.TaskFailures)
+	if st.Tasks != 3 || st.TaskFailures != 0 || st.TaskUnfinished != 2 || st.Interruptions != 2 {
+		t.Fatalf("tasks=%d failures=%d unfinished=%d interruptions=%d, want 3, 0, 2, 2 (aborted/unsettled excluded from failures and counted once)",
+			st.Tasks, st.TaskFailures, st.TaskUnfinished, st.Interruptions)
 	}
 	if st.Calls != 5 || st.Failures != 2 || st.AttentionFailures != 1 || st.TrialFailures != 1 || st.OpInterruptions != 2 {
 		t.Fatalf("calls=%d failures=%d (attention %d, trial %d, interruptions %d), want 5, 2, 1, 1, 2",

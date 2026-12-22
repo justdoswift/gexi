@@ -581,6 +581,7 @@
   "settingsSweetStatsDayTooltip": "{date} · 成功 {ok} · 失败 {failed}",
   "settingsSweetStatsLegendSucceeded": "成功",
   "settingsSweetStatsLegendFailed": "失败",
+  "settingsSweetStatsLegendUnfinished": "未完成",
   "settingsSweetStatsMoreAttention": "另有 {count} 项",
   "settingsSweetStatsVersions": "按 Sweet 版本",
   "settingsSweetStatsVersionMeta": "{calls} 次操作 · {tasks} 个任务 · {time} · {tokens} Token · {cost}",
