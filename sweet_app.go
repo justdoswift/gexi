@@ -3624,7 +3624,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			frame.Children(func() {
 				card = ui.Column(c).FillWidth().Gap(4).Padding(14, 18, 12, 18).Radius(22)
 				card.Children(func() {
-					w.sweetAppComposerHeader(c, tk, a, accent, p)
+					w.sweetAppComposerHeader(c, tk, a, accent)
 					if a.subagentsOpen && len(a.subagentCalls) > 0 {
 						w.sweetAppSubagentPanel(c, tk, a, accent)
 					}
@@ -3942,9 +3942,10 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 }
 
 // sweetAppComposerHeader is the input card's top line: the live status at
-// left, the plan and subagent badges centered, and the worktree and model
-// controls at right. Living inside the card keeps every one off the border.
-func (w *workspace) sweetAppComposerHeader(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color, p *pane) {
+// left, the plan and subagent badges centered, and the model control at
+// right. Living inside the card keeps every one off the border. The worktree
+// control stays in the pane header.
+func (w *workspace) sweetAppComposerHeader(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
 	ui.Row(c).Key("sweet-composer-header").FillWidth().Height(26).Children(func() {
 		if a.starting || a.busy || a.compacting {
 			status := ui.Row(c).Key("sweet-thinking-status").Absolute().Left(0).Top(0).Height(26).
@@ -4041,7 +4042,6 @@ func (w *workspace) sweetAppComposerHeader(c *ui.Context, tk tokens, a *sweetApp
 		right := ui.Row(c).Key("sweet-composer-right").Absolute().Right(0).Top(0).Height(26).
 			AlignItems(ui.Center).Gap(4).MaxWidthPercent(50)
 		right.Children(func() {
-			w.paneWorktreeButton(c, tk, p)
 			model := a.model
 			if model == "" {
 				model = locales.NewSweetApp()

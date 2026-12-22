@@ -117,7 +117,7 @@ func TestNewSweetAppSessionOpensProjectDirNotWorktree(t *testing.T) {
 	}
 }
 
-func TestSweetAppComposerHeaderShowsWorktreeControl(t *testing.T) {
+func TestSweetAppComposerHeaderKeepsWorktreeControlInPaneHeader(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	dir := t.TempDir()
 	w := &workspace{settings: defaultSettings(), prHosts: map[string]bool{dir: true}}
@@ -128,9 +128,8 @@ func TestSweetAppComposerHeaderShowsWorktreeControl(t *testing.T) {
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
-	wd, ok := tester.Find("WD")
-	if !ok {
-		t.Fatalf("Sweet App input header has no WD control: %q", tester.Texts())
+	if _, ok := tester.Find("WD"); ok {
+		t.Fatalf("WD worktree control was placed inside the input card: %q", tester.Texts())
 	}
 	model, ok := tester.Find(a.model)
 	if !ok {
@@ -140,13 +139,10 @@ func TestSweetAppComposerHeaderShowsWorktreeControl(t *testing.T) {
 	if !ok {
 		t.Fatal("send button not found")
 	}
-	if wd.Y < 500 || model.Y < 500 || wd.Y >= send.Y || model.Y >= send.Y {
-		t.Fatalf("WD/model are not inside the input card header: wd.y=%.1f model.y=%.1f send.y=%.1f", wd.Y, model.Y, send.Y)
+	if model.Y < 500 || model.Y >= send.Y {
+		t.Fatalf("model is not inside the input card header: model.y=%.1f send.y=%.1f", model.Y, send.Y)
 	}
-	if wd.X < 500 || model.X < 500 {
-		t.Fatalf("WD/model are not at the input's top-right: wd.x=%.1f model.x=%.1f", wd.X, model.X)
-	}
-	if wd.X+wd.W > model.X+1 {
-		t.Fatalf("WD is not beside the model on the right: wd right=%.1f model x=%.1f", wd.X+wd.W, model.X)
+	if model.X < 600 {
+		t.Fatalf("model is not at the input's top-right: model.x=%.1f", model.X)
 	}
 }
