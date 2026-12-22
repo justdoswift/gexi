@@ -162,6 +162,21 @@ type sweetConversation struct {
 	SessionFile string
 }
 
+// sweetMention is a conversation picked from the @ picker, shown as a chip
+// inside the composer instead of raw "@title" text.
+type sweetMention struct {
+	Title string
+}
+
+// sweetPendingPrompt is a submitted message held while automatic compaction
+// runs; it is sent once compaction succeeds or returned to the composer on
+// failure.
+type sweetPendingPrompt struct {
+	text     string
+	atts     []sweetAttachment
+	mentions []sweetMention
+}
+
 // sweetApp is the state of one native Sweet App pane. Everything in it is
 // owned by the main thread; the RPC goroutine posts back through onMain.
 type sweetApp struct {
@@ -219,11 +234,10 @@ type sweetApp struct {
 
 	draft                         string
 	attachments                   []sweetAttachment
+	mentions                      []sweetMention
 	slashExtra                    []sweetSlashCommand
 	slashOpen, slashDismissed     bool
-	slashShown                    bool
 	mentionOpen, mentionDismissed bool
-	mentionShown                  bool
 	focusedOnce                   bool
 	wantFocus                     bool
 
@@ -245,6 +259,12 @@ type sweetApp struct {
 	modelScroll   ui.ScrollState
 	contextTokens int
 	contextWindow int
+	// compacting covers an automatic or manual /compact in flight;
+	// compactionErr remembers the last failure so auto-compaction does not
+	// retry in a loop, matching Sweet's own TUI.
+	compacting    bool
+	compactionErr string
+	pendingPrompt *sweetPendingPrompt
 
 	scroll ui.ScrollState
 	toEnd  bool
@@ -562,6 +582,175 @@ func (a *sweetApp) contextPercent() (int, bool) {
 		p = 100
 	}
 	return p, true
+}
+
+// autoCompactPercent reads Sweet's own auto-compact threshold from the
+// settings file the Agent settings row edits; 0 disables it.
+func (a *sweetApp) autoCompactPercent() int {
+	if a == nil || a.ws == nil {
+		return 0
+	}
+	return readSweetAutoCompact(a.ws.sweetSettingsFile)
+}
+
+// shouldAutoCompact mirrors Sweet TUI's rule: a threshold is configured, the
+// pane is idle and not already compacting or failed, and the known context
+// usage is at or above the threshold.
+func (a *sweetApp) shouldAutoCompact() bool {
+	pct := a.autoCompactPercent()
+	if pct < 1 || pct > 99 || a.busy || a.compacting || a.compactionErr != "" || a.rpc == nil {
+		return false
+	}
+	percent, ok := a.contextPercent()
+	return ok && percent >= pct
+}
+
+// maybeAutoCompact starts automatic compaction when context usage has reached
+// the configured threshold. It runs after a settled turn, before a submitted
+// prompt, and when the threshold changes.
+func (a *sweetApp) maybeAutoCompact() bool {
+	if !a.shouldAutoCompact() {
+		return false
+	}
+	a.requestCompaction("")
+	return true
+}
+
+// requestCompaction asks Pi to compact the session in the background.
+// compaction_start/end drive the visible state and release any pending prompt.
+func (a *sweetApp) requestCompaction(args string) {
+	rpc := a.rpc
+	if rpc == nil {
+		return
+	}
+	w := a.ws
+	gen := a.gen
+	a.compacting = true
+	a.compactionErr = ""
+	a.contextTokens = 0
+	a.status = locales.SweetAppCompacting()
+	if w != nil {
+		w.invalidate()
+	}
+	cmd := map[string]any{"type": "compact"}
+	if strings.TrimSpace(args) != "" {
+		cmd["customInstructions"] = args
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		resp, err := rpc.Call(ctx, cmd)
+		if w == nil {
+			return
+		}
+		if err != nil {
+			w.onMain(func() {
+				if a.gen == gen && a.rpc == rpc && a.compacting {
+					a.finishCompactionFailure(err.Error(), false)
+				}
+			})
+			return
+		}
+		if !resp.Success {
+			msg := resp.Error
+			if msg == "" {
+				msg = "compaction failed"
+			}
+			w.onMain(func() {
+				if a.gen == gen && a.rpc == rpc && a.compacting {
+					a.finishCompactionFailure(msg, false)
+				}
+			})
+		}
+	}()
+}
+
+// sweetCompactionBenign reports whether Pi rejected a compaction only because
+// the session is already compacted, which is a completed state, not a failure.
+func sweetCompactionBenign(reason string) bool {
+	detail := strings.TrimSpace(reason)
+	lower := strings.ToLower(detail)
+	for _, prefix := range []string{"compaction failed: ", "compaction cancelled: "} {
+		if strings.HasPrefix(lower, prefix) {
+			detail = strings.TrimSpace(detail[len(prefix):])
+			break
+		}
+	}
+	return strings.EqualFold(detail, "already compacted")
+}
+
+// finishCompactionSuccess clears the compacting state and sends a prompt that
+// waited behind the compaction.
+func (a *sweetApp) finishCompactionSuccess() {
+	a.compacting = false
+	a.status = ""
+	a.compactionErr = ""
+	a.contextTokens = 0
+	p := a.pendingPrompt
+	a.pendingPrompt = nil
+	if p != nil {
+		a.attachments = p.atts
+		a.mentions = p.mentions
+		a.submit(p.text)
+	}
+}
+
+// finishCompactionFailure records a terminal failure so auto-compaction does
+// not retry in a loop, and returns any waiting prompt to the composer.
+func (a *sweetApp) finishCompactionFailure(reason string, aborted bool) {
+	a.compacting = false
+	a.status = ""
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		if aborted {
+			reason = "cancelled"
+		} else {
+			reason = "compaction failed"
+		}
+	}
+	a.compactionErr = reason
+	if a.ws != nil {
+		a.ws.flash(locales.SweetAppError() + reason)
+	}
+	if p := a.pendingPrompt; p != nil {
+		a.pendingPrompt = nil
+		if strings.TrimSpace(a.draft) != "" && p.text != "" {
+			a.draft += "\n" + p.text
+		} else if p.text != "" {
+			a.draft = p.text
+		}
+		if len(p.atts) > 0 {
+			a.attachments = append(append([]sweetAttachment(nil), p.atts...), a.attachments...)
+		}
+		if len(p.mentions) > 0 {
+			a.mentions = append(append([]sweetMention(nil), p.mentions...), a.mentions...)
+		}
+		a.wantFocus = true
+	}
+}
+
+// maybeAutoCompactSweetApps refreshes every Sweet App pane after the
+// auto-compact threshold changes, so a pane already over the new threshold
+// starts compacting without waiting for the next turn.
+func (w *workspace) maybeAutoCompactSweetApps() {
+	if w == nil {
+		return
+	}
+	for _, pr := range w.Projects {
+		if pr == nil || pr.remote != nil {
+			continue
+		}
+		for _, ss := range pr.Sessions {
+			if ss == nil || ss.Root == nil {
+				continue
+			}
+			for _, p := range ss.Root.panes() {
+				if p != nil && p.sweet != nil {
+					p.sweet.maybeAutoCompact()
+				}
+			}
+		}
+	}
 }
 
 func (a *sweetApp) statusText() string {
@@ -1113,28 +1302,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 			a.toggleModelPicker()
 		}
 	case "compact":
-		rpc := a.rpc
-		if rpc == nil {
-			return
-		}
-		cmd := map[string]any{"type": "compact"}
-		if args != "" {
-			cmd["customInstructions"] = args
-		}
-		a.status = locales.SweetAppCompacting()
-		w := a.ws
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-			defer cancel()
-			resp, err := rpc.Call(ctx, cmd)
-			if err != nil {
-				w.onMain(func() { w.flash(locales.SweetAppError() + err.Error()) })
-				return
-			}
-			if !resp.Success && resp.Error != "" {
-				w.onMain(func() { w.flash(locales.SweetAppError() + resp.Error) })
-			}
-		}()
+		a.requestCompaction(args)
 	case "new":
 		rpc := a.rpc
 		if rpc == nil {
@@ -1170,6 +1338,7 @@ func (a *sweetApp) runSlashCommand(name, args string) {
 				a.streaming = ""
 				a.turnText = ""
 				a.attachments = nil
+				a.mentions = nil
 				a.checklist = nil
 				a.files = nil
 				a.fileSet = nil
@@ -1608,7 +1777,7 @@ func (w *workspace) pickSweetAttachments(a *sweetApp) {
 
 func (a *sweetApp) submit(text string) {
 	text = strings.TrimSpace(text)
-	if (text == "" && len(a.attachments) == 0) || !a.started || a.rpc == nil {
+	if (text == "" && len(a.attachments) == 0 && len(a.mentions) == 0) || !a.started || a.rpc == nil {
 		return
 	}
 	wasBusy := a.busy
@@ -1619,6 +1788,7 @@ func (a *sweetApp) submit(text string) {
 					return
 				}
 				a.attachments = nil
+				a.mentions = nil
 				a.draft = ""
 				a.ws.invalidate()
 				a.runSlashCommand(c.Name, args)
@@ -1626,10 +1796,55 @@ func (a *sweetApp) submit(text string) {
 			}
 		}
 	}
+	// Sweet's auto-compact setting applies to Sweet App too: when context
+	// usage has reached the threshold, compact first and hold the message
+	// until compaction finishes, as Sweet's TUI does.
+	if !wasBusy && (a.compacting || a.shouldAutoCompact()) {
+		atts := append([]sweetAttachment(nil), a.attachments...)
+		mentions := append([]sweetMention(nil), a.mentions...)
+		a.attachments = nil
+		a.mentions = nil
+		a.draft = ""
+		a.modelOpen = false
+		a.wantFocus = true
+		if a.pendingPrompt != nil {
+			if text != "" {
+				if a.pendingPrompt.text != "" {
+					a.pendingPrompt.text += "\n" + text
+				} else {
+					a.pendingPrompt.text = text
+				}
+			}
+			a.pendingPrompt.atts = append(a.pendingPrompt.atts, atts...)
+			a.pendingPrompt.mentions = append(a.pendingPrompt.mentions, mentions...)
+		} else {
+			a.pendingPrompt = &sweetPendingPrompt{text: text, atts: atts, mentions: mentions}
+		}
+		if !a.compacting {
+			a.requestCompaction("")
+		} else if a.ws != nil {
+			a.ws.invalidate()
+		}
+		return
+	}
 	atts := append([]sweetAttachment(nil), a.attachments...)
+	mentions := append([]sweetMention(nil), a.mentions...)
 	a.attachments = nil
+	a.mentions = nil
 	a.draft = ""
 	display := text
+	if len(mentions) > 0 {
+		refs := make([]string, 0, len(mentions))
+		for _, mn := range mentions {
+			refs = append(refs, "@"+mn.Title)
+		}
+		prefix := strings.Join(refs, " ")
+		if strings.TrimSpace(display) != "" {
+			display = prefix + " " + display
+		} else {
+			display = prefix
+		}
+	}
 	var fileLines, imageNames []string
 	var images []sweetMessageImage
 	var files []sweetMessageFile
@@ -1649,7 +1864,11 @@ func (a *sweetApp) submit(text string) {
 	if len(imageNames) > 0 {
 		promptText += "\n\n" + locales.SweetAppAttachPromptImages() + " " + strings.Join(imageNames, ", ")
 	}
-	if ctx := a.ws.sweetAppMentionContext(a.pane, text); ctx != "" {
+	mentionText := text
+	for _, mn := range mentions {
+		mentionText += " @" + mn.Title
+	}
+	if ctx := a.ws.sweetAppMentionContext(a.pane, mentionText); ctx != "" {
 		promptText += ctx
 	}
 	userMsg := paneMessage{FromUser: true, Agent: agentSweet, Text: display, Images: images, Files: files, At: time.Now()}
@@ -2083,14 +2302,35 @@ func (a *sweetApp) handle(rec piRecord) {
 		}
 		a.busy = false
 		a.status = ""
+		if !rec.Aborted {
+			a.maybeAutoCompact()
+		}
 	case "extension_ui_request":
 		if a.rpc != nil && (rec.Method == "select" || rec.Method == "confirm" || rec.Method == "input" || rec.Method == "editor") {
 			_ = a.rpc.AnswerExtension(rec.ID, map[string]any{"cancelled": true})
 		}
 	case "compaction_start":
+		a.compacting = true
+		a.contextTokens = 0
 		a.status = locales.SweetAppCompacting()
 	case "compaction_end":
-		a.status = ""
+		if rec.Aborted {
+			a.finishCompactionFailure(rec.ErrorMessage, true)
+			return
+		}
+		msg := strings.TrimSpace(rec.ErrorMessage)
+		if msg != "" || rec.WillRetry {
+			if sweetCompactionBenign(msg) {
+				a.finishCompactionSuccess()
+				return
+			}
+			if msg == "" {
+				msg = "compaction failed"
+			}
+			a.finishCompactionFailure(msg, false)
+			return
+		}
+		a.finishCompactionSuccess()
 	}
 }
 
@@ -2133,8 +2373,9 @@ const (
 	sweetAppReadingFont         = "system-ui, PingFang SC, sans-serif"
 )
 
-// sweetAppMeasure was the reading column's width cap; the conversation now
-// fills the pane's available width with its side padding.
+// sweetAppMeasure is the composer's width cap: the transcript fills the
+// pane, but the input keeps the earlier ~850px measure centered under it.
+func sweetAppMeasure() float32 { return sweetAppReadingSize * 56.7 }
 
 const sweetTextShimmerPeriod = 1600 * time.Millisecond
 
@@ -2394,7 +2635,7 @@ func sweetAppVendorGlyph(c *ui.Context, tk tokens, vendor string) {
 
 // sweetAppIconAction is a small muted icon button for a message's footer.
 func (w *workspace) sweetAppIconAction(c *ui.Context, tk tokens, icon, label string, action func()) {
-	b := ui.Row(c).Width(26).Height(24).Radius(6).Center().Cursor(ui.CursorPointer).
+	b := ui.Row(c).Width(24).Height(24).Radius(6).Center().Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Tooltip(label).Label(label).OnClick(action)
 	b = hoverWash(c, b, tk)
 	b = pressFeedback(b)
@@ -2407,7 +2648,7 @@ func (w *workspace) sweetAppIconAction(c *ui.Context, tk tokens, icon, label str
 
 // sweetAppUsagePanel is the popover opened by the reply's usage pill: this
 // turn's summed provider usage and cache hit rate, anchored under the pill
-// and lined up with its right edge.
+// and lined up with its left edge, opening to the right.
 func (w *workspace) sweetAppUsagePanel(c *ui.Context, tk tokens, anchor ui.Element, m *paneMessage) {
 	if m == nil || m.SweetMeta == nil {
 		return
@@ -2415,7 +2656,7 @@ func (w *workspace) sweetAppUsagePanel(c *ui.Context, tk tokens, anchor ui.Eleme
 	u := m.SweetMeta.Usage
 	ui.PopoverBase(c, anchor, &m.UsageOpen, func(panel ui.Element) {
 		panel = panel.Width(420).Gap(0).Padding(13, 16).Radius(12).Clip().
-			AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0)
+			AttachTo(anchor, ui.AnchorBottomStart, ui.AnchorTopStart).Margin(6, 0, 0, 0)
 		panel.Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				if src := iconSource("database", colorHex(tk.Foreground)); src != nil {
@@ -2607,18 +2848,14 @@ type sweetImagePreview struct {
 	w, h float32
 }
 
-var sweetImagePreviewCache sync.Map // path -> sweetImagePreview (zero src on failure)
+var sweetImagePreviewCache sync.Map   // path -> sweetImagePreview (zero src on failure)
+var sweetImagePreviewLoading sync.Map // path -> struct{}, a decode queued
 
-// sweetMessageImagePreview loads and caches a picture attached to a user
-// prompt, scaled down to a thumbnail's worth of pixels.
-func sweetMessageImagePreview(path string) *sweetImagePreview {
-	if v, ok := sweetImagePreviewCache.Load(path); ok {
-		prev := v.(sweetImagePreview)
-		if prev.src == nil {
-			return nil
-		}
-		return &prev
-	}
+// decodeSweetImagePreview loads and decodes one attached picture, scaled
+// down to a thumbnail's worth of pixels. It runs off the UI thread in the
+// window, so opening a conversation with several screenshots does not
+// stall the first frame.
+func decodeSweetImagePreview(path string) sweetImagePreview {
 	var out sweetImagePreview
 	if data, err := os.ReadFile(path); err == nil {
 		var src ui.ImageSource
@@ -2633,11 +2870,37 @@ func sweetMessageImagePreview(path string) *sweetImagePreview {
 			}
 		}
 	}
-	sweetImagePreviewCache.Store(path, out)
-	if out.src == nil {
-		return nil
+	return out
+}
+
+// sweetMessageImagePreview returns the cached picture, or nil while the
+// background decode is still on its way; the window repaints when it lands.
+// A headless workspace (tests, offscreen renders) decodes synchronously.
+func (w *workspace) sweetMessageImagePreview(path string) *sweetImagePreview {
+	if v, ok := sweetImagePreviewCache.Load(path); ok {
+		prev := v.(sweetImagePreview)
+		if prev.src == nil {
+			return nil
+		}
+		return &prev
 	}
-	return &out
+	if w == nil || w.win == nil {
+		out := decodeSweetImagePreview(path)
+		sweetImagePreviewCache.Store(path, out)
+		if out.src == nil {
+			return nil
+		}
+		return &out
+	}
+	if _, running := sweetImagePreviewLoading.LoadOrStore(path, struct{}{}); !running {
+		go func() {
+			out := decodeSweetImagePreview(path)
+			sweetImagePreviewCache.Store(path, out)
+			sweetImagePreviewLoading.Delete(path)
+			w.onMain(func() { w.invalidate() })
+		}()
+	}
+	return nil
 }
 
 // sweetAppMessageImage draws one picture attached to a user prompt as a
@@ -2646,7 +2909,7 @@ func sweetMessageImagePreview(path string) *sweetImagePreview {
 // line in the message text.
 func (w *workspace) sweetAppMessageImage(c *ui.Context, tk tokens, img sweetMessageImage) {
 	const maxW, maxH float32 = 320, 240
-	if prev := sweetMessageImagePreview(img.Path); prev != nil {
+	if prev := w.sweetMessageImagePreview(img.Path); prev != nil {
 		scale := maxW / prev.w
 		if h := maxH / prev.h; h < scale {
 			scale = h
@@ -2692,13 +2955,11 @@ func (w *workspace) sweetAppMessageFile(c *ui.Context, tk tokens, file sweetMess
 
 func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *paneMessage, size float32, family string, streaming bool, status string) {
 	if m.FromUser {
-		alpha := float32(0.10)
-		if tk.Dark {
-			alpha = 0.16
-		}
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 22, 0).Children(func() {
-			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8).
-				Background(sweetAppAccent(c, tk).Alpha(alpha))
+			// The user's own message sits on the same liquid surface as the
+			// composer, with a lifted paper card where glass is off.
+			bubble := ui.Column(c).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8)
+			bubble = sweetAppSurface(c, bubble, tk)
 			bubble.Children(func() {
 				if len(m.Images) > 0 {
 					ui.Row(c).Wrap().Gap(6).Children(func() {
@@ -2721,14 +2982,17 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 				}
 			})
 			if !m.At.IsZero() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Margin(7, 4, 0, 0).Children(func() {
-					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+				// Same order and rhythm as the reply footer: actions first,
+				// the time at the far right.
+				ui.Row(c).AlignItems(ui.Center).Gap(2).Margin(8, 0, 0, 0).Children(func() {
 					if strings.TrimSpace(m.Text) != "" {
 						w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
 							mygo.Clipboard.WriteText(m.Text)
 							w.flash(locales.ReplyCopied())
 						})
 					}
+					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
+						Margin(0, 0, 0, 8).SingleLine()
 				})
 			}
 		})
@@ -2789,8 +3053,10 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 			ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08)).Margin(9, 0, 13, 0)
 			replyBlocks(c, tk, source, doc, replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
 				reading: true, lineHeight: 1.8, paraGap: 18}, true)
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(10, 0, 0, 0).Children(func() {
-				ui.Spacer(c)
+			// One quiet row under the reply, left-aligned with its text:
+			// 24pt actions on a 2pt gap, a compact usage chip, then the time.
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.Start).Gap(2).
+				Margin(10, 0, 0, 0).Children(func() {
 				w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
 					mygo.Clipboard.WriteText(m.Text)
 					w.flash(locales.ReplyCopied())
@@ -2800,7 +3066,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 				})
 				if m.SweetMeta != nil && m.SweetMeta.Usage.Total > 0 {
 					label := fmt.Sprintf("%s %s tok", locales.SweetAppUsage(), sweetShortTokens(m.SweetMeta.Usage.Total))
-					ub := ui.ButtonBase(c).Height(24).Padding(0, 8).Radius(6).AlignItems(ui.Center).Gap(5).
+					ub := ui.ButtonBase(c).Height(24).Padding(0, 6).Radius(6).AlignItems(ui.Center).Gap(4).
 						Cursor(ui.CursorPointer).Tooltip(label).Label(label).OnClick(func() {
 						m.UsageOpen = !m.UsageOpen
 						w.invalidate()
@@ -2815,7 +3081,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					}
 					ub.Children(func() {
 						if src := iconSource("database", colorHex(tk.MutedForeground)); src != nil {
-							ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
+							ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
 						}
 						ui.Text(c, label).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 					})
@@ -2823,7 +3089,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 				}
 				if !m.At.IsZero() {
 					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
-						Margin(2, 0, 0, 0).SingleLine()
+						Margin(0, 0, 0, 8).SingleLine()
 				}
 			})
 		}
@@ -2833,7 +3099,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32, family string) {
 	accent := sweetAppAccent(c, tk)
 	ui.Column(c).FillWidth().Shrink(0).AlignItems(ui.Center).Padding(0, 30, 12, 30).Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
+		ui.Column(c).FillWidth().MaxWidth(sweetAppMeasure()).Children(func() {
 			// While the reader is scrolled up from the end, a small centered
 			// button floats just above the editor and returns to the bottom,
 			// taking no room from the conversation's layout.
@@ -2863,6 +3129,37 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 				}
 				if a.checklistOpen && len(a.checklist) > 0 {
 					w.sweetAppChecklist(c, tk, a, accent)
+				}
+				if len(a.mentions) > 0 {
+					ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
+						for i := range a.mentions {
+							mn := a.mentions[i]
+							idx := i
+							chip := ui.Row(c).Height(24).Padding(0, 6).Radius(7).AlignItems(ui.Center).Gap(5)
+							chip = sweetAppChip(c, chip, tk)
+							chip = chip.Tooltip(mn.Title)
+							chip.Children(func() {
+								if src := agentLogoSource(agentSweet, tk); src != nil {
+									ui.Image(c, src).Width(13).Height(13).IgnoreInput(true)
+								}
+								ui.Text(c, "@"+mn.Title).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+								rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
+									Cursor(ui.CursorPointer).Tooltip(locales.SweetAppRemoveMention()).
+									Label(locales.SweetAppRemoveMention()).OnClick(func() {
+									if idx >= 0 && idx < len(a.mentions) {
+										a.mentions = append(a.mentions[:idx], a.mentions[idx+1:]...)
+									}
+									a.wantFocus = true
+									w.invalidate()
+								})
+								rm.Children(func() {
+									if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
+										ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+									}
+								})
+							})
+						}
+					})
 				}
 				if len(a.attachments) > 0 {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).Children(func() {
@@ -2899,11 +3196,18 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 					})
 				}
 				in = ui.TextAreaBase(c.Key("sweet-input:"+p.ID), &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
-					Font(family).FontSize(size).LineHeight(1.5).Padding(2, 2).Radius(10).
+					Font(family).FontSize(size).LineHeight(1.5).LetterSpacing(replyReadingSpacing(size)).Padding(2, 2).Radius(10).
 					Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
 					TextColor(tk.Foreground)
 				if p.ID == ws.FocusedPane && (!a.focusedOnce || a.wantFocus) {
-					in = in.AutoFocus()
+					if a.focusedOnce {
+						// The keyed input outlives frames, and AutoFocus only acts
+						// on a control born this frame; Focus brings the caret back
+						// after a paste inserts an attachment row above it.
+						in = in.Focus(ui.FocusOptions{PreventScroll: true})
+					} else {
+						in = in.AutoFocus()
+					}
 					a.focusedOnce = true
 					a.wantFocus = false
 				}
@@ -2946,7 +3250,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return false
 					}
 					text := strings.TrimSpace(k.Text())
-					if (text == "" && len(a.attachments) == 0) || !a.started || a.rpc == nil {
+					if (text == "" && len(a.attachments) == 0 && len(a.mentions) == 0) || !a.started || a.rpc == nil {
 						return true
 					}
 					k.SetText("")
@@ -3018,7 +3322,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						a.wantFocus = true
 						w.invalidate()
 					})
-					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0) && a.started && a.rpc != nil
+					ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
 					if a.busy && !ready {
 						b := ui.ButtonBase(c).Width(32).Height(32).Radius(16).Center().
 							Cursor(ui.CursorPointer).Label(locales.SweetAppStop()).OnClick(a.abort)
@@ -3073,30 +3377,46 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			if (in.Focused() || a.wantFocus) && !liquid(c) {
 				card = card.Border(1, tk.Foreground.Alpha(0.22))
 			}
+			// The working light belongs to the composer rather than the
+			// Sweet App pane: while a turn or a subagent runs it circles the
+			// input card, the one control the user sees the work land in.
+			if p.working() {
+				still := c.Preferences().ReduceMotion || ws == nil || !ws.appActive.Load()
+				start := p.beamStart
+				card = card.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					// A paint-only frame keeps the light going without a
+					// rebuild; stop it as soon as the work it marks is over.
+					if p.sweet == nil || (!p.sweet.busy && p.subagentCount() == 0) {
+						return
+					}
+					paintBorderBeam(pt, r, tk, 22, pt.Now(), still, start)
+				})
+			}
 			// The command and mention palettes are popovers anchored to the
 			// input, so a click anywhere outside or Escape closes them.
 			if q, ok := sweetSlashQuery(a.draft); ok && !a.modelOpen && !a.slashDismissed {
 				if matches := a.slashMatches(q); len(matches) > 0 {
-					if !a.slashOpen && a.slashShown {
+					a.slashOpen = true
+					w.sweetAppSlashPicker(c, tk, a, in, q)
+					if !a.slashOpen {
 						// PopoverBase closed it from an outside click or Escape.
 						a.slashDismissed = true
-						a.slashShown = false
-					} else if !a.slashDismissed {
-						a.slashOpen = true
-						w.sweetAppSlashPicker(c, tk, a, in, q)
-						a.slashShown = a.slashOpen
+						if p.ID == ws.FocusedPane {
+							a.wantFocus = true
+						}
+						w.invalidate()
 					}
 				} else {
 					a.slashOpen = false
-					a.slashShown = false
 				}
 			} else {
 				a.slashOpen = false
-				a.slashShown = false
 			}
 			mentionQuery, mentionAt, hasMention := sweetMentionQuery(a.draft)
 			if hasMention && !a.modelOpen && !a.slashOpen && !a.mentionDismissed {
-				if !a.mentionOpen && a.mentionShown {
+				a.mentionOpen = true
+				w.sweetAppMentionPicker(c, tk, a, in, mentionQuery, mentionAt)
+				if !a.mentionOpen {
 					// PopoverBase closed it from an outside click or Escape:
 					// drop the trailing @query that opened it.
 					if mentionAt >= 0 && mentionAt <= len(a.draft) {
@@ -3110,16 +3430,10 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						a.wantFocus = true
 					}
 					a.mentionDismissed = true
-					a.mentionShown = false
 					w.invalidate()
-				} else if !a.mentionDismissed {
-					a.mentionOpen = true
-					w.sweetAppMentionPicker(c, tk, a, in, mentionQuery, mentionAt)
-					a.mentionShown = a.mentionOpen
 				}
 			} else {
 				a.mentionOpen = false
-				a.mentionShown = false
 			}
 			w.sweetAppStats(c, tk, a, accent)
 		})
@@ -3280,9 +3594,26 @@ func (w *workspace) sweetAppMentionPicker(c *ui.Context, tk tokens, a *sweetApp,
 							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Label(cv.Title)
 						row = hoverWash(c, row, tk)
 						row.OnClick(func() {
+							// Drop the trailing @query and show the conversation as
+							// a chip inside the composer instead of raw "@title"
+							// text.
 							r := []rune(a.draft)
-							n := len([]rune(a.draft[:at]))
-							a.draft = string(r[:n]) + "@" + cvCopy.Title + " "
+							if at >= 0 && at <= len(a.draft) {
+								n := len([]rune(a.draft[:at]))
+								if n >= 0 && n <= len(r) {
+									a.draft = string(r[:n])
+								}
+							}
+							found := false
+							for _, mn := range a.mentions {
+								if mn.Title == cvCopy.Title {
+									found = true
+									break
+								}
+							}
+							if !found {
+								a.mentions = append(a.mentions, sweetMention{Title: cvCopy.Title})
+							}
 							a.mentionOpen = false
 							a.wantFocus = true
 							w.invalidate()

@@ -145,6 +145,18 @@ var beamPairLight = beamPair{
 // desktop's reduced-motion form: two beams, held where they are. start is
 // when the pane's work began, for the light's fade-in; zero for none.
 func paintPaneBeam(p *ui.Painter, r ui.Rect, tk tokens, card bool, now time.Time, still bool, start time.Time) {
+	radius := float32(0)
+	if card {
+		radius = windowRadius
+	}
+	paintBorderBeam(p, r, tk, radius, now, still, start)
+}
+
+// paintBorderBeam draws the rotating beams on the border of r, rounded by
+// radius (0 for a square edge). It is the same light a working terminal pane
+// wears, used for the box that carries the work when the pane itself stays
+// quiet, such as Sweet App's composer.
+func paintBorderBeam(p *ui.Painter, r ui.Rect, tk tokens, radius float32, now time.Time, still bool, start time.Time) {
 	if r.W < 48 || r.H < 24 {
 		return
 	}
@@ -169,18 +181,18 @@ func paintPaneBeam(p *ui.Painter, r ui.Rect, tk tokens, card bool, now time.Time
 	// the box instead, so the light sits on the border.
 	const spread float32 = 1
 	box := ui.Rect{X: r.X - spread, Y: r.Y - spread, W: r.W + 2*spread, H: r.H + 2*spread}
-	radius := spread
-	if card {
-		radius = windowRadius + spread
+	clipRadius := spread
+	if radius > 0 {
+		clipRadius = radius + spread
 	}
-	p.Clip(box, radius, func() {
+	p.Clip(box, clipRadius, func() {
 		beamShader.Draw(p, box, shader.Options{Uniforms: map[string]any{
 			"Red":    pair.first,
 			"Blue":   pair.second,
 			"T":      phase,
 			"A":      fade,
 			"Dark":   beamOn(tk.Dark),
-			"Radius": radius,
+			"Radius": clipRadius,
 		}})
 	})
 }

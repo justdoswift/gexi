@@ -1323,6 +1323,13 @@ func sessionActivityState(s *session) string {
 // other Mac told us about and never corrected.
 const activityQuiet = 90 * time.Second
 
+// paneBeam reports whether the pane's own border wears the working beam.
+// Sweet App panes park the light on their composer instead, so the panel
+// stays quiet while the turn runs.
+func (p *pane) paneBeam() bool {
+	return p.sweet == nil && p.working()
+}
+
 // working reports whether an agent is at work in the pane: a turn its hooks
 // have not ended, a subagent still running, or a title whose spinner still
 // moves. A pane opened or switched mid-turn can miss agent.start; its title
@@ -2017,10 +2024,12 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 		}
 		col = col.Background(col.AnimateColor("paneLiftBg", panelBg, blend))
 		col = col.Opacity(dim)
-		// A working pane's light rides the bottom edge of its card. It paints
-		// after the terminal so the glow sits over the last rows, as the
-		// library's does, instead of under the terminal's opaque background.
-		if p.working() {
+		// A working terminal pane's light rides the border of its card. Sweet
+		// App panes draw the light on their composer instead, so the pane
+		// itself stays quiet. It paints after the terminal so the glow sits
+		// over the last rows, as the library's does, instead of under the
+		// terminal's opaque background.
+		if p.paneBeam() {
 			// Reduced motion holds the light still, and so does a background
 			// app: nobody sees a moving border there, and the frames it asks
 			// for would keep the window presenting while the user is away.

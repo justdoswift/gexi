@@ -6854,6 +6854,16 @@ func (msgs Messages) SweetAppAttachRemove() string {
 	return Catalog.Format(msgs.locale, "sweetAppAttachRemove", nil)
 }
 
+// SweetAppRemoveMention says "Remove conversation"
+// in the language the app shows.
+func SweetAppRemoveMention() string { return In(i18n.Locale()).SweetAppRemoveMention() }
+
+// SweetAppRemoveMention says "Remove conversation"
+// in the language of msgs.
+func (msgs Messages) SweetAppRemoveMention() string {
+	return Catalog.Format(msgs.locale, "sweetAppRemoveMention", nil)
+}
+
 // SweetAppNoConversations says "No conversations to mention"
 // in the language the app shows.
 func SweetAppNoConversations() string { return In(i18n.Locale()).SweetAppNoConversations() }

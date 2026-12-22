@@ -60,6 +60,9 @@ type piRecord struct {
 	Result                json.RawMessage   `json:"result,omitempty"`
 	DurationMs            int64             `json:"durationMs,omitempty"`
 	IsError               bool              `json:"isError,omitempty"`
+	Aborted               bool              `json:"aborted,omitempty"`
+	WillRetry             bool              `json:"willRetry,omitempty"`
+	ErrorMessage          string            `json:"errorMessage,omitempty"`
 
 	Method     string   `json:"method,omitempty"`
 	Title      string   `json:"title,omitempty"`
