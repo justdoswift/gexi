@@ -223,3 +223,31 @@ func TestAgentdAttachDifferentDirRestartsSession(t *testing.T) {
 		t.Fatalf("same key with a new folder reused old Pi: pid1=%d pid2=%d", pid1, c2.pid())
 	}
 }
+
+// TestAgentdCaughtUpIdleAttach checks the attach state used to heal a stale
+// saved busy flag: only a caught-up idle attach reports IdleCaughtUp.
+func TestAgentdCaughtUpIdleAttach(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
+	t.Setenv("SWEET_PI", writeFakePi(t))
+	startTestAgentd(t)
+
+	dir := t.TempDir()
+	c1, err := attachAgentdPiClient(dir, "pane-idle", "", "", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	if !c1.IdleCaughtUp() {
+		t.Fatal("fresh caught-up idle attach did not report IdleCaughtUp")
+	}
+
+	c2, err := attachAgentdPiClient(dir, "pane-idle", "", "", 5, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	if !c2.Gap() || c2.IdleCaughtUp() {
+		t.Fatalf("ahead-of-daemon attach: gap=%v idle=%v, want gap and not idle", c2.Gap(), c2.IdleCaughtUp())
+	}
+}

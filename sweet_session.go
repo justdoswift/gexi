@@ -95,16 +95,47 @@ func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 	if saved.AgentEpoch != "" {
 		a.agentEpoch = saved.AgentEpoch
 	}
-	if saved.Streaming != "" || saved.TurnText != "" {
-		a.streaming = saved.Streaming
-		a.turnText = saved.TurnText
-		a.stream = paneMessage{Agent: agentSweet, Text: sweetAppendTurnText(a.turnText, a.streaming)}
-		if saved.Streaming != "" {
-			a.stream.At = time.Now()
+	healedFinalized := sweetSavedTurnFinalized(saved)
+	if healedFinalized {
+		a.clearTurn()
+		a.busy = false
+	} else {
+		if saved.Streaming != "" || saved.TurnText != "" {
+			a.streaming = saved.Streaming
+			a.turnText = saved.TurnText
+			a.stream = paneMessage{Agent: agentSweet, Text: sweetAppendTurnText(a.turnText, a.streaming)}
+			if saved.Streaming != "" {
+				a.stream.At = time.Now()
+			}
 		}
+		a.busy = saved.Busy
 	}
-	a.busy = saved.Busy
 	a.expireRestoredSubagents()
+	if healedFinalized {
+		a.saveHistory()
+	}
+}
+
+// sweetSavedTurnFinalized recognizes the old save ordering that wrote the
+// completed reply to msgs while still carrying its live turnText and busy
+// flag. Without this, a restart restores an idle completed session as busy
+// and its stop button has no running Pi turn to abort.
+func sweetSavedTurnFinalized(saved sweetSavedChat) bool {
+	if !saved.Busy || saved.Streaming != "" {
+		return false
+	}
+	turn := strings.TrimSpace(saved.TurnText)
+	if turn == "" {
+		return false
+	}
+	for i := len(saved.Msgs) - 1; i >= 0; i-- {
+		m := &saved.Msgs[i]
+		if m.FromUser || m.Notice {
+			continue
+		}
+		return m.Agent == agentSweet && strings.TrimSpace(m.Text) == turn
+	}
+	return false
 }
 
 func (a *sweetApp) loadHistory() {

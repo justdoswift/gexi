@@ -115,14 +115,15 @@ func attachAgentdPiClient(dir, key, sessionID, sessionFile string, since int64, 
 		return nil, fmt.Errorf("agentd attach: %s", msg)
 	}
 	c := &piClient{
-		events:      make(chan piRecord, 4096),
-		pending:     map[string]chan piRecord{},
-		done:        make(chan struct{}),
-		daemonConn:  conn,
-		daemonKey:   key,
-		daemonEpoch: reply.Epoch,
-		daemonPid:   reply.Pid,
-		daemonGap:   reply.Gap,
+		events:           make(chan piRecord, 4096),
+		pending:          map[string]chan piRecord{},
+		done:             make(chan struct{}),
+		daemonConn:       conn,
+		daemonKey:        key,
+		daemonEpoch:      reply.Epoch,
+		daemonPid:        reply.Pid,
+		daemonGap:        reply.Gap,
+		daemonIdleAttach: !reply.Gap && !reply.Busy && reply.Seq == since,
 	}
 	if reply.Gap {
 		c.daemonSeq.Store(reply.Seq)

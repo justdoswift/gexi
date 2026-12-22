@@ -100,12 +100,13 @@ type piClient struct {
 
 	// daemon mode: the Pi process lives in agentd and this client holds a
 	// subscription socket instead of the child's pipes.
-	daemonConn  net.Conn
-	daemonKey   string
-	daemonEpoch string
-	daemonPid   int
-	daemonGap   bool
-	daemonSeq   atomic.Int64
+	daemonConn       net.Conn
+	daemonKey        string
+	daemonEpoch      string
+	daemonPid        int
+	daemonGap        bool
+	daemonIdleAttach bool
+	daemonSeq        atomic.Int64
 
 	writeMu sync.Mutex
 	nextID  atomic.Int64
@@ -480,6 +481,16 @@ func (c *piClient) Gap() bool {
 		return false
 	}
 	return c.daemonGap
+}
+
+// IdleCaughtUp reports that agentd attached at exactly the saved sequence
+// with no replay pending and its Pi session is idle. A stale busy flag in
+// the saved chat then has no turn event coming to clear it.
+func (c *piClient) IdleCaughtUp() bool {
+	if c == nil {
+		return false
+	}
+	return c.daemonIdleAttach
 }
 
 func (c *piClient) Events() <-chan piRecord { return c.events }

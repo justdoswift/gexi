@@ -442,18 +442,25 @@ func (a *sweetApp) start() {
 				w.invalidate()
 				return
 			}
-			if rpc.Gap() {
+			gap := rpc.Gap()
+			if gap {
 				// agentd could not replay missed events (a new daemon
 				// instance); rebuild the live turn state from scratch.
-				a.streaming = ""
-				a.stream = paneMessage{Agent: agentSweet}
-				a.turnText = ""
-				a.busy = false
-				a.toolStarts = nil
+				a.clearTurn()
 			}
 			a.agentSeq = rpc.LastSeq()
 			if rpc.Epoch() != "" {
 				a.agentEpoch = rpc.Epoch()
+			}
+			if (gap || rpc.IdleCaughtUp()) &&
+				(a.busy || a.status != "" || a.turnText != "" || a.streaming != "") {
+				// A saved busy flag from before the restart is stale when
+				// the daemon is caught up and idle, or lost its replay. No
+				// settle event can arrive to clear it, so clear it here.
+				a.clearTurn()
+				a.busy = false
+				a.status = ""
+				a.saveHistory()
 			}
 			a.rpc = rpc
 			a.started = true
@@ -2187,6 +2194,15 @@ func (a *sweetApp) fail(msg string) {
 func (a *sweetApp) abort() {
 	rpc := a.rpc
 	if rpc == nil {
+		if a.busy || a.turnText != "" || a.streaming != "" {
+			a.clearTurn()
+			a.busy = false
+			a.status = ""
+			a.saveHistory()
+			if a.ws != nil {
+				a.ws.invalidate()
+			}
+		}
 		return
 	}
 	go func() {
@@ -2245,6 +2261,22 @@ func sweetAppendTurnText(base, next string) string {
 	}
 }
 
+// clearTurn drops the live turn's transient state while keeping the
+// transcript. Callers persist after it so a saved chat never carries a
+// finished turn's text or busy flag into the next launch.
+func (a *sweetApp) clearTurn() {
+	a.resetStreamReveal()
+	a.turnText = ""
+	a.turnAnswerStart = 0
+	a.streaming = ""
+	a.stream = paneMessage{Agent: agentSweet}
+	a.turnStart = time.Time{}
+	a.turnModelTime, a.turnToolTime, a.turnFirstToken = 0, 0, 0
+	a.turnSpeed, a.turnSpeedOK = 0, false
+	a.turnUsage = sweetTurnUsage{}
+	a.toolStarts = nil
+}
+
 // finalizeTurn turns everything the turn's assistant steps said into one
 // reply, with the turn's single "Done · took" header and timestamp.
 func (a *sweetApp) finalizeTurn() {
@@ -2273,17 +2305,9 @@ func (a *sweetApp) finalizeTurn() {
 		}
 		msg := paneMessage{Agent: agentSweet, Text: text, AnswerStart: a.turnAnswerStart, At: time.Now(), Elapsed: elapsed, SweetMeta: meta}
 		a.msgs = append(a.msgs, msg)
-		a.saveHistory()
 	}
-	a.turnText = ""
-	a.turnAnswerStart = 0
-	a.streaming = ""
-	a.stream = paneMessage{Agent: agentSweet}
-	a.turnStart = time.Time{}
-	a.turnModelTime, a.turnToolTime, a.turnFirstToken = 0, 0, 0
-	a.turnSpeed, a.turnSpeedOK = 0, false
-	a.turnUsage = sweetTurnUsage{}
-	a.toolStarts = nil
+	a.clearTurn()
+	a.saveHistory()
 }
 
 func (a *sweetApp) resetStreamReveal() { a.streamReveal = sweetStreamReveal{} }
@@ -2547,14 +2571,14 @@ func (a *sweetApp) handle(rec piRecord) {
 			a.turnText = sweetAppendTurnText(a.turnText, a.streaming)
 			a.streaming = ""
 		}
+		a.busy = false
+		a.status = ""
 		a.finalizeTurn()
 		if len(a.steerMsgs) > 0 {
 			a.msgs = append(a.msgs, a.steerMsgs...)
 			a.steerMsgs = nil
 			a.saveHistory()
 		}
-		a.busy = false
-		a.status = ""
 		if !rec.Aborted {
 			a.maybeAutoCompact()
 		}
@@ -3460,7 +3484,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, tail, 0).Children(func() {
 			// The user's own message sits on the same liquid surface as the
 			// composer, with a lifted paper card where glass is off.
-			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).Padding(6, 8).Radius(18).Gap(8)
+			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).Padding(6, 13).Radius(18).Gap(8)
 			bubble = sweetAppSurface(c, bubble, tk).Clip()
 			bubble.Children(func() {
 				if len(m.Images) > 0 {

@@ -340,3 +340,90 @@ func TestWakePaneWithMissingCommandFallsBackToLoginShell(t *testing.T) {
 		t.Fatal("pane.start accepted an empty argv")
 	}
 }
+
+// A settled turn must be written with its busy flag cleared and no live
+// turnText left behind, so a restart cannot restore an idle conversation as
+// executing with a stop button that has no turn to abort.
+func TestSweetAppSettledTurnPersistsIdleState(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	dir := t.TempDir()
+	p := newSweetAppPane(w, "sweet-settled", dir)
+	a := p.sweet
+	a.sessionID = "sweet-session-settled"
+	a.busy = true
+	a.status = "running"
+	a.turnStart = time.Now().Add(-time.Second)
+	a.turnText = "最终回答"
+	a.handle(piRecord{Type: "agent_settled"})
+
+	raw, err := os.ReadFile(sweetChatPath("sweet-settled"))
+	if err != nil {
+		t.Fatalf("settled turn was not persisted: %v", err)
+	}
+	var saved sweetSavedChat
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Busy || saved.TurnText != "" || saved.Streaming != "" {
+		t.Fatalf("settled save kept live state: busy=%v turnText=%q streaming=%q", saved.Busy, saved.TurnText, saved.Streaming)
+	}
+	if len(saved.Msgs) != 1 || saved.Msgs[0].Text != "最终回答" {
+		t.Fatalf("saved finalized messages = %+v", saved.Msgs)
+	}
+
+	restored := newSweetAppPane(w, "sweet-settled", dir)
+	if restored.sweet.busy || restored.sweet.turnText != "" || restored.sweet.streaming != "" {
+		t.Fatalf("restored settled pane came back busy: busy=%v turnText=%q streaming=%q", restored.sweet.busy, restored.sweet.turnText, restored.sweet.streaming)
+	}
+}
+
+// Old saves could carry a completed reply in msgs together with that same
+// live turnText and Busy=true. Restoring one must clear the stale live turn
+// state and write the healed state back to disk.
+func TestSweetSavedChatHealsFinalizedBusyState(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	w := &workspace{settings: defaultSettings()}
+	id := "sweet-poisoned"
+	path := sweetChatPath(id)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	poisoned := sweetSavedChat{
+		SessionID: "sweet-session-poisoned",
+		Msgs: []paneMessage{
+			{FromUser: true, Agent: agentSweet, Text: "改完发布"},
+			{Agent: agentSweet, Text: "已经发布完成"},
+		},
+		Busy:     true,
+		TurnText: "已经发布完成",
+	}
+	data, err := json.Marshal(poisoned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := newSweetAppPane(w, id, t.TempDir())
+	a := restored.sweet
+	if a.busy || a.turnText != "" || a.streaming != "" || a.stream.Text != "" {
+		t.Fatalf("poisoned save restored as busy: busy=%v turnText=%q streaming=%q stream=%q", a.busy, a.turnText, a.streaming, a.stream.Text)
+	}
+	if len(a.msgs) != 2 || a.msgs[1].Text != "已经发布完成" {
+		t.Fatalf("poisoned save lost its transcript: %+v", a.msgs)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var healed sweetSavedChat
+	if err := json.Unmarshal(raw, &healed); err != nil {
+		t.Fatal(err)
+	}
+	if healed.Busy || healed.TurnText != "" || healed.Streaming != "" {
+		t.Fatalf("healed save still carries live state: busy=%v turnText=%q streaming=%q", healed.Busy, healed.TurnText, healed.Streaming)
+	}
+}
