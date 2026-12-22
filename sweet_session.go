@@ -18,6 +18,13 @@ type sweetSavedChat struct {
 	ChecklistOpen bool                 `json:"checklistOpen,omitempty"`
 	Subagents     []sweetSubagentCall  `json:"subagents,omitempty"`
 	SubagentsOpen bool                 `json:"subagentsOpen,omitempty"`
+	AgentSeq      int64                `json:"agentSeq,omitempty"`
+	AgentEpoch    string               `json:"agentEpoch,omitempty"`
+	// Mid-turn state, saved together with AgentSeq so a pane restored
+	// while a turn is running resumes exactly where the sequence left off.
+	Streaming string `json:"streaming,omitempty"`
+	TurnText  string `json:"turnText,omitempty"`
+	Busy      bool   `json:"busy,omitempty"`
 }
 
 func sweetChatPath(id string) string {
@@ -82,6 +89,21 @@ func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 	a.checklistOpen = saved.ChecklistOpen
 	a.subagentCalls = saved.Subagents
 	a.subagentsOpen = saved.SubagentsOpen
+	if saved.AgentSeq > 0 {
+		a.agentSeq = saved.AgentSeq
+	}
+	if saved.AgentEpoch != "" {
+		a.agentEpoch = saved.AgentEpoch
+	}
+	if saved.Streaming != "" || saved.TurnText != "" {
+		a.streaming = saved.Streaming
+		a.turnText = saved.TurnText
+		a.stream = paneMessage{Agent: agentSweet, Text: sweetAppendTurnText(a.turnText, a.streaming)}
+		if saved.Streaming != "" {
+			a.stream.At = time.Now()
+		}
+	}
+	a.busy = saved.Busy
 	a.expireRestoredSubagents()
 }
 
@@ -133,6 +155,11 @@ func (a *sweetApp) saveHistory() {
 		ChecklistOpen: a.checklistOpen,
 		Subagents:     a.subagentCalls,
 		SubagentsOpen: a.subagentsOpen,
+		AgentSeq:      a.agentSeq,
+		AgentEpoch:    a.agentEpoch,
+		Streaming:     a.streaming,
+		TurnText:      a.turnText,
+		Busy:          a.busy,
 	})
 	if err != nil {
 		return

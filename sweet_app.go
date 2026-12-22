@@ -205,6 +205,11 @@ type sweetApp struct {
 	// gen invalidates callbacks from an older Pi process after sleep/close.
 	gen uint64
 
+	// agentSeq/agentEpoch track the agentd event stream this pane has
+	// processed, so a restarted gexi replays only what it missed.
+	agentSeq   int64
+	agentEpoch string
+
 	msgs         []paneMessage
 	stream       paneMessage
 	streaming    string
@@ -350,6 +355,32 @@ func (a *sweetApp) ensureStarted() {
 	a.start()
 }
 
+// agentKey names this pane's session in agentd; the pane id survives an
+// app restart so the new gexi reattaches to the same resident Pi.
+func (a *sweetApp) agentKey() string {
+	if a == nil {
+		return ""
+	}
+	if a.pane != nil && strings.TrimSpace(a.pane.ID) != "" {
+		return strings.TrimSpace(a.pane.ID)
+	}
+	if sweetSessionIDValid(a.sessionID) {
+		return a.sessionID
+	}
+	return strings.TrimSpace(a.sessionFile)
+}
+
+// openPiClient attaches to the resident agentd session, falling back to a
+// direct Pi child when the daemon cannot be reached.
+func (a *sweetApp) openPiClient(dir, sessionID, sessionFile string) (*piClient, error) {
+	if key := a.agentKey(); key != "" {
+		if rpc, err := attachAgentdPiClient(dir, key, sessionID, sessionFile, a.agentSeq, a.agentEpoch); err == nil {
+			return rpc, nil
+		}
+	}
+	return startPiClient(dir, sessionID, sessionFile)
+}
+
 func (a *sweetApp) start() {
 	if a == nil || a.starting || a.started || a.historyLoading {
 		return
@@ -385,7 +416,7 @@ func (a *sweetApp) start() {
 			})
 			return
 		}
-		rpc, err := startPiClient(dir, sessionID, sessionFile)
+		rpc, err := a.openPiClient(dir, sessionID, sessionFile)
 		w.onMain(func() {
 			if a.gen != gen {
 				if rpc != nil {
@@ -398,6 +429,19 @@ func (a *sweetApp) start() {
 				a.errText = err.Error()
 				w.invalidate()
 				return
+			}
+			if rpc.Gap() {
+				// agentd could not replay missed events (a new daemon
+				// instance); rebuild the live turn state from scratch.
+				a.streaming = ""
+				a.stream = paneMessage{Agent: agentSweet}
+				a.turnText = ""
+				a.busy = false
+				a.toolStarts = nil
+			}
+			a.agentSeq = rpc.LastSeq()
+			if rpc.Epoch() != "" {
+				a.agentEpoch = rpc.Epoch()
 			}
 			a.rpc = rpc
 			a.started = true
@@ -514,6 +558,9 @@ func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 				if a.gen != gen || a.rpc != rpc {
 					return
 				}
+				if rec.seq > 0 {
+					a.agentSeq = rec.seq
+				}
 				a.handle(rec)
 				w.invalidate()
 			})
@@ -552,6 +599,9 @@ func (a *sweetApp) close() {
 		return
 	}
 	a.saveHistory()
+	if a.rpc != nil {
+		_ = a.rpc.Terminate()
+	}
 	a.stop()
 }
 
