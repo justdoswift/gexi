@@ -217,17 +217,34 @@ func TestSweetSpeedAndColorBands(t *testing.T) {
 	if strings.Contains(sweetFormatSpeed(0, false), "0 ") {
 		t.Fatalf("unknown speed should be a dash: %q", sweetFormatSpeed(0, false))
 	}
-	// Five bands, changing at 50 / 100 / 150 / 250 tokens per second.
-	colors := []ui.Color{
-		sweetSpeedColor(20), sweetSpeedColor(80), sweetSpeedColor(120),
-		sweetSpeedColor(200), sweetSpeedColor(300),
+	// Below 200 is one neutral light gray; 200–300 eases through a gradient.
+	gray := sweetSpeedColor(20)
+	if gray != sweetSpeedColor(80) || gray != sweetSpeedColor(199) {
+		t.Fatal("speeds below 200 should share the neutral light gray")
 	}
-	for i := range colors {
-		for j := i + 1; j < len(colors); j++ {
-			if colors[i] == colors[j] {
-				t.Fatalf("speed bands %d and %d share a colour", i, j)
-			}
+	for _, speed := range []float64{200, 220, 240, 260, 280, 300} {
+		if sweetSpeedColor(speed) == gray {
+			t.Fatalf("speed %.0f should leave the neutral gray", speed)
 		}
+	}
+	if sweetSpeedColor(200) == sweetSpeedColor(250) || sweetSpeedColor(250) == sweetSpeedColor(300) {
+		t.Fatal("200–300 should ease through distinct gradient colours")
+	}
+	wantIcons := map[float64]string{
+		10: "speed-roll", 49: "speed-roll",
+		50: "speed-roll-pace", 99: "speed-roll-pace",
+		100: "speed-run", 149: "speed-run",
+		150: "speed-cycle", 199: "speed-cycle",
+		200: "speed-car", 249: "speed-car",
+		250: "speed-plane", 500: "speed-plane",
+	}
+	for speed, want := range wantIcons {
+		if got := sweetSpeedIcon(speed, true); got != want {
+			t.Fatalf("speed icon at %.0f = %q, want %q", speed, got, want)
+		}
+	}
+	if got := sweetSpeedIcon(0, false); got != "speed-roll" {
+		t.Fatalf("unknown speed icon = %q", got)
 	}
 	if n := sweetEstimateTokens("你好abc"); n != 3 {
 		t.Fatalf("estimateTokens = %d, want 3", n)

@@ -420,7 +420,7 @@ func (w *workspace) sidebar(c *ui.Context, tk tokens, width float32) {
 		// The body keeps no right padding of its own, so the bar runs
 		// along the sidebar's edge; the list's own right padding holds
 		// the rows clear of it instead.
-		ui.Column(c).Fill().MinHeight(0).Padding(10, 0, 8, 8).Gap(2).Children(func() {
+		ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).Padding(10, 0, 8, 8).Gap(2).Children(func() {
 			// Projects and the idle fold scroll together, as one list:
 			// a project with many sessions, or the fold opened over them,
 			// would otherwise run past the window's bottom edge, where
@@ -429,7 +429,7 @@ func (w *workspace) sidebar(c *ui.Context, tk tokens, width float32) {
 			//
 			// A bar as wide as its thumb keeps the thumb on the sidebar's
 			// last few DIPs, over the padding below rather than the rows.
-			list := ui.Scroll(c).Fill().ScrollbarStyle(sidebarScrollbar)
+			list := ui.Scroll(c).FillWidth().Grow(1).Shrink(1).MinHeight(0).ScrollbarStyle(sidebarScrollbar)
 			list.Children(func() {
 				// No gap: each row carries its own rowMarginY, so the air
 				// between two rows is one margin, not a margin plus a gap.

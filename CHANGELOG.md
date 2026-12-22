@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.254
+- 修复 liquid 模式下侧边栏内容与 Sweet App 正文叠出圆角面板的问题。
+- 用户消息的复制与时间恢复到 liquid 气泡外侧显示。
+- 速度图标改为 6 档：figure.roll、figure.roll.runningpace、figure.run、figure.outdoor.cycle、car、airplane。
+- 速度图标在 200 以下统一为浅灰，200–300 使用渐变色。
+- 忙碌时继续发送消息（插队）的发送图标改为 arrow.up.to.line.compact。
+
 ## 0.0.253
 - Sweet App 将思考状态与计时移到输入卡片左上方外侧，计划摘要居中，输入卡片相应下移。
 - Sweet App 的 AI 流式输出加入逐帧平滑显示动画。

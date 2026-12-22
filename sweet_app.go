@@ -909,18 +909,21 @@ func (a *sweetApp) currentSpeed(now time.Time) (float64, bool) {
 // sweetSpeedColor is Sweet's five-band speed palette: red below 50 tokens a
 // second, orange 50-99.9, green 100-149.9, cyan 150-249.9, blue at 250 and up.
 func sweetSpeedColor(speed float64) ui.Color {
-	switch {
-	case speed < 50:
-		return ui.RGB(0xe5, 0x48, 0x4d)
-	case speed < 100:
-		return ui.RGB(0xf5, 0x9e, 0x0b)
-	case speed < 150:
-		return ui.RGB(0x30, 0xa4, 0x6c)
-	case speed < 250:
-		return ui.RGB(0x0e, 0xa5, 0xc6)
-	default:
-		return ui.RGB(0x3b, 0x82, 0xf6)
+	if speed < 200 {
+		return ui.RGB(0x9a, 0x9a, 0xa2)
 	}
+	// 200–300 runs a smooth cyan → blue → violet gradient. It is quantized
+	// to 5-token steps so the tinted icon cache stays bounded while the
+	// colour still eases up with the measured speed.
+	t := min(max((speed-200)/100, 0), 1)
+	t = math.Round(t*20) / 20
+	cyan := ui.RGB(0x0e, 0xa5, 0xc6)
+	blue := ui.RGB(0x3b, 0x82, 0xf6)
+	violet := ui.RGB(0xa8, 0x55, 0xf7)
+	if t <= 0.5 {
+		return cyan.MixOklab(blue, float32(t*2))
+	}
+	return blue.MixOklab(violet, float32((t-0.5)*2))
 }
 
 // sweetBeamColors is the pair the border beam runs for a speed: the first
@@ -934,18 +937,22 @@ func sweetBeamColors(speed float64, ok bool, accent ui.Color) (ui.Color, ui.Colo
 }
 
 // sweetSpeedIcon names the figure icon for a speed, from slowest to fastest:
-// rolling, rolling at running pace, walking, running.
+// rolling, rolling at running pace, running, outdoor cycle, car, airplane.
 func sweetSpeedIcon(speed float64, ok bool) string {
 	if !ok || speed < 50 {
 		return "speed-roll"
 	}
 	switch {
-	case speed < 150:
+	case speed < 100:
 		return "speed-roll-pace"
-	case speed < 250:
-		return "speed-walk"
-	default:
+	case speed < 150:
 		return "speed-run"
+	case speed < 200:
+		return "speed-cycle"
+	case speed < 250:
+		return "speed-car"
+	default:
+		return "speed-plane"
 	}
 }
 
@@ -2567,6 +2574,7 @@ const sweetTextShimmerPeriod = 1600 * time.Millisecond
 
 var sweetSendIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><path d="M9 15V4M4.5 8.5 9 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 var sweetStopIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><rect x="4.5" y="4.5" width="9" height="9" rx="1.8" fill="currentColor"/></svg>`))
+var sweetSteerIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 18 18"><path d="M4 3h10M9 15V5.5M5 9.5 9 5.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 var sweetSendIconMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.16}}
 var sweetSpeedIconMotion = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond, Bounce: 0.12}}
 
@@ -2654,7 +2662,7 @@ func (w *workspace) sweetAppView(c *ui.Context, tk tokens, p *pane) ui.Element {
 		// shimmer's 80ms cadence (which also keeps the tenths smooth).
 		c.After(80 * time.Millisecond)
 	}
-	col := ui.Column(c).Fill().MinHeight(0)
+	col := ui.Column(c).FillWidth().Grow(1).Shrink(1).MinHeight(0)
 	col.Children(func() {
 		if !a.started && !a.starting && a.rpc == nil && a.errText != "" {
 			w.sweetAppLaunchError(c, tk, a)
@@ -3265,7 +3273,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 		ui.Column(c).FillWidth().AlignItems(ui.End).Margin(0, 0, 22, 0).Children(func() {
 			// The user's own message sits on the same liquid surface as the
 			// composer, with a lifted paper card where glass is off.
-			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).MinWidth(0).Padding(12, 16).Radius(18).Gap(8)
+			bubble := ui.Column(c).MaxWidthPercent(100).MaxWidth(520).Padding(12, 16).Radius(18).Gap(8)
 			bubble = sweetAppSurface(c, bubble, tk).Clip()
 			bubble.Children(func() {
 				if len(m.Images) > 0 {
@@ -3283,23 +3291,25 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					})
 				}
 				if strings.TrimSpace(m.Text) != "" {
-					ui.RichText(c).MinWidth(0).Font(family).FontSize(size).LineHeight(1.7).TextColor(tk.Foreground).Children(func() {
+					ui.RichText(c).Font(family).FontSize(size).LineHeight(1.7).TextColor(tk.Foreground).Children(func() {
 						replyInlineText(c, m.Text, replyStyle{size: size, family: family, color: tk.Foreground, reading: true})
 					})
 				}
-				if !m.At.IsZero() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(2).Children(func() {
-						if strings.TrimSpace(m.Text) != "" {
-							w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
-								mygo.Clipboard.WriteText(m.Text)
-								w.flash(locales.ReplyCopied())
-							})
-						}
-						ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
-							Margin(0, 0, 0, 8).SingleLine()
-					})
-				}
 			})
+			if !m.At.IsZero() {
+				// Same order and rhythm as the reply footer: actions first,
+				// the time at the far right.
+				ui.Row(c).AlignItems(ui.Center).Gap(2).Margin(8, 0, 0, 0).Children(func() {
+					if strings.TrimSpace(m.Text) != "" {
+						w.sweetAppIconAction(c, tk, "copy", locales.SweetAppCopy(), func() {
+							mygo.Clipboard.WriteText(m.Text)
+							w.flash(locales.ReplyCopied())
+						})
+					}
+					ui.Text(c, sweetMessageTime(m.At)).FontSize(11.5).TextColor(tk.MutedForeground).
+						Margin(0, 0, 0, 8).SingleLine()
+				})
+			}
 		})
 		return
 	}
@@ -3692,6 +3702,9 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						iconColor = ui.RGB(255, 255, 255)
 						if glassChrome() && liquid(c) {
 							iconColor = accent
+						}
+						if a.busy {
+							icon = sweetSteerIcon
 						}
 					}
 					if glassChrome() && liquid(c) {
