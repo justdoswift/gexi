@@ -247,11 +247,17 @@ type sweetApp struct {
 	speedShownOK bool
 	speedShownAt time.Time
 
-	draft                         string
-	attachments                   []sweetAttachment
-	mentions                      []sweetMention
+	draft       string
+	attachments []sweetAttachment
+	mentions    []sweetMention
+	// slashCmd is a slash command picked from the palette: it shows as a chip
+	// inside the composer and goes back in front of draft when the prompt is sent.
+	slashCmd                      string
 	slashExtra                    []sweetSlashCommand
 	slashOpen, slashDismissed     bool
+	slashSel                      int
+	slashQuery                    string
+	slashScroll                   ui.ScrollState
 	mentionOpen, mentionDismissed bool
 	focusedOnce                   bool
 	wantFocus                     bool
@@ -1374,6 +1380,45 @@ func sweetSlashQuery(draft string) (string, bool) {
 	return draft[1:], true
 }
 
+func (a *sweetApp) chooseSlashCommand(cmd sweetSlashCommand) {
+	a.slashCmd = cmd.Name
+	a.draft = ""
+	a.slashOpen = false
+	a.slashDismissed = false
+	a.slashSel = 0
+	a.slashQuery = ""
+	a.slashScroll.Y = 0
+	a.wantFocus = true
+}
+
+func (a *sweetApp) clearSlashCommand() {
+	a.slashCmd = ""
+	a.slashOpen = false
+	a.slashQuery = ""
+	a.slashSel = 0
+	a.slashScroll.Y = 0
+}
+
+// revealSlashSelection keeps the highlighted slash command inside the
+// palette's 320pt scroll viewport as the selection moves with the keyboard.
+func (a *sweetApp) revealSlashSelection() {
+	const rowHeight, viewHeight float32 = 36, 320
+	top := float32(a.slashSel) * rowHeight
+	bottom := top + 34
+	if top < a.slashScroll.Y {
+		a.slashScroll.Y = top
+	}
+	if bottom > a.slashScroll.Y+viewHeight {
+		a.slashScroll.Y = bottom - viewHeight
+	}
+	if a.slashScroll.Y < 0 {
+		a.slashScroll.Y = 0
+	}
+	if a.slashScroll.MaxY > 0 && a.slashScroll.Y > a.slashScroll.MaxY {
+		a.slashScroll.Y = a.slashScroll.MaxY
+	}
+}
+
 func (a *sweetApp) slashMatches(query string) []sweetSlashCommand {
 	cmds := append(sweetSlashBuiltins(), a.slashExtra...)
 	q := strings.ToLower(query)
@@ -1910,6 +1955,13 @@ func (a *sweetApp) submit(text string) {
 		a.retry()
 		return
 	}
+	if a.slashCmd != "" {
+		if text != "" {
+			text = "/" + a.slashCmd + " " + text
+		} else {
+			text = "/" + a.slashCmd
+		}
+	}
 	if (text == "" && len(a.attachments) == 0 && len(a.mentions) == 0) || !a.started || a.rpc == nil {
 		return
 	}
@@ -1922,6 +1974,7 @@ func (a *sweetApp) submit(text string) {
 				}
 				a.attachments = nil
 				a.mentions = nil
+				a.clearSlashCommand()
 				a.draft = ""
 				a.ws.invalidate()
 				a.runSlashCommand(c.Name, args)
@@ -1943,6 +1996,7 @@ func (a *sweetApp) submit(text string) {
 		mentions := append([]sweetMention(nil), a.mentions...)
 		a.attachments = nil
 		a.mentions = nil
+		a.clearSlashCommand()
 		a.draft = ""
 		a.modelOpen = false
 		a.wantFocus = true
@@ -1970,6 +2024,7 @@ func (a *sweetApp) submit(text string) {
 	mentions := append([]sweetMention(nil), a.mentions...)
 	a.attachments = nil
 	a.mentions = nil
+	a.clearSlashCommand()
 	a.draft = ""
 	display := text
 	if len(mentions) > 0 {
@@ -3624,6 +3679,41 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						w.sweetAppSubagentPanel(c, tk, a, accent)
 					}
 					w.sweetAppChecklist(c, tk, a, accent)
+					if a.slashCmd != "" {
+						row := ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).
+							Transition(ui.ElementTransition{
+								Duration: 180 * time.Millisecond,
+								Ease:     ui.EaseOut,
+								Enter:    &ui.Motion{Collapse: true},
+								Exit:     &ui.Motion{Collapse: true},
+							})
+						row.Children(func() {
+							chip := ui.Row(c.Key("sweet-slash-command:"+a.slashCmd)).Height(24).Padding(0, 6).Radius(7).AlignItems(ui.Center).Gap(5)
+							chip = chip.Transition(ui.ElementTransition{
+								Duration: 160 * time.Millisecond,
+								Ease:     ui.EaseOut,
+								Enter:    &ui.Motion{Y: 4, Opacity: 0, Scale: 0.92},
+								Exit:     &ui.Motion{Y: -2, Opacity: 0, Scale: 0.92},
+							})
+							chip = sweetAppChip(c, chip, tk)
+							chip = chip.Tooltip("/" + a.slashCmd)
+							chip.Children(func() {
+								ui.Text(c, "/"+a.slashCmd).FontSize(11.5).FontWeight(600).TextColor(accent).SingleLine().Shrink(1)
+								rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
+									Cursor(ui.CursorPointer).Tooltip(locales.Cancel()).
+									Label(locales.Cancel()).OnClick(func() {
+									a.clearSlashCommand()
+									a.wantFocus = true
+									w.invalidate()
+								})
+								rm.Children(func() {
+									if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
+										ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+									}
+								})
+							})
+						})
+					}
 					if len(a.mentions) > 0 {
 						row := ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).
 							Transition(ui.ElementTransition{
@@ -3763,7 +3853,45 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return added
 					})
 					in.OnTextKey(func(k ui.TextKey) bool {
+						if a.slashOpen && !a.modelOpen && !a.slashDismissed {
+							if q, ok := sweetSlashQuery(k.Text()); ok {
+								if matches := a.slashMatches(q); len(matches) > 0 {
+									if a.slashQuery != q {
+										a.slashQuery = q
+										a.slashSel = 0
+										a.slashScroll.Y = 0
+									}
+									if a.slashSel < 0 || a.slashSel >= len(matches) {
+										a.slashSel = 0
+									}
+									switch {
+									case k.Key == ui.KeyUp && k.Mods == 0:
+										a.slashSel = (a.slashSel - 1 + len(matches)) % len(matches)
+										a.revealSlashSelection()
+										w.invalidate()
+										return true
+									case k.Key == ui.KeyDown && k.Mods == 0:
+										a.slashSel = (a.slashSel + 1) % len(matches)
+										a.revealSlashSelection()
+										w.invalidate()
+										return true
+									case k.Key == ui.KeyTab && k.Mods == 0, k.Key == ui.KeyEnter && k.Mods == 0:
+										a.chooseSlashCommand(matches[a.slashSel])
+										k.SetText("")
+										a.slashDismissed, a.mentionDismissed = false, false
+										w.invalidate()
+										return true
+									}
+								}
+							}
+						}
 						a.slashDismissed, a.mentionDismissed = false, false
+						if k.Key == ui.KeyBackspace && k.Mods == 0 && a.slashCmd != "" && k.Text() == "" {
+							a.clearSlashCommand()
+							a.wantFocus = true
+							w.invalidate()
+							return true
+						}
 						if k.Key != ui.KeyEnter || k.Mods != 0 {
 							return false
 						}
@@ -3772,7 +3900,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							a.retry()
 							return true
 						}
-						if (text == "" && len(a.attachments) == 0 && len(a.mentions) == 0) || !a.started || a.rpc == nil {
+						if (text == "" && len(a.attachments) == 0 && len(a.mentions) == 0 && a.slashCmd == "") || !a.started || a.rpc == nil {
 							return true
 						}
 						k.SetText("")
@@ -3810,7 +3938,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						w.sweetAppIconActionSized(c, tk, "at", locales.SweetAppMention(), 19, func() {
 							a.toggleMentionPicker()
 						})
-						ready := (strings.TrimSpace(a.draft) != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
+						ready := (strings.TrimSpace(a.draft) != "" || a.slashCmd != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
 						stopping := a.busy && !ready
 						label := locales.SweetAppSend()
 						if stopping {
@@ -3887,6 +4015,11 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 			// input, so a click anywhere outside or Escape closes them.
 			if q, ok := sweetSlashQuery(a.draft); ok && !a.modelOpen && !a.slashDismissed {
 				if matches := a.slashMatches(q); len(matches) > 0 {
+					if !a.slashOpen || a.slashQuery != q {
+						a.slashQuery = q
+						a.slashSel = 0
+						a.slashScroll.Y = 0
+					}
 					a.slashOpen = true
 					w.sweetAppSlashPicker(c, tk, a, in, q)
 					if !a.slashOpen {
@@ -4195,6 +4328,14 @@ func (w *workspace) sweetAppSlashPicker(c *ui.Context, tk tokens, a *sweetApp, a
 		a.slashOpen = false
 		return
 	}
+	if a.slashQuery != query {
+		a.slashQuery = query
+		a.slashSel = 0
+	}
+	if a.slashSel < 0 || a.slashSel >= len(matches) {
+		a.slashSel = 0
+	}
+	accent := sweetAppAccent(c, tk)
 	ui.PopoverBase(c, anchor, &a.slashOpen, func(panel ui.Element) {
 		panel = panel.Width(540).MaxWidthPercent(92).Padding(6).Clip().Radius(14)
 		panel = sweetAppSurface(c, panel, tk)
@@ -4206,23 +4347,31 @@ func (w *workspace) sweetAppSlashPicker(c *ui.Context, tk tokens, a *sweetApp, a
 			if a.pane != nil {
 				key += "-" + a.pane.ID
 			}
-			scroll := ui.Scroll(c.Key(key)).FillWidth().MaxHeight(320)
+			scroll := ui.Scroll(c.Key(key)).FillWidth().MaxHeight(320).TrackScroll(&a.slashScroll)
 			scroll.Children(func() {
 				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					for _, cmd := range matches {
+					for i, cmd := range matches {
 						cmdCopy := cmd
+						selected := i == a.slashSel
 						row := ui.ButtonBase(c).FillWidth().Height(34).Padding(0, 10).Radius(8).
 							AlignItems(ui.Center).Gap(8).Cursor(ui.CursorPointer).Label("/" + cmd.Name)
 						row = hoverWash(c, row, tk)
+						if selected {
+							row = row.Background(accent.Alpha(0.14))
+						}
 						row.OnClick(func() {
-							a.draft = "/" + cmdCopy.Name + " "
-							a.slashOpen = false
-							a.wantFocus = true
+							a.chooseSlashCommand(cmdCopy)
 							w.invalidate()
 						})
 						row.Children(func() {
-							ui.Text(c, "/"+cmd.Name).FontSize(12.5).FontWeight(500).
-								TextColor(tk.Foreground).SingleLine().Shrink(0)
+							nameColor := tk.Foreground
+							weight := 500
+							if selected {
+								nameColor = accent
+								weight = 600
+							}
+							ui.Text(c, "/"+cmd.Name).FontSize(12.5).FontWeight(weight).
+								TextColor(nameColor).SingleLine().Shrink(0)
 							if cmd.ArgHint != "" {
 								ui.Text(c, cmd.ArgHint).FontSize(11).TextColor(tk.MutedForeground).SingleLine().Shrink(0)
 							}
