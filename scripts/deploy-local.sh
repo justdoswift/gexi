@@ -59,6 +59,7 @@ PY
 
 scripts/fetch-pi-rust.sh
 scripts/fetch-fx.sh
+scripts/fetch-justgo.sh
 export MYGO_UPDATER_PRIVATE_KEY="$(cat "$key")"
 MYGO_LDFLAGS="-X main.Version=$version -X main.localUpdateFeed=$feed/update-darwin-arm64.json" \
   go tool mygo build -version "$version" -skip-notarize -skip-dmg -o "$out"

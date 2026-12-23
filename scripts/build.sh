@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.."
 scripts/fetch-open-artifacts.sh
 scripts/fetch-pi-rust.sh
 scripts/fetch-fx.sh
+scripts/fetch-justgo.sh
 scripts/release-notes.sh
 
 go tool mygo build "$@"
