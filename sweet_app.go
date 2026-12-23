@@ -2538,8 +2538,9 @@ func (a *sweetApp) finalizeTurn() {
 func (a *sweetApp) resetStreamReveal() { a.streamReveal = sweetStreamReveal{} }
 
 // revealStreamText paces streamed model text like mygo's markdown Reveal:
-// bursts catch up within 250ms, revealing text a little each frame so replies
-// come in smoothly instead of jumping in whole chunks.
+// bursts catch up within 60ms, revealing text a little each frame so replies
+// come in smoothly instead of jumping in whole chunks, while small model
+// deltas still reach the screen at nearly the TUI's pace.
 func (a *sweetApp) revealStreamText(c *ui.Context, src string) (string, bool) {
 	if strings.TrimSpace(src) == "" {
 		a.resetStreamReveal()
@@ -2565,7 +2566,11 @@ func (a *sweetApp) revealStreamText(c *ui.Context, src string) (string, bool) {
 		dt = 16 * time.Millisecond
 	}
 	r.last = now
-	rate := max(float64(target-r.shown)/0.25, 240)
+	// 60ms keeps large bursts smooth without the old 250ms delay; the
+	// 4000 byte/s floor stops small replies from crawling in at 240/s. Scale
+	// by the whole text, not just what is left, so a large burst does not
+	// approach the end exponentially slowly.
+	rate := max(float64(target)/0.060, 4000)
 	r.carry += rate * dt.Seconds()
 	n := int(r.carry)
 	if n <= 0 {
