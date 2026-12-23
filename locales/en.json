@@ -702,5 +702,10 @@
   "sweetAppSlashNewDone": "Started a new session",
   "sweetAppSlashModelNotFound": "Model not found: ",
   "sweetAppSlashNameUsage": "Usage: /name <name>",
-  "sweetAppSlashHelpText": "Commands: /model · /compact · /new · /copy · /name · /help"
+  "sweetAppSlashSwitchDesc": "Move this conversation to the other carrier",
+  "sweetAppSwitchNoSession": "This conversation has not started yet",
+  "sweetAppSwitchToCliDone": "Switched to the CLI",
+  "sweetAppSwitchAlreadyApp": "Already in the App",
+  "sweetAppSwitchFailed": "Switch failed: ",
+  "sweetAppSlashHelpText": "Commands: /model · /compact · /new · /copy · /name · /switch · /help"
 }

@@ -606,6 +606,17 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		}
 		return map[string]any{"pane": pane.ID}, nil
 
+	case "sweet.switch":
+		pane, err := w.resolvePane(str(p, "pane"))
+		if err != nil {
+			return nil, err
+		}
+		np, err := w.sweetSwitchToApp(pane, str(p, "session"), str(p, "sessionFile"), str(p, "cwd"))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"pane": np.ID}, nil
+
 	case "event":
 		ev := agentEvent{
 			Kind:    str(p, "kind"),

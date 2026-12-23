@@ -185,6 +185,11 @@ type workspace struct {
 	// own grid: no view has laid it out yet, and every pane draws the same
 	// terminal font.
 	paneCellW, paneCellH float32
+	// sweetComposerH is the height the Sweet App composer last measured. A
+	// pane reopened from the rail has no frame behind it yet, so it starts
+	// the transcript's end inset from this instead of 0, which would show
+	// the last rows under the input and then jump them up on the next frame.
+	sweetComposerH float32
 	// pendingNotificationPane is the pane a clicked banner named while the
 	// panes were still restoring; restoreOrCreate goes there once they are.
 	pendingNotificationPane string

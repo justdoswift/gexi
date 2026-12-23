@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,21 @@ import (
 
 	"github.com/justdoswift/gexi/locales"
 )
+
+// hasElapsedTimer reports the composer's elapsed clock, whatever tenth it
+// has reached: the test runs on the real clock, so a slow frame can turn
+// 0.0s into 0.1s while the timer itself is there.
+func hasElapsedTimer(texts []string) bool {
+	for _, s := range texts {
+		if !strings.HasSuffix(s, "s") || !strings.Contains(s, ".") {
+			continue
+		}
+		if _, err := strconv.ParseFloat(strings.TrimSuffix(s, "s"), 64); err == nil {
+			return true
+		}
+	}
+	return false
+}
 
 func TestSweetAppStreamChunksVirtuallyRendersLongReply(t *testing.T) {
 	dir := t.TempDir()
@@ -49,7 +65,7 @@ func TestSweetAppStreamChunksVirtuallyRendersLongReply(t *testing.T) {
 	if tester.HasText("正在思考") {
 		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
 	}
-	if !tester.HasText("0.0s") {
+	if !hasElapsedTimer(tester.Texts()) {
 		t.Fatalf("elapsed timer missing above the composer: %q", tester.Texts())
 	}
 

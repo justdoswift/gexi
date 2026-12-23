@@ -7147,3 +7147,53 @@ func SweetAppSlashHelpText() string { return In(i18n.Locale()).SweetAppSlashHelp
 func (msgs Messages) SweetAppSlashHelpText() string {
 	return Catalog.Format(msgs.locale, "sweetAppSlashHelpText", nil)
 }
+
+// SweetAppSlashSwitchDesc says "Move this conversation to the other carrier"
+// in the language the app shows.
+func SweetAppSlashSwitchDesc() string { return In(i18n.Locale()).SweetAppSlashSwitchDesc() }
+
+// SweetAppSlashSwitchDesc says "Move this conversation to the other carrier"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashSwitchDesc() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashSwitchDesc", nil)
+}
+
+// SweetAppSwitchNoSession says "This conversation has not started yet"
+// in the language the app shows.
+func SweetAppSwitchNoSession() string { return In(i18n.Locale()).SweetAppSwitchNoSession() }
+
+// SweetAppSwitchNoSession says "This conversation has not started yet"
+// in the language of msgs.
+func (msgs Messages) SweetAppSwitchNoSession() string {
+	return Catalog.Format(msgs.locale, "sweetAppSwitchNoSession", nil)
+}
+
+// SweetAppSwitchToCliDone says "Switched to the CLI"
+// in the language the app shows.
+func SweetAppSwitchToCliDone() string { return In(i18n.Locale()).SweetAppSwitchToCliDone() }
+
+// SweetAppSwitchToCliDone says "Switched to the CLI"
+// in the language of msgs.
+func (msgs Messages) SweetAppSwitchToCliDone() string {
+	return Catalog.Format(msgs.locale, "sweetAppSwitchToCliDone", nil)
+}
+
+// SweetAppSwitchAlreadyApp says "Already in the App"
+// in the language the app shows.
+func SweetAppSwitchAlreadyApp() string { return In(i18n.Locale()).SweetAppSwitchAlreadyApp() }
+
+// SweetAppSwitchAlreadyApp says "Already in the App"
+// in the language of msgs.
+func (msgs Messages) SweetAppSwitchAlreadyApp() string {
+	return Catalog.Format(msgs.locale, "sweetAppSwitchAlreadyApp", nil)
+}
+
+// SweetAppSwitchFailed says "Switch failed: "
+// in the language the app shows.
+func SweetAppSwitchFailed() string { return In(i18n.Locale()).SweetAppSwitchFailed() }
+
+// SweetAppSwitchFailed says "Switch failed: "
+// in the language of msgs.
+func (msgs Messages) SweetAppSwitchFailed() string {
+	return Catalog.Format(msgs.locale, "sweetAppSwitchFailed", nil)
+}

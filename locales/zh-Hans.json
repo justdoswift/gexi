@@ -693,5 +693,10 @@
   "sweetAppSlashNewDone": "已开始新会话",
   "sweetAppSlashModelNotFound": "未找到模型：",
   "sweetAppSlashNameUsage": "用法：/name <名称>",
-  "sweetAppSlashHelpText": "可用命令：/model · /compact · /new · /copy · /name · /help"
+  "sweetAppSlashSwitchDesc": "把这次会话换到另一种载体",
+  "sweetAppSwitchNoSession": "这个会话还没开始，无法切换",
+  "sweetAppSwitchToCliDone": "已切换到 CLI",
+  "sweetAppSwitchAlreadyApp": "已经在 App 里了",
+  "sweetAppSwitchFailed": "切换失败：",
+  "sweetAppSlashHelpText": "可用命令：/model · /compact · /new · /copy · /name · /switch · /help"
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"mime"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -303,6 +304,9 @@ type sweetApp struct {
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
 	a := &sweetApp{ws: ws, pane: p}
+	if ws != nil {
+		a.composerH = ws.sweetComposerH
+	}
 	if p != nil {
 		if p.ID == "" {
 			p.ID = newID()
@@ -431,6 +435,7 @@ func (a *sweetApp) start() {
 			a.exited = false
 			w.invalidate()
 			go a.loadState(gen, rpc)
+			go a.loadSweetHistory(gen, rpc)
 			go a.pump(gen, rpc)
 		})
 	}()
@@ -1316,6 +1321,7 @@ func sweetSlashBuiltins() []sweetSlashCommand {
 		{Name: "new", Description: locales.SweetAppSlashNewDesc(), Builtin: true},
 		{Name: "copy", Description: locales.SweetAppSlashCopyDesc(), Builtin: true},
 		{Name: "name", Description: locales.SweetAppSlashNameDesc(), ArgHint: "<name>", Builtin: true},
+		{Name: "switch", Description: locales.SweetAppSlashSwitchDesc(), ArgHint: "[app|cli]", Builtin: true},
 		{Name: "help", Description: locales.SweetAppSlashHelpDesc(), Builtin: true},
 	}
 }
@@ -1453,9 +1459,166 @@ func sweetParseSlash(text string) (string, string, bool) {
 }
 
 // runSlashCommand handles the Sweet App's local built-in slash commands.
+// sweetSwitchToApp puts a Sweet App pane where a CLI pane was, bound to the
+// same Pi session, so a switch from Sweet's own TUI keeps the conversation.
+// The CLI pane closes once its answer has gone out: it is the caller, and
+// closing it under the reply would lose the reply.
+func (w *workspace) sweetSwitchToApp(p *pane, session, sessionFile, dir string) (*pane, error) {
+	if w == nil || p == nil {
+		return nil, fmt.Errorf("No such pane")
+	}
+	host := w.sessionOf(p)
+	if host == nil || host.Root == nil {
+		return nil, fmt.Errorf("No such pane: %s", p.ID)
+	}
+	if strings.TrimSpace(dir) == "" {
+		dir = p.dir()
+	}
+	np := newSweetAppPane(w, "", dir)
+	if id := strings.TrimSpace(session); sweetSessionIDValid(id) {
+		np.sweet.sessionID = id
+	}
+	if file := strings.TrimSpace(sessionFile); file != "" {
+		np.sweet.sessionFile = file
+	}
+	host.Root = host.Root.splitting(p.ID, axisVertical, np)
+	w.syncStageMirrors()
+	w.FocusedPane = np.ID
+	w.focusReq = np.ID
+	w.invalidate()
+	w.scheduleSave()
+	gone := p
+	if w.win == nil {
+		// Headless: nothing is waiting on the caller's reply.
+		w.closePane(gone)
+		return np, nil
+	}
+	time.AfterFunc(1200*time.Millisecond, func() {
+		w.onMain(func() {
+			if w.sessionOf(gone) != nil {
+				w.closePane(gone)
+			}
+		})
+	})
+	return np, nil
+}
+
+// loadSweetHistory fills a pane that attached to a conversation it did not
+// type itself, as a switch from the CLI does: the transcript comes from the
+// Pi session the pane resumed, since Gexi's own chat file starts empty.
+func (a *sweetApp) loadSweetHistory(gen uint64, rpc *piClient) {
+	if a == nil || rpc == nil || len(a.msgs) > 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	resp, err := rpc.Call(ctx, map[string]any{"type": "get_messages"})
+	if err != nil || !resp.Success {
+		return
+	}
+	var data struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(resp.Data, &data) != nil {
+		return
+	}
+	var msgs []paneMessage
+	for _, m := range data.Messages {
+		if m.Role != "user" && m.Role != "assistant" {
+			continue
+		}
+		var text string
+		for _, c := range m.Content {
+			if c.Type != "text" || strings.TrimSpace(c.Text) == "" {
+				continue
+			}
+			if text != "" {
+				text += "\n\n"
+			}
+			text += c.Text
+		}
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		msgs = append(msgs, paneMessage{
+			FromUser: m.Role == "user",
+			Agent:    agentSweet,
+			Session:  a.sessionID,
+			Text:     text,
+		})
+	}
+	if len(msgs) == 0 || a.ws == nil {
+		return
+	}
+	a.ws.onMain(func() {
+		if a.gen != gen || a.rpc != rpc || len(a.msgs) > 0 {
+			return
+		}
+		a.msgs = msgs
+		a.toEnd = true
+		a.ws.invalidate()
+	})
+}
+
+// runSwitchSlash moves the conversation to the other carrier. Both run the
+// same Pi session, so only the carrier changes.
+func (a *sweetApp) runSwitchSlash(args string) {
+	if a == nil || a.ws == nil {
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(args)) {
+	case "", "cli", "tui", "terminal":
+		a.ws.sweetAppSwitchToCLI(a)
+	case "app", "sweet-app", "sweetapp", "gui":
+		a.ws.flash(locales.SweetAppSwitchAlreadyApp())
+	default:
+		a.ws.flash(locales.SweetAppSwitchFailed() + "/switch [app|cli]")
+	}
+}
+
+// sweetAppSwitchToCLI hands the conversation to Sweet's CLI: a terminal pane
+// opens on the same Pi session and the App pane closes, so one process owns
+// the session at a time.
+func (w *workspace) sweetAppSwitchToCLI(a *sweetApp) {
+	if w == nil || a == nil || a.pane == nil {
+		return
+	}
+	id := strings.TrimSpace(a.sessionID)
+	if id == "" {
+		id = strings.TrimSpace(a.sessionFile)
+	}
+	if id == "" {
+		w.flash(locales.SweetAppSwitchNoSession())
+		return
+	}
+	app := a.pane
+	dir := app.dir()
+	// The App's own Pi lets go of the session before the CLI takes it.
+	a.close()
+	np, err := w.splitPane(app, axisVertical, shellCommand("sweet --session "+shellQuote(id)), dir)
+	if err != nil {
+		w.flash(locales.SweetAppSwitchFailed() + err.Error())
+		a.start()
+		return
+	}
+	if np == nil {
+		return
+	}
+	w.closePane(app)
+	w.flash(locales.SweetAppSwitchToCliDone())
+}
+
 func (a *sweetApp) runSlashCommand(name, args string) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	switch name {
+	case "switch":
+		a.runSwitchSlash(args)
 	case "model":
 		if args != "" {
 			for _, m := range a.models {
@@ -1905,6 +2068,43 @@ func sweetAddAttachments(a *sweetApp, paths []string) bool {
 		added = true
 	}
 	return added
+}
+
+// sweetPastedPaths returns the files a pasted text names, when every line is
+// an existing file path: a Finder "Copy as Pathname", or a path selected in a
+// terminal. Anything that is not such a list (a sentence, code, a URL) comes
+// back empty and stays the input's own paste.
+func sweetPastedPaths(text string) []string {
+	var paths []string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "file://") {
+			unescaped, err := url.PathUnescape(strings.TrimPrefix(line, "file://"))
+			if err != nil {
+				return nil
+			}
+			line = unescaped
+		}
+		line = strings.Trim(line, "'\"")
+		if strings.HasPrefix(line, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil
+			}
+			line = filepath.Join(home, line[2:])
+		}
+		if !filepath.IsAbs(line) {
+			return nil
+		}
+		if info, err := os.Stat(line); err != nil || info.IsDir() {
+			return nil
+		}
+		paths = append(paths, line)
+	}
+	return paths
 }
 
 // sweetSavePastedImage writes a clipboard PNG into the app's attachment
@@ -3624,7 +3824,12 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 	composer = composer.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if r.H > 0 && math.Abs(float64(r.H-a.composerH)) > 0.01 {
 			a.composerH = r.H
+			if ws != nil {
+				ws.sweetComposerH = r.H
+			}
 			pt.AnimationFrame()
+		} else if r.H > 0 && ws != nil && ws.sweetComposerH != r.H {
+			ws.sweetComposerH = r.H
 		}
 	})
 	composer.Children(func() {
@@ -3758,68 +3963,30 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							}
 						})
 					}
-					if len(a.attachments) > 0 {
-						row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).
-							Transition(ui.ElementTransition{
-								Duration: 180 * time.Millisecond,
-								Ease:     ui.EaseOut,
-								Enter:    &ui.Motion{Collapse: true},
-								Exit:     &ui.Motion{Collapse: true},
-							})
-						row.Children(func() {
-							for i := range a.attachments {
-								at := a.attachments[i]
-								idx := i
-								iconName := "file"
-								if at.Image {
-									iconName = "file-image"
-								}
-								chip := ui.Row(c.Key("sweet-attachment:"+at.Path)).Height(24).Padding(0, 6).Radius(7).AlignItems(ui.Center).Gap(5)
-								chip = chip.Transition(ui.ElementTransition{
-									Duration: 160 * time.Millisecond,
-									Ease:     ui.EaseOut,
-									Enter:    &ui.Motion{Y: 4, Opacity: 0, Scale: 0.92},
-									Exit:     &ui.Motion{Y: -2, Opacity: 0, Scale: 0.92},
-								})
-								chip = sweetAppChip(c, chip, tk)
-								chip = chip.Tooltip(at.Path)
-								chip.Children(func() {
-									if src := iconSource(iconName, colorHex(tk.MutedForeground)); src != nil {
-										ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
-									}
-									ui.Text(c, at.Name).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
-									rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
-										Cursor(ui.CursorPointer).Tooltip(locales.SweetAppAttachRemove()).
-										Label(locales.SweetAppAttachRemove()).OnClick(func() {
-										if idx >= 0 && idx < len(a.attachments) {
-											a.attachments = append(a.attachments[:idx], a.attachments[idx+1:]...)
-										}
-										w.invalidate()
-									})
-									rm.Children(func() {
-										if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
-											ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
-										}
-									})
-								})
-							}
-						})
-					}
 					in = ui.TextAreaBase(c.Key("sweet-input:"+p.ID), &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
 						Font("").FontSize(size).LineHeight(1.5).Padding(2, 2).Radius(10).
 						Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
 						TextColor(tk.Foreground)
 					if p.ID == ws.FocusedPane && (!a.focusedOnce || a.wantFocus) {
+						focusNow := true
 						if a.focusedOnce {
 							// The keyed input outlives frames, and AutoFocus only acts
 							// on a control born this frame; Focus brings the caret back
-							// after a paste inserts an attachment row above it.
-							in = in.Focus(ui.FocusOptions{PreventScroll: true})
+							// after a paste, a removed chip, or a closed popover.
+							// Refocusing while the input method composes resets its
+							// context and drops the pinyin being typed, so a pending
+							// focus waits for the composition to commit.
+							focusNow = !in.Composing()
+							if focusNow {
+								in = in.Focus(ui.FocusOptions{PreventScroll: true})
+							}
 						} else {
 							in = in.AutoFocus()
 						}
-						a.focusedOnce = true
-						a.wantFocus = false
+						if focusNow {
+							a.focusedOnce = true
+							a.wantFocus = false
+						}
 					}
 					svc := c.Services()
 					in = in.OnPaste(func(text string) bool {
@@ -3829,6 +3996,13 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						if data := svc.ReadClipboardData(transfer.FileList, transfer.URIList); len(data.Items()) > 0 {
 							if files, err := data.Files(); err == nil && len(files) > 0 {
 								added = sweetAddAttachments(a, files)
+							}
+						}
+						if !added {
+							// Copy as Pathname, or a path selected in a terminal,
+							// arrives as text: it belongs on a chip, not in the draft.
+							if paths := sweetPastedPaths(text); len(paths) > 0 {
+								added = sweetAddAttachments(a, paths)
 							}
 						}
 						if !added {
@@ -3908,6 +4082,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return true
 					})
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Margin(4, 0, 0, 0).Children(func() {
+						w.sweetAppAttachmentChips(c, tk, a)
 						w.sweetAppModelButton(c, tk, a, accent)
 						ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 							w.sweetAppContextGauge(c, tk, a, accent)
@@ -4196,6 +4371,54 @@ func (w *workspace) sweetAppPlanChips(c *ui.Context, tk tokens, a *sweetApp, acc
 				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
 					ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
 				}
+			})
+		}
+	})
+}
+
+// sweetAppAttachmentChips draws pasted images and files as chips in the
+// composer's bottom row, at its left, so a paste never reaches the draft.
+func (w *workspace) sweetAppAttachmentChips(c *ui.Context, tk tokens, a *sweetApp) {
+	if len(a.attachments) == 0 {
+		return
+	}
+	row := ui.Row(c).Key("sweet-attachments").Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(4)
+	row.Children(func() {
+		for i := range a.attachments {
+			at := a.attachments[i]
+			idx := i
+			iconName := "file"
+			if at.Image {
+				iconName = "file-image"
+			}
+			chip := ui.Row(c.Key("sweet-attachment:"+at.Path)).Height(24).Padding(0, 6).Radius(7).
+				AlignItems(ui.Center).Gap(5).MaxWidth(180).Shrink(1).MinWidth(0)
+			chip = chip.Transition(ui.ElementTransition{
+				Duration: 160 * time.Millisecond,
+				Ease:     ui.EaseOut,
+				Enter:    &ui.Motion{Y: 4, Opacity: 0, Scale: 0.92},
+				Exit:     &ui.Motion{Y: -2, Opacity: 0, Scale: 0.92},
+			})
+			chip = sweetAppChip(c, chip, tk)
+			chip = chip.Tooltip(at.Path)
+			chip.Children(func() {
+				if src := iconSource(iconName, colorHex(tk.MutedForeground)); src != nil {
+					ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+				}
+				ui.Text(c, at.Name).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+				rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
+					Cursor(ui.CursorPointer).Tooltip(locales.SweetAppAttachRemove()).
+					Label(locales.SweetAppAttachRemove()).OnClick(func() {
+					if idx >= 0 && idx < len(a.attachments) {
+						a.attachments = append(a.attachments[:idx], a.attachments[idx+1:]...)
+					}
+					w.invalidate()
+				})
+				rm.Children(func() {
+					if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
+						ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+					}
+				})
 			})
 		}
 	})
