@@ -3970,6 +3970,53 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							}
 						})
 					}
+					if len(a.attachments) > 0 {
+						row := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Margin(0, 0, 6, 0).
+							Transition(ui.ElementTransition{
+								Duration: 180 * time.Millisecond,
+								Ease:     ui.EaseOut,
+								Enter:    &ui.Motion{Collapse: true},
+								Exit:     &ui.Motion{Collapse: true},
+							})
+						row.Children(func() {
+							for i := range a.attachments {
+								at := a.attachments[i]
+								idx := i
+								iconName := "file"
+								if at.Image {
+									iconName = "file-image"
+								}
+								chip := ui.Row(c.Key("sweet-attachment:"+at.Path)).Height(24).Padding(0, 6).Radius(7).AlignItems(ui.Center).Gap(5)
+								chip = chip.Transition(ui.ElementTransition{
+									Duration: 160 * time.Millisecond,
+									Ease:     ui.EaseOut,
+									Enter:    &ui.Motion{Y: 4, Opacity: 0, Scale: 0.92},
+									Exit:     &ui.Motion{Y: -2, Opacity: 0, Scale: 0.92},
+								})
+								chip = sweetAppChip(c, chip, tk)
+								chip = chip.Tooltip(at.Path)
+								chip.Children(func() {
+									if src := iconSource(iconName, colorHex(tk.MutedForeground)); src != nil {
+										ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
+									}
+									ui.Text(c, at.Name).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
+									rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
+										Cursor(ui.CursorPointer).Tooltip(locales.SweetAppAttachRemove()).
+										Label(locales.SweetAppAttachRemove()).OnClick(func() {
+										if idx >= 0 && idx < len(a.attachments) {
+											a.attachments = append(a.attachments[:idx], a.attachments[idx+1:]...)
+										}
+										w.invalidate()
+									})
+									rm.Children(func() {
+										if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
+											ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
+										}
+									})
+								})
+							}
+						})
+					}
 					in = ui.TextAreaBase(c.Key("sweet-input:"+p.ID), &a.draft).FillWidth().Lines(1, 8).MinHeight(26).
 						Font("").FontSize(size).LineHeight(1.5).Padding(2, 2).Radius(10).
 						Placeholder(locales.SweetAppPlaceholder()).PlaceholderColor(tk.MutedForeground).
@@ -4089,7 +4136,6 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return true
 					})
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Margin(4, 0, 0, 0).Children(func() {
-						w.sweetAppAttachmentChips(c, tk, a)
 						w.sweetAppModelButton(c, tk, a, accent)
 						ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
 							w.sweetAppContextGauge(c, tk, a, accent)
@@ -4380,54 +4426,6 @@ func (w *workspace) sweetAppPlanChips(c *ui.Context, tk tokens, a *sweetApp, acc
 				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
 					ui.Image(c, src).Width(10).Height(10).IgnoreInput(true)
 				}
-			})
-		}
-	})
-}
-
-// sweetAppAttachmentChips draws pasted images and files as chips in the
-// composer's bottom row, at its left, so a paste never reaches the draft.
-func (w *workspace) sweetAppAttachmentChips(c *ui.Context, tk tokens, a *sweetApp) {
-	if len(a.attachments) == 0 {
-		return
-	}
-	row := ui.Row(c).Key("sweet-attachments").Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(4)
-	row.Children(func() {
-		for i := range a.attachments {
-			at := a.attachments[i]
-			idx := i
-			iconName := "file"
-			if at.Image {
-				iconName = "file-image"
-			}
-			chip := ui.Row(c.Key("sweet-attachment:"+at.Path)).Height(24).Padding(0, 6).Radius(7).
-				AlignItems(ui.Center).Gap(5).MaxWidth(180).Shrink(1).MinWidth(0)
-			chip = chip.Transition(ui.ElementTransition{
-				Duration: 160 * time.Millisecond,
-				Ease:     ui.EaseOut,
-				Enter:    &ui.Motion{Y: 4, Opacity: 0, Scale: 0.92},
-				Exit:     &ui.Motion{Y: -2, Opacity: 0, Scale: 0.92},
-			})
-			chip = sweetAppChip(c, chip, tk)
-			chip = chip.Tooltip(at.Path)
-			chip.Children(func() {
-				if src := iconSource(iconName, colorHex(tk.MutedForeground)); src != nil {
-					ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
-				}
-				ui.Text(c, at.Name).FontSize(11.5).TextColor(tk.Foreground).SingleLine().Shrink(1)
-				rm := ui.ButtonBase(c).Width(16).Height(16).Radius(4).Center().
-					Cursor(ui.CursorPointer).Tooltip(locales.SweetAppAttachRemove()).
-					Label(locales.SweetAppAttachRemove()).OnClick(func() {
-					if idx >= 0 && idx < len(a.attachments) {
-						a.attachments = append(a.attachments[:idx], a.attachments[idx+1:]...)
-					}
-					w.invalidate()
-				})
-				rm.Children(func() {
-					if src := iconSource("x", colorHex(tk.MutedForeground)); src != nil {
-						ui.Image(c, src).Width(9).Height(9).IgnoreInput(true)
-					}
-				})
 			})
 		}
 	})
