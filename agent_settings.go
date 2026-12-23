@@ -528,12 +528,11 @@ func (w *workspace) runSweetInstall() {
 		if latest != "" {
 			w.sweetLatest = latest
 		}
-		if updated {
-			if before != "" {
-				w.sweetNotice = locales.SettingsSweetNoticeUpdated(installed)
-			} else {
-				w.sweetNotice = locales.SettingsSweetNoticeInstalled(installed)
-			}
+		// An update says nothing: the row already shows the version it now
+		// runs. Only a first install, which puts Sweet there at all, is worth
+		// a note.
+		if updated && before == "" {
+			w.sweetNotice = locales.SettingsSweetNoticeInstalled(installed)
 		}
 		if err != nil {
 			if before != "" {

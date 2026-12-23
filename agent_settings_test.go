@@ -161,9 +161,9 @@ func TestAgentPageSweetStates(t *testing.T) {
 	}
 	w.sweetInstalling = false
 
-	w.sweetNotice = locales.SettingsSweetNoticeUpdated("0.0.4")
+	w.sweetNotice = locales.SettingsSweetNoticeInstalled("0.0.4")
 	tester = render()
-	wantTexts(tester, locales.SettingsSweetNoticeUpdated("0.0.4"))
+	wantTexts(tester, locales.SettingsSweetNoticeInstalled("0.0.4"))
 	w.sweetNotice = ""
 }
 
@@ -264,8 +264,9 @@ func TestSweetInstallAndUpdate(t *testing.T) {
 	if w.sweetInstalled != "0.0.5" || w.sweetLatest != "0.0.5" {
 		t.Fatalf("after update: installed=%q latest=%q", w.sweetInstalled, w.sweetLatest)
 	}
-	if want := locales.SettingsSweetNoticeUpdated("0.0.5"); w.sweetNotice != want {
-		t.Fatalf("notice = %q, want %q", w.sweetNotice, want)
+	// An update leaves no note: the row already shows the version it runs.
+	if w.sweetNotice != "" {
+		t.Fatalf("an update should leave no notice, got %q", w.sweetNotice)
 	}
 	if link, err := os.Readlink(filepath.Join(root, "current")); err != nil || link != filepath.Join("versions", "0.0.5") {
 		t.Fatalf("current -> %q, err %v", link, err)
