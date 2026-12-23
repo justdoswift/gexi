@@ -908,8 +908,8 @@ func (w *workspace) projectRow(c *ui.Context, tk tokens, pr *project) {
 }
 
 // newSessionMenu is the project row's +: the terminal the button used to
-// make straight away, then the agents. An agent starts in a worktree of its
-// own, so choosing one both opens the checkout and enters the agent there.
+// make straight away, then the agents. An agent starts in the project folder
+// itself; a worktree is made only when the user asks for one from the pane.
 func (w *workspace) newSessionMenu(m *ui.Menu, pr *project) {
 	terminal := m.Item(locales.NewTerminal()).ID("terminal").
 		Shortcut(ui.Cmd, ui.KeyT)
@@ -920,7 +920,7 @@ func (w *workspace) newSessionMenu(m *ui.Menu, pr *project) {
 		_, _ = w.newSession(pr, nil, pr.Dir)
 		return
 	}
-	app := m.Item(locales.NewSweetApp()).ID("sweet-app").Disabled(w.agentCreateBusy)
+	app := m.Item(locales.NewSweetApp()).ID("sweet-app")
 	if icon := agentMenuIcon(agentSweet); icon != nil {
 		app = app.Icon(icon)
 	}
@@ -930,8 +930,7 @@ func (w *workspace) newSessionMenu(m *ui.Menu, pr *project) {
 	}
 	m.Separator()
 	for _, kind := range agentKinds() {
-		item := m.Item(kind.name()).ID(string(kind)).
-			Disabled(w.agentCreateBusy)
+		item := m.Item(kind.name()).ID(string(kind))
 		if icon := agentMenuIcon(kind); icon != nil {
 			item = item.Icon(icon)
 		}

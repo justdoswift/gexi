@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/justdoswift/gexi/locales"
 )
 
 func runGitTest(t *testing.T, dir string, args ...string) string {
@@ -513,29 +511,6 @@ func TestCreateWorktreeSkipsNonRepo(t *testing.T) {
 	}
 	if wt != nil {
 		t.Fatalf("worktree in a folder that is not a repo: %+v", wt)
-	}
-}
-
-func TestAgentSessionPlanOpensPlainFolderWithoutWorktree(t *testing.T) {
-	t.Setenv("GEXI_HOME", t.TempDir())
-	plain, problem := agentSessionPlan(t.TempDir())
-	if !plain || problem != "" {
-		t.Fatalf("agentSessionPlan(non-repo) = plain %v, problem %q; want plain with no problem", plain, problem)
-	}
-
-	root := initRepoTest(t)
-	plain, problem = agentSessionPlan(root)
-	if plain || problem != "" {
-		t.Fatalf("agentSessionPlan(repo root) = plain %v, problem %q; want a worktree", plain, problem)
-	}
-
-	sub := filepath.Join(root, "sub")
-	if err := os.Mkdir(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	plain, problem = agentSessionPlan(sub)
-	if plain || problem != locales.WorktreeNotRoot() {
-		t.Fatalf("agentSessionPlan(subdir) = plain %v, problem %q; want NotRoot", plain, problem)
 	}
 }
 

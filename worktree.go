@@ -252,85 +252,16 @@ func createWorktreeNamed(projectDir, name string) (*paneWorktree, error) {
 	}, nil
 }
 
-// newAgentSession opens the project with the agent. A git repository gets a
-// worktree of its own to work in; a folder outside any repository has none to
-// make, so the agent starts in the folder itself. The git work runs off the
-// UI thread, so a menu choice does not hold the window while a checkout is
-// made; the session appears in the selected project when it is ready.
+// newAgentSession opens the project with the agent in the project folder.
+// Choosing an agent makes no checkout of its own: a worktree is created only
+// when the user asks for one with the pane's W button.
 func (w *workspace) newAgentSession(pr *project, kind agentKind) {
-	if pr == nil || pr.remote != nil || kind == "" || w.agentCreateBusy {
+	if pr == nil || pr.remote != nil || kind == "" {
 		return
 	}
-	dir := pr.Dir
-	w.agentCreateBusy = true
-	w.invalidate()
-	go func() {
-		plain, problem := agentSessionPlan(dir)
-		var wt *paneWorktree
-		var err error
-		if !plain && problem == "" {
-			w.onMain(func() { w.flash(locales.WorktreeCreating()) })
-			wt, err = createWorktreeNamed(dir, "")
-		}
-		w.onMain(func() {
-			w.agentCreateBusy = false
-			if w.projectByID(pr.ID) != pr {
-				// The project closed while git worked; the checkout has
-				// nothing to belong to.
-				if wt != nil {
-					go func() { _ = removeWorktree(wt) }()
-				}
-				w.invalidate()
-				return
-			}
-			switch {
-			case plain:
-				// Not a repository: there is no worktree to make, so the
-				// agent opens where the project is.
-				if _, err := w.newSession(pr, kind.launch(), dir); err != nil {
-					w.flash(locales.WorktreeError(err.Error()))
-				}
-			case problem != "":
-				w.flash(problem)
-			case err != nil:
-				w.flash(locales.WorktreeError(err.Error()))
-			case wt == nil:
-				w.flash(locales.WorktreeNotRepo())
-			default:
-				s, err := w.newSession(pr, kind.launch(), wt.Path)
-				if err != nil {
-					go func() { _ = removeWorktree(wt) }()
-					w.flash(locales.WorktreeError(err.Error()))
-					break
-				}
-				if ps := s.Root.panes(); len(ps) > 0 {
-					ps[0].Worktree = wt
-					w.refreshWorktree(ps[0])
-				}
-				w.worktreesScanned = false
-				w.invalidateSettings()
-			}
-			w.invalidate()
-		})
-	}()
-}
-
-// agentSessionPlan decides where a new agent session for the project folder
-// opens: plain when the folder is outside any git repository, so the agent
-// runs in the folder itself with no worktree to make; problem when it is in a
-// repository that cannot give it one; otherwise a worktree is made.
-func agentSessionPlan(dir string) (plain bool, problem string) {
-	root, ok := gitTopLevel(dir)
-	if !ok {
-		return true, ""
+	if _, err := w.newSession(pr, kind.launch(), pr.Dir); err != nil {
+		w.flash(locales.WorktreeError(err.Error()))
 	}
-	if !sameDir(root, dir) {
-		return false, locales.WorktreeNotRoot()
-	}
-	if detectBaseBranch(root) == "" {
-		return false, locales.WorktreeNoBase()
-	}
-	return false, ""
 }
 
 // sanitizeWorktreeName turns what the user typed into a branch name git
