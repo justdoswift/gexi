@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -15,6 +17,12 @@ import (
 // updateManifestURL is the manifest `mygo build -upload` publishes for this
 // platform: the latest release of the repository in mygo.json's updates.
 const updateManifestURL = "https://github.com/justdoswift/gexi/releases/latest/download/update-darwin-arm64.json"
+
+// localUpdateFeed, set by scripts/deploy-local.sh with -ldflags -X, is the
+// manifest of a local deploy: a build with it updates from that file on disk
+// instead of the GitHub release, and installs a newer local build on its own,
+// without the update window. Empty in a release build.
+var localUpdateFeed string
 
 // updateNotesSource serves the feed as it is published, with the release
 // notes cut to the versions after the one running.
@@ -68,7 +76,34 @@ func (s updateNotesSource) Open(ctx context.Context, url string) (io.ReadCloser,
 	return s.get(ctx, url)
 }
 
+// watchLocalUpdates keeps a locally deployed build on the newest local
+// deploy: it checks the local feed every half minute and installs and
+// relaunches when one is newer, with no update window to click.
+func watchLocalUpdates() {
+	ctx := context.Background()
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		up, err := mygo.Updater.Check(ctx)
+		if err == nil && up != nil {
+			if err := up.Install(ctx, nil); err == nil {
+				mygo.App.Relaunch()
+				return
+			}
+		}
+		<-tick.C
+	}
+}
+
 func (s updateNotesSource) get(ctx context.Context, url string) (io.ReadCloser, error) {
+	// A local deploy's feed lives on disk: its manifest and the archives it
+	// names are file paths, not http(s) URLs.
+	if path, ok := strings.CutPrefix(url, "file://"); ok {
+		return os.Open(path)
+	}
+	if !strings.Contains(url, "://") {
+		return os.Open(url)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -141,5 +143,56 @@ func TestUpdateNotesSource(t *testing.T) {
 	defer archive.Close()
 	if got, _ := io.ReadAll(archive); string(got) != "archive" {
 		t.Fatalf("archive is %q", got)
+	}
+}
+
+// TestUpdateNotesSourceLocalFeed reads a local deploy's feed: the manifest
+// and the archive it names are files on disk, named by plain paths or
+// file:// URLs.
+func TestUpdateNotesSourceLocalFeed(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "gexi-0.0.1-darwin-arm64.tar.gz")
+	if err := os.WriteFile(archive, []byte("archive"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, url string }{
+		{"plain path", archive},
+		{"file URL", "file://" + archive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := filepath.Join(dir, "update-darwin-arm64.json")
+			if err := os.WriteFile(manifest, []byte(`{"version":"0.0.1","url":"`+tc.url+`","signature":"sig"}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			src := updateNotesSource{manifestURL: manifest}
+			body, err := src.Manifest(context.Background(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(body)
+			body.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m struct {
+				Version   string `json:"version"`
+				URL       string `json:"url"`
+				Signature string `json:"signature"`
+			}
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m.Version != "0.0.1" || m.URL != tc.url || m.Signature != "sig" {
+				t.Fatalf("manifest = %+v", m)
+			}
+			rc, err := src.Open(context.Background(), m.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rc.Close()
+			if got, _ := io.ReadAll(rc); string(got) != "archive" {
+				t.Fatalf("archive = %q", got)
+			}
+		})
 	}
 }

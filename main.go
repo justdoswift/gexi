@@ -21,8 +21,9 @@ import (
 //go:embed resources/icon-update.png
 var updateIcon []byte
 
-// Version is what ping and info report.
-const Version = "0.0.263"
+// Version is what ping and info report. A var, so a build can set it with
+// -ldflags -X: scripts/deploy-local.sh gives a local deploy its own version.
+var Version = "0.0.263"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -53,19 +54,32 @@ func main() {
 	// off the UI thread so the first restored pane does not wait on it.
 	go interactivePath()
 
-	// Background checks in the manner of Sparkle; the menu item below
-	// opens the same window on demand. The window shows the mark without the
-	// paper backdrop of the app icon, so it sits on the system background.
-	// Checks soon after launch and then every minute, rather than the
-	// updater's day-long default: a release goes out several times a day,
-	// and a running app would otherwise keep the footer's button dark until
-	// the next day. The manifest is small and served from the release's
-	// own download, so a minute costs little.
-	mygo.Use(updater.New(updater.Options{Icon: updateIcon, Interval: time.Minute}))
+	feed := updateManifestURL
+	local := localUpdateFeed != ""
+	if local {
+		// A local deploy updates itself from its feed on disk: a newer local
+		// build installs and relaunches on its own, without the update window.
+		feed = localUpdateFeed
+	} else {
+		// Background checks in the manner of Sparkle; the menu item below
+		// opens the same window on demand. The window shows the mark without
+		// the paper backdrop of the app icon, so it sits on the system
+		// background. Checks soon after launch and then every minute, rather
+		// than the updater's day-long default: a release goes out several
+		// times a day, and a running app would otherwise keep the footer's
+		// button dark until the next day. The manifest is small and served
+		// from the release's own download, so a minute costs little.
+		mygo.Use(updater.New(updater.Options{Icon: updateIcon, Interval: time.Minute}))
+	}
 	// The published manifest carries every version's notes; read it through
 	// a source that keeps only the versions after this one, so updating
 	// across several releases shows what each of them changed.
-	mygo.Updater.SetSource(updateNotesSource{manifestURL: updateManifestURL})
+	mygo.Updater.SetSource(updateNotesSource{manifestURL: feed})
+	if local {
+		// Started after SetSource: the first check must read the local feed,
+		// not the published one the source starts on.
+		go watchLocalUpdates()
+	}
 
 	w := newWorkspace()
 	w.agentThemeFile = agentThemeFilePath()
