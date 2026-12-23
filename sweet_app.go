@@ -3824,7 +3824,9 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 }
 
 func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *pane, ws *workspace, size float32, family string) {
-	accent := sweetAppAccent(c, tk)
+	// The composer's highlights wear the ink colour rather than the system
+	// accent: black on the light card, white on the dark one.
+	accent := tk.Foreground
 	composer := ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).Padding(0, sweetAppPadX, 0, sweetAppPadX)
 	composer = composer.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if r.H > 0 && math.Abs(float64(r.H-a.composerH)) > 0.01 {
@@ -4145,9 +4147,11 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							iconColor = tk.Foreground
 							icon = sweetStopIcon
 						} else if ready {
-							iconColor = ui.RGB(255, 255, 255)
+							// The send button fills with the ink, so its mark
+							// is the surface colour, not white on white.
+							iconColor = tk.Background
 							if glassChrome() && liquid(c) {
-								iconColor = accent
+								iconColor = tk.Foreground
 							}
 							if a.busy {
 								icon = sweetSteerIcon
@@ -4171,7 +4175,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 							case ready:
 								bg = accent
 								if b.Hovered() {
-									bg = accent.MixOklab(ui.RGB(255, 255, 255), 0.14)
+									bg = accent.MixOklab(tk.Background, 0.14)
 								}
 							}
 							b = b.Border(1, border)
@@ -4563,7 +4567,7 @@ func (w *workspace) sweetAppSlashPicker(c *ui.Context, tk tokens, a *sweetApp, a
 	if a.slashSel < 0 || a.slashSel >= len(matches) {
 		a.slashSel = 0
 	}
-	accent := sweetAppAccent(c, tk)
+	accent := tk.Foreground
 	ui.PopoverBase(c, anchor, &a.slashOpen, func(panel ui.Element) {
 		panel = panel.Width(540).MaxWidthPercent(92).Padding(6).Clip().Radius(14)
 		panel = sweetAppSurface(c, panel, tk)
@@ -4872,7 +4876,7 @@ func (w *workspace) sweetAppModelPicker(c *ui.Context, tk tokens, a *sweetApp, a
 								if liquid(c) {
 									color = tk.Foreground
 								} else {
-									color = ui.RGB(255, 255, 255)
+									color = tk.Background
 								}
 							}
 							ui.Text(c, label).FontSize(11.5).TextColor(color).SingleLine()

@@ -98,8 +98,13 @@ func TestSweetAppModelPickerThinkingRowFrozenBottom(t *testing.T) {
 	plainHigh, _ = plain.Find("高")
 	px, py := int(plainHigh.X)+4, int(math.Round(float64(plainHigh.Y+plainHigh.H/2)))
 	pr, pg, pb, _ := plain.Image().At(px, py).RGBA()
-	if pb <= pr+8000 || pb <= pg+8000 {
-		t.Fatalf("liquid-off selected background is not the accent blue: r=%d g=%d b=%d", pr>>8, pg>>8, pb>>8)
+	// The selected level wears the card's ink, not the system accent: near
+	// black on the light card, near white on the dark one.
+	if math.Abs(float64(pb)-float64(pr)) > 2600 || math.Abs(float64(pb)-float64(pg)) > 2600 {
+		t.Fatalf("liquid-off selected background is not neutral ink: r=%d g=%d b=%d", pr>>8, pg>>8, pb>>8)
+	}
+	if pb>>8 > 0x60 {
+		t.Fatalf("liquid-off selected background is not the dark ink: r=%d g=%d b=%d", pr>>8, pg>>8, pb>>8)
 	}
 
 	liquidHigh, ok := tester.Find("高")

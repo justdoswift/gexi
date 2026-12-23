@@ -127,7 +127,7 @@ func TestSweetAppPlanCompletedDotAndRunningPulse(t *testing.T) {
 		t.Fatalf("completed plan still shows a check mark: %q", tester.Texts())
 	}
 
-	// A completed step keeps a plain accent-blue dot.
+	// A completed step keeps a plain dot in the card's ink.
 	completed, ok := tester.Find("已完成步骤")
 	if !ok {
 		t.Fatal("completed step text not found")
@@ -136,8 +136,9 @@ func TestSweetAppPlanCompletedDotAndRunningPulse(t *testing.T) {
 	dotX := int(math.Round(float64(completed.X - 15.5)))
 	dotY := int(math.Round(float64(completed.Y + completed.H/2)))
 	r, g, b, _ := img.At(dotX, dotY).RGBA()
-	if b <= r+2000 || b <= g+2000 {
-		t.Fatalf("completed dot is not blue at (%d,%d): r=%d g=%d b=%d", dotX, dotY, r, g, b)
+	// The dot is the ink colour: near black on the light card.
+	if r>>8 > 0x60 || g>>8 > 0x60 || b>>8 > 0x60 {
+		t.Fatalf("completed dot is not the dark ink at (%d,%d): r=%d g=%d b=%d", dotX, dotY, r, g, b)
 	}
 
 	// The running step's Pulse keeps changing pixels inside its 15px slot,
