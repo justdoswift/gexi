@@ -18,10 +18,8 @@ type sweetSavedChat struct {
 	ChecklistOpen bool                 `json:"checklistOpen,omitempty"`
 	Subagents     []sweetSubagentCall  `json:"subagents,omitempty"`
 	SubagentsOpen bool                 `json:"subagentsOpen,omitempty"`
-	AgentSeq      int64                `json:"agentSeq,omitempty"`
-	AgentEpoch    string               `json:"agentEpoch,omitempty"`
-	// Mid-turn state, saved together with AgentSeq so a pane restored
-	// while a turn is running resumes exactly where the sequence left off.
+	// Mid-turn state saved with the chat. A restored pane shows the
+	// partial reply while it reconnects to Pi.
 	Streaming string `json:"streaming,omitempty"`
 	TurnText  string `json:"turnText,omitempty"`
 	Busy      bool   `json:"busy,omitempty"`
@@ -97,12 +95,6 @@ func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 	a.checklistOpen = saved.ChecklistOpen
 	a.subagentCalls = saved.Subagents
 	a.subagentsOpen = saved.SubagentsOpen
-	if saved.AgentSeq > 0 {
-		a.agentSeq = saved.AgentSeq
-	}
-	if saved.AgentEpoch != "" {
-		a.agentEpoch = saved.AgentEpoch
-	}
 	healedFinalized := sweetSavedTurnFinalized(saved)
 	if healedFinalized {
 		a.clearTurn()
@@ -194,8 +186,6 @@ func (a *sweetApp) saveHistory() {
 		ChecklistOpen: a.checklistOpen,
 		Subagents:     a.subagentCalls,
 		SubagentsOpen: a.subagentsOpen,
-		AgentSeq:      a.agentSeq,
-		AgentEpoch:    a.agentEpoch,
 		Streaming:     a.streaming,
 		TurnText:      a.turnText,
 		Busy:          a.busy,

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,9 +30,6 @@ type piAssistantEvent struct {
 	Content      string `json:"content,omitempty"`
 	ToolName     string `json:"toolName,omitempty"`
 	Reason       string `json:"reason,omitempty"`
-
-	// seq is set on events delivered by agentd; zero for a direct child.
-	seq int64
 }
 
 type piUsage struct {
@@ -73,9 +69,6 @@ type piRecord struct {
 	ErrorMessage          string            `json:"errorMessage,omitempty"`
 	Reason                string            `json:"reason,omitempty"`
 
-	// seq is set on events delivered by agentd; zero for a direct child.
-	seq int64
-
 	Method     string   `json:"method,omitempty"`
 	Title      string   `json:"title,omitempty"`
 	Text       string   `json:"text,omitempty"`
@@ -97,16 +90,6 @@ type piClient struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser
 	events chan piRecord
-
-	// daemon mode: the Pi process lives in agentd and this client holds a
-	// subscription socket instead of the child's pipes.
-	daemonConn       net.Conn
-	daemonKey        string
-	daemonEpoch      string
-	daemonPid        int
-	daemonGap        bool
-	daemonIdleAttach bool
-	daemonSeq        atomic.Int64
 
 	writeMu sync.Mutex
 	nextID  atomic.Int64
@@ -359,13 +342,9 @@ func (c *piClient) Call(ctx context.Context, command map[string]any) (piRecord, 
 	c.pending[id] = ch
 	c.pendingMu.Unlock()
 
-	if c.daemonConn != nil {
-		err = c.writeDaemonFrame("cmd", id, payload)
-	} else {
-		c.writeMu.Lock()
-		_, err = c.in.Write(append(line, '\n'))
-		c.writeMu.Unlock()
-	}
+	c.writeMu.Lock()
+	_, err = c.in.Write(append(line, '\n'))
+	c.writeMu.Unlock()
 	if err != nil {
 		c.pendingMu.Lock()
 		delete(c.pending, id)
@@ -389,27 +368,7 @@ func (c *piClient) Call(ctx context.Context, command map[string]any) (piRecord, 
 	}
 }
 
-func (c *piClient) writeDaemonFrame(kind, id string, payload map[string]any) error {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	f := agentdFrame{Type: kind, Key: c.daemonKey, ID: id, Payload: raw}
-	line, err := json.Marshal(f)
-	if err != nil {
-		return err
-	}
-	line = append(line, '\n')
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.daemonConn.Write(line)
-	return err
-}
-
 func (c *piClient) send(payload map[string]any) error {
-	if c.daemonConn != nil {
-		return c.writeDaemonFrame("send", "", payload)
-	}
 	line, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -448,65 +407,19 @@ func (c *piClient) pid() int {
 	if c == nil {
 		return 0
 	}
-	if c.daemonConn != nil {
-		return c.daemonPid
-	}
 	if c.cmd == nil || c.cmd.Process == nil {
 		return 0
 	}
 	return c.cmd.Process.Pid
 }
 
-// Epoch identifies the daemon instance that owns the session; it changes
-// when agentd restarts and no older events can be replayed.
-func (c *piClient) Epoch() string {
-	if c == nil {
-		return ""
-	}
-	return c.daemonEpoch
-}
-
-// LastSeq is the last daemon event sequence this client has processed.
-func (c *piClient) LastSeq() int64 {
-	if c == nil {
-		return 0
-	}
-	return c.daemonSeq.Load()
-}
-
-// Gap reports that the daemon could not replay the events since the saved
-// sequence, so the UI must rebuild from state rather than apply increments.
-func (c *piClient) Gap() bool {
-	if c == nil {
-		return false
-	}
-	return c.daemonGap
-}
-
-// IdleCaughtUp reports that agentd attached at exactly the saved sequence
-// with no replay pending and its Pi session is idle. A stale busy flag in
-// the saved chat then has no turn event coming to clear it.
-func (c *piClient) IdleCaughtUp() bool {
-	if c == nil {
-		return false
-	}
-	return c.daemonIdleAttach
-}
-
 func (c *piClient) Events() <-chan piRecord { return c.events }
 func (c *piClient) Done() <-chan struct{}   { return c.done }
 
-// Close detaches a daemon-backed client without stopping Pi, or ends a
-// direct child's stdin so RPC mode exits, killing it if it lingers.
+// Close ends the child's stdin so RPC mode exits, killing it if it lingers.
 func (c *piClient) Close() error {
 	if c.closed.Swap(true) {
 		return nil
-	}
-	if c.daemonConn != nil {
-		c.writeMu.Lock()
-		_, _ = c.daemonConn.Write([]byte("{\"type\":\"detach\"}\n"))
-		c.writeMu.Unlock()
-		return c.daemonConn.Close()
 	}
 	_ = c.in.Close()
 	if c.cmd == nil {
@@ -524,25 +437,6 @@ func (c *piClient) Close() error {
 		<-waited
 		return nil
 	}
-}
-
-// Terminate ends the session for good: a daemon-backed session's Pi process
-// is closed by agentd; a direct child is closed as Close does.
-func (c *piClient) Terminate() error {
-	if c == nil {
-		return nil
-	}
-	if c.daemonConn == nil {
-		return c.Close()
-	}
-	if c.closed.Swap(true) {
-		return nil
-	}
-	raw, _ := json.Marshal(map[string]any{"type": "close", "key": c.daemonKey})
-	c.writeMu.Lock()
-	_, _ = c.daemonConn.Write(append(raw, '\n'))
-	c.writeMu.Unlock()
-	return c.daemonConn.Close()
 }
 
 func (c *piClient) stderrText() string {

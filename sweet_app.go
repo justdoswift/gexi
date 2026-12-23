@@ -205,11 +205,6 @@ type sweetApp struct {
 	// gen invalidates callbacks from an older Pi process after sleep/close.
 	gen uint64
 
-	// agentSeq/agentEpoch track the agentd event stream this pane has
-	// processed, so a restarted gexi replays only what it missed.
-	agentSeq   int64
-	agentEpoch string
-
 	msgs         []paneMessage
 	stream       paneMessage
 	streaming    string
@@ -363,36 +358,6 @@ func (a *sweetApp) ensureStarted() {
 	a.start()
 }
 
-// agentKey names this pane's session in agentd; the pane id survives an
-// app restart so the new gexi reattaches to the same resident Pi.
-func (a *sweetApp) agentKey() string {
-	if a == nil {
-		return ""
-	}
-	if a.pane != nil && strings.TrimSpace(a.pane.ID) != "" {
-		return strings.TrimSpace(a.pane.ID)
-	}
-	if sweetSessionIDValid(a.sessionID) {
-		return a.sessionID
-	}
-	return strings.TrimSpace(a.sessionFile)
-}
-
-// openPiClient attaches to the resident agentd session, falling back to a
-// direct Pi child when the daemon cannot be reached.
-func (a *sweetApp) openPiClient(dir, sessionID, sessionFile string) (*piClient, error) {
-	paneID := ""
-	if a.pane != nil {
-		paneID = a.pane.ID
-	}
-	if key := a.agentKey(); key != "" {
-		if rpc, err := attachAgentdPiClient(dir, key, sessionID, sessionFile, a.agentSeq, a.agentEpoch, paneID); err == nil {
-			return rpc, nil
-		}
-	}
-	return startPiClient(dir, sessionID, sessionFile, paneID)
-}
-
 func (a *sweetApp) start() {
 	if a == nil || a.starting || a.started || a.historyLoading {
 		return
@@ -411,6 +376,10 @@ func (a *sweetApp) start() {
 	a.errText = ""
 	dir := a.pane.dir()
 	sessionID, sessionFile := a.sessionID, a.sessionFile
+	paneID := ""
+	if a.pane != nil {
+		paneID = a.pane.ID
+	}
 	w := a.ws
 	if w == nil {
 		a.starting = false
@@ -428,7 +397,7 @@ func (a *sweetApp) start() {
 			})
 			return
 		}
-		rpc, err := a.openPiClient(dir, sessionID, sessionFile)
+		rpc, err := startPiClient(dir, sessionID, sessionFile, paneID)
 		w.onMain(func() {
 			if a.gen != gen {
 				if rpc != nil {
@@ -442,21 +411,10 @@ func (a *sweetApp) start() {
 				w.invalidate()
 				return
 			}
-			gap := rpc.Gap()
-			if gap {
-				// agentd could not replay missed events (a new daemon
-				// instance); rebuild the live turn state from scratch.
-				a.clearTurn()
-			}
-			a.agentSeq = rpc.LastSeq()
-			if rpc.Epoch() != "" {
-				a.agentEpoch = rpc.Epoch()
-			}
-			if (gap || rpc.IdleCaughtUp()) &&
-				(a.busy || a.status != "" || a.turnText != "" || a.streaming != "") {
-				// A saved busy flag from before the restart is stale when
-				// the daemon is caught up and idle, or lost its replay. No
-				// settle event can arrive to clear it, so clear it here.
+			if a.busy || a.status != "" || a.turnText != "" || a.streaming != "" {
+				// The Pi process is a direct child and does not outlive a
+				// restart, so a saved live turn has no events coming to
+				// settle it. Clear it instead of leaving a stuck Stop state.
 				a.clearTurn()
 				a.busy = false
 				a.status = ""
@@ -577,9 +535,6 @@ func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 				if a.gen != gen || a.rpc != rpc {
 					return
 				}
-				if rec.seq > 0 {
-					a.agentSeq = rec.seq
-				}
 				a.handle(rec)
 				w.invalidate()
 			})
@@ -619,7 +574,7 @@ func (a *sweetApp) close() {
 	}
 	a.saveHistory()
 	if a.rpc != nil {
-		_ = a.rpc.Terminate()
+		_ = a.rpc.Close()
 	}
 	a.stop()
 }
@@ -2896,7 +2851,7 @@ func (w *workspace) sweetAppTranscript(c *ui.Context, tk tokens, a *sweetApp, si
 			case sweetRowStream:
 				w.sweetAppMessage(c, tk, a, r.msg, size, family, true, a.statusText(), last)
 			case sweetRowStreamStatus:
-				w.sweetAppStreamStatus(c, tk, a, a.statusText(), size)
+				w.sweetAppStreamStatus(c, tk, size)
 			case sweetRowAssistantChunk:
 				style := replyStyle{size: size, family: family, color: tk.Foreground, syntax: true,
 					reading: true, lineHeight: 1.8, paraGap: 18}
@@ -3471,23 +3426,11 @@ func sweetStreamStatusSize(size float32) float32 {
 
 // sweetAppStreamStatus renders the live thinking line under a streaming
 // reply: the Eclipse mark, shimmering status, and elapsed time.
-func (w *workspace) sweetAppStreamStatus(c *ui.Context, tk tokens, a *sweetApp, status string, size float32) {
-	title := strings.TrimRight(status, "…. ")
-	if title == "" {
-		if a.compacting {
-			title = strings.TrimRight(locales.SweetAppCompacting(), "…. ")
-		} else {
-			title = locales.SweetAppThinking()
-		}
-	}
+func (w *workspace) sweetAppStreamStatus(c *ui.Context, tk tokens, size float32) {
 	statusSize := sweetStreamStatusSize(size)
-	ui.Row(c).Key("sweet-stream-loading").FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(5).Margin(4, 0, 4, 0).Children(func() {
+	ui.Row(c).Key("sweet-stream-loading").FillWidth().Justify(ui.Start).AlignItems(ui.Center).Margin(4, 0, 4, 0).Children(func() {
 		loading.Eclipse(c, loading.Options{Size: max(statusSize-1, 8), Color: tk.MutedForeground}).
 			Label(locales.SweetAppThinking()).IgnoreInput(true)
-		sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now(), statusSize)
-		if elapsed, ok := sweetAppElapsed(a); ok {
-			ui.Text(c, elapsed).FontSize(statusSize).TextColor(tk.MutedForeground).SingleLine()
-		}
 	})
 }
 
@@ -3550,7 +3493,7 @@ func (w *workspace) sweetAppMessage(c *ui.Context, tk tokens, a *sweetApp, m *pa
 					sweetAppReplyBody(c, tk, m, style)
 				})
 			}
-			w.sweetAppStreamStatus(c, tk, a, status, size)
+			w.sweetAppStreamStatus(c, tk, size)
 		})
 		return
 	}
@@ -3988,11 +3931,13 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 }
 
 // sweetAppComposerPills lays out the row just above the input card: a queued
-// prompt on the left and the compaction status in the center.
+// prompt on the left and the live elapsed timer, or compaction status, in the
+// center.
 func (w *workspace) sweetAppComposerPills(c *ui.Context, tk tokens, a *sweetApp, size float32, family string, accent ui.Color) {
 	compacting := a.compacting
+	busy := a.busy || compacting
 	pending := a.pendingPrompt != nil
-	if !compacting && !pending {
+	if !busy && !pending {
 		return
 	}
 	ui.Row(c).Key("sweet-composer-pills").FillWidth().AlignItems(ui.Center).Gap(8).Margin(0, 0, 6, 2).Children(func() {
@@ -4004,6 +3949,8 @@ func (w *workspace) sweetAppComposerPills(c *ui.Context, tk tokens, a *sweetApp,
 		ui.Row(c).Key("sweet-composer-center").Shrink(0).AlignItems(ui.Center).Children(func() {
 			if compacting {
 				w.sweetAppThinkingStatus(c, tk, a, accent)
+			} else if elapsed, ok := sweetAppElapsed(a); ok {
+				ui.Text(c, elapsed).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
 			}
 		})
 		ui.Row(c).Key("sweet-composer-right").Grow(1).Shrink(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {})

@@ -46,8 +46,11 @@ func TestSweetAppStreamChunksVirtuallyRendersLongReply(t *testing.T) {
 	if tester.HasText("第 0 节") {
 		t.Fatalf("first streamed section was built while far outside the viewport: %q", tester.Texts())
 	}
-	if !tester.HasText(locales.SweetAppThinking()) {
-		t.Fatalf("stream status missing under the reply: %q", tester.Texts())
+	if tester.HasText("正在思考") {
+		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
+	}
+	if !tester.HasText("0.0s") {
+		t.Fatalf("elapsed timer missing above the composer: %q", tester.Texts())
 	}
 
 	for i := 0; i < 40 && !tester.HasText("第 0 节"); i++ {

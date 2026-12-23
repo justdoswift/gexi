@@ -222,6 +222,7 @@ func TestPreviewOnlyLeftCollapses(t *testing.T) {
 
 func TestOpenArtifactsNodeUnpacksGzBundle(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
+	t.Setenv("GEXI_OPEN_ARTIFACTS_NODE", "")
 	dir := t.TempDir()
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
@@ -243,7 +244,7 @@ func TestOpenArtifactsNodeUnpacksGzBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(data) != "fake node runtime" {
-		t.Fatalf("unpacked node = %q", data)
+		t.Fatalf("unpacked node = %d bytes starting %q", len(data), data[:min(len(data), 32)])
 	}
 	info, err := os.Stat(got)
 	if err != nil {

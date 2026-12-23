@@ -3061,8 +3061,6 @@ func (w *workspace) restartSweetPaneInDir(p *pane, s *session, dir string, wt *p
 	}
 	a.saveHistory()
 	a.close()
-	a.agentSeq = 0
-	a.agentEpoch = ""
 	p.sweet = nil
 	p.close()
 	np := &pane{

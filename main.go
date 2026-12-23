@@ -30,12 +30,6 @@ func main() {
 	if runEventCommand(os.Args[1:]) {
 		return
 	}
-	// The resident agent sidecar shares this executable and runs without a
-	// window, like the event helper above.
-	if runAgentdCommand(os.Args[1:]) {
-		return
-	}
-
 	// The default GOGC=100 lets the heap grow to twice its live size before
 	// collecting, and idle spans then sit in the scavenger's queue instead of
 	// going back to the system — measured ~170 MB of unused-but-held heap on

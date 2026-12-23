@@ -37,15 +37,11 @@ func TestSweetAppStreamRevealAnimation(t *testing.T) {
 	if !tester.HasText(full) {
 		t.Fatalf("streamed text did not catch up: %q", tester.Texts())
 	}
-	loadingShown := false
-	for _, tx := range tester.Texts() {
-		if tx == locales.SweetAppThinking() {
-			loadingShown = true
-			break
-		}
+	if tester.HasText("正在思考") {
+		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
 	}
-	if !loadingShown {
-		t.Fatalf("stream loading vanished before the turn ended: %q", tester.Texts())
+	if !tester.HasText("0.0s") {
+		t.Fatalf("elapsed timer not shown above the composer: %q", tester.Texts())
 	}
 }
 
@@ -69,9 +65,8 @@ func TestSweetAppComposerHeaderPlacesStatusPlanAndModel(t *testing.T) {
 	if !ok {
 		t.Fatalf("plan chip not found: %q", tester.Texts())
 	}
-	status, ok := tester.Find("正在思考")
-	if !ok {
-		t.Fatalf("thinking status not found: %q", tester.Texts())
+	if tester.HasText("正在思考") {
+		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
 	}
 	model, ok := tester.Find(a.model)
 	if !ok {
@@ -102,20 +97,17 @@ func TestSweetAppComposerHeaderPlacesStatusPlanAndModel(t *testing.T) {
 	if speed.X >= attach.X {
 		t.Fatalf("speed icon is not left of the attachment button: speed.x=%.1f attach.x=%.1f", speed.X, attach.X)
 	}
-	// Thinking + loading sit at the bottom of the streamed content, on the
-	// left; the plan chip sits in the toolbar on the right beside attach.
-	if math.Abs(float64(status.X+status.W/2-450)) > 40 || status.Y >= stop.Y {
-		t.Fatalf("thinking status is not centered above the composer: status=%+v stop.y=%.1f", status, stop.Y)
-	}
+	// The elapsed timer sits centered above the composer; the plan chip sits
+	// in the toolbar on the right beside attach.
 	if math.Abs(float64(center(plan)-row)) > 10 || plan.X <= 450 || plan.X+plan.W > attach.X+0.5 || attach.X-(plan.X+plan.W) > 20 {
 		t.Fatalf("plan is not beside the attachment button on the toolbar row: plan=%+v attach=%+v row=%.1f", plan, attach, row)
 	}
 	elapsed, ok := tester.Find("0.0s")
 	if !ok {
-		t.Fatalf("elapsed timer not shown beside the thinking status: %q", tester.Texts())
+		t.Fatalf("elapsed timer not shown above the composer: %q", tester.Texts())
 	}
-	if math.Abs(float64(center(elapsed)-center(status))) > 10 || elapsed.X <= status.X || elapsed.X > status.X+status.W+20 {
-		t.Fatalf("elapsed timer does not follow the thinking status: elapsed=%+v status=%+v", elapsed, status)
+	if math.Abs(float64(elapsed.X+elapsed.W/2-450)) > 40 || elapsed.Y >= stop.Y {
+		t.Fatalf("elapsed timer is not centered above the composer: elapsed=%+v stop.y=%.1f", elapsed, stop.Y)
 	}
 }
 
@@ -187,16 +179,12 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	a.status = "正在思考"
 	a.turnStart = time.Now()
 	tester.Frame()
-	thinking, ok := tester.Find("正在思考")
-	if !ok {
-		t.Fatalf("thinking status not shown: %q", tester.Texts())
+	if tester.HasText("正在思考") {
+		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
 	}
 	stop, ok := tester.Find(locales.SweetAppStop())
 	if !ok {
 		t.Fatalf("stop button not found: %q", tester.Texts())
-	}
-	if math.Abs(float64(thinking.X+thinking.W/2-450)) > 40 || thinking.Y >= stop.Y {
-		t.Fatalf("thinking status is not centered above the composer: x=%.1f y=%.1f stop y=%.1f", thinking.X, thinking.Y, stop.Y)
 	}
 	if tester.HasText(title) {
 		t.Fatalf("compaction status still shown after compaction ended: %q", tester.Texts())
@@ -205,8 +193,8 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	if !ok {
 		t.Fatalf("thinking elapsed count not shown: %q", tester.Texts())
 	}
-	if math.Abs(float64(elapsed.Y+elapsed.H/2-(thinking.Y+thinking.H/2))) > 10 || elapsed.X <= thinking.X+thinking.W-1 {
-		t.Fatalf("thinking elapsed count does not follow the thinking status: elapsed=%+v thinking=%+v", elapsed, thinking)
+	if math.Abs(float64(elapsed.X+elapsed.W/2-450)) > 40 || elapsed.Y >= stop.Y {
+		t.Fatalf("elapsed timer is not centered above the composer: elapsed=%+v stop.y=%.1f", elapsed, stop.Y)
 	}
 }
 
@@ -291,22 +279,18 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	if !ok {
 		t.Fatal("stop button not found while busy")
 	}
-	thinking, ok := tester.Find("正在思考")
-	if !ok {
-		t.Fatalf("thinking status not shown: %q", tester.Texts())
+	if tester.HasText("正在思考") {
+		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
 	}
 	if math.Abs(float64(active.Y-idle.Y)) > 0.5 {
 		t.Fatalf("composer moved when status appeared: send y %.1f -> %.1f", idle.Y, active.Y)
-	}
-	if math.Abs(float64(thinking.X+thinking.W/2-450)) > 40 || thinking.Y >= active.Y {
-		t.Fatalf("thinking status is not centered above the composer: x=%.1f y=%.1f stop y=%.1f", thinking.X, thinking.Y, active.Y)
 	}
 	elapsed, ok := tester.Find("0.0s")
 	if !ok {
 		t.Fatalf("thinking elapsed count not shown: %q", tester.Texts())
 	}
-	if math.Abs(float64(elapsed.Y+elapsed.H/2-(thinking.Y+thinking.H/2))) > 10 || elapsed.X <= thinking.X+thinking.W-1 {
-		t.Fatalf("thinking elapsed count does not follow the thinking status: elapsed=%+v thinking=%+v", elapsed, thinking)
+	if math.Abs(float64(elapsed.X+elapsed.W/2-450)) > 40 || elapsed.Y >= active.Y {
+		t.Fatalf("elapsed timer is not centered above the composer: elapsed=%+v stop y=%.1f", elapsed, active.Y)
 	}
 
 	a.busy = false
