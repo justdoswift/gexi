@@ -7138,16 +7138,6 @@ func (msgs Messages) SweetAppSlashNameUsage() string {
 	return Catalog.Format(msgs.locale, "sweetAppSlashNameUsage", nil)
 }
 
-// SweetAppSlashHelpText says "Commands: /model · /compact · /new · /copy · /name · /help"
-// in the language the app shows.
-func SweetAppSlashHelpText() string { return In(i18n.Locale()).SweetAppSlashHelpText() }
-
-// SweetAppSlashHelpText says "Commands: /model · /compact · /new · /copy · /name · /help"
-// in the language of msgs.
-func (msgs Messages) SweetAppSlashHelpText() string {
-	return Catalog.Format(msgs.locale, "sweetAppSlashHelpText", nil)
-}
-
 // SweetAppSlashSwitchDesc says "Move this conversation to the other carrier"
 // in the language the app shows.
 func SweetAppSlashSwitchDesc() string { return In(i18n.Locale()).SweetAppSlashSwitchDesc() }
@@ -7196,4 +7186,14 @@ func SweetAppSwitchFailed() string { return In(i18n.Locale()).SweetAppSwitchFail
 // in the language of msgs.
 func (msgs Messages) SweetAppSwitchFailed() string {
 	return Catalog.Format(msgs.locale, "sweetAppSwitchFailed", nil)
+}
+
+// SweetAppSlashHelpText says "Commands: /model · /compact · /new · /copy · /name · /switch · /help"
+// in the language the app shows.
+func SweetAppSlashHelpText() string { return In(i18n.Locale()).SweetAppSlashHelpText() }
+
+// SweetAppSlashHelpText says "Commands: /model · /compact · /new · /copy · /name · /switch · /help"
+// in the language of msgs.
+func (msgs Messages) SweetAppSlashHelpText() string {
+	return Catalog.Format(msgs.locale, "sweetAppSlashHelpText", nil)
 }
