@@ -304,18 +304,11 @@ func (c *piClient) readLoop(out io.Reader) {
 }
 
 func (c *piClient) handle(line []byte) {
-	var rec piRecord
-	if err := json.Unmarshal(line, &rec); err != nil {
+	rec, ok := decodePiRecord(line)
+	if !ok {
 		return
 	}
 	rec.at = time.Now()
-	// Pi repeats the whole accumulated message (and assistantMessageEvent.
-	// partial, already ignored by piAssistantEvent) on every streaming update.
-	// Sweet App only consumes the delta, so drop that snapshot before agentd
-	// caches or forwards it; message_start/message_end keep their full message.
-	if rec.Type == "message_update" {
-		rec.Message = nil
-	}
 	c.dispatch(rec)
 }
 
