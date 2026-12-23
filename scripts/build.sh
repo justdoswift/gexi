@@ -13,6 +13,7 @@ scripts/fetch-pi-rust.sh
 scripts/fetch-fx.sh
 scripts/fetch-justgo.sh
 scripts/fetch-go-toolchain.sh
+scripts/fetch-agent-clis.sh
 scripts/release-notes.sh
 
 go tool mygo build "$@"
