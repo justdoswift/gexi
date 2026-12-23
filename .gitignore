@@ -14,4 +14,5 @@ mygo-spike/
 .env.local
 .env.*.local
 resources/darwin-*/bin/
+resources/darwin-*/go/
 resources/open-artifacts/
