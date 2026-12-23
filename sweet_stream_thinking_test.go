@@ -104,8 +104,8 @@ func TestSweetAppComposerHeaderPlacesStatusPlanAndModel(t *testing.T) {
 	}
 	// Thinking + loading sit at the bottom of the streamed content, on the
 	// left; the plan chip sits in the toolbar on the right beside attach.
-	if status.X > 220 || status.Y >= stop.Y {
-		t.Fatalf("thinking status is not at the content bottom-left: status=%+v stop.y=%.1f", status, stop.Y)
+	if math.Abs(float64(status.X+status.W/2-450)) > 40 || status.Y >= stop.Y {
+		t.Fatalf("thinking status is not centered above the composer: status=%+v stop.y=%.1f", status, stop.Y)
 	}
 	if math.Abs(float64(center(plan)-row)) > 10 || plan.X <= 450 || plan.X+plan.W > attach.X+0.5 || attach.X-(plan.X+plan.W) > 20 {
 		t.Fatalf("plan is not beside the attachment button on the toolbar row: plan=%+v attach=%+v row=%.1f", plan, attach, row)
@@ -195,8 +195,8 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	if !ok {
 		t.Fatalf("stop button not found: %q", tester.Texts())
 	}
-	if thinking.X > 220 || thinking.Y >= stop.Y {
-		t.Fatalf("thinking status is not at the content bottom-left: x=%.1f y=%.1f stop y=%.1f", thinking.X, thinking.Y, stop.Y)
+	if math.Abs(float64(thinking.X+thinking.W/2-450)) > 40 || thinking.Y >= stop.Y {
+		t.Fatalf("thinking status is not centered above the composer: x=%.1f y=%.1f stop y=%.1f", thinking.X, thinking.Y, stop.Y)
 	}
 	if tester.HasText(title) {
 		t.Fatalf("compaction status still shown after compaction ended: %q", tester.Texts())
@@ -298,8 +298,8 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	if math.Abs(float64(active.Y-idle.Y)) > 0.5 {
 		t.Fatalf("composer moved when status appeared: send y %.1f -> %.1f", idle.Y, active.Y)
 	}
-	if thinking.X > 220 || thinking.Y >= active.Y {
-		t.Fatalf("thinking status is not at the content bottom-left: x=%.1f y=%.1f stop y=%.1f", thinking.X, thinking.Y, active.Y)
+	if math.Abs(float64(thinking.X+thinking.W/2-450)) > 40 || thinking.Y >= active.Y {
+		t.Fatalf("thinking status is not centered above the composer: x=%.1f y=%.1f stop y=%.1f", thinking.X, thinking.Y, active.Y)
 	}
 	elapsed, ok := tester.Find("0.0s")
 	if !ok {
@@ -320,5 +320,17 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	}
 	if math.Abs(float64(idleAgain.Y-idle.Y)) > 0.5 {
 		t.Fatalf("composer moved when status cleared: send y %.1f -> %.1f", idle.Y, idleAgain.Y)
+	}
+}
+
+func TestSweetAppStreamStatusUsesSmallerFont(t *testing.T) {
+	for _, size := range []float32{10, 12, 13, 16, 20} {
+		got := sweetStreamStatusSize(size)
+		if got >= size {
+			t.Fatalf("status font %.2f is not smaller than body %.2f", got, size)
+		}
+		if got < 9.5 {
+			t.Fatalf("status font %.2f is below the readable minimum", got)
+		}
 	}
 }

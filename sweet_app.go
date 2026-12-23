@@ -2061,6 +2061,7 @@ func (a *sweetApp) submit(text string) {
 		a.modelOpen = false
 		a.toEnd = true
 		a.wantFocus = true
+		a.saveHistory()
 		a.ws.invalidate()
 	} else {
 		a.msgs = append(a.msgs, userMsg)
@@ -2149,6 +2150,19 @@ func (a *sweetApp) failSteer(msg paneMessage, text string, atts []sweetAttachmen
 			break
 		}
 	}
+	// A message_start or agent_settled may move steer messages into the
+	// transcript before Pi answers the steer request. If Pi then rejects it,
+	// take it back out instead of leaving a message that looks delivered.
+	if !removed {
+		for i := len(a.msgs) - 1; i >= 0; i-- {
+			if a.msgs[i].At.Equal(msg.At) && a.msgs[i].Text == msg.Text {
+				a.msgs = append(a.msgs[:i], a.msgs[i+1:]...)
+				removed = true
+				a.saveHistory()
+				break
+			}
+		}
+	}
 	if removed {
 		if strings.TrimSpace(a.draft) != "" && text != "" {
 			a.draft += "\n" + text
@@ -2158,6 +2172,7 @@ func (a *sweetApp) failSteer(msg paneMessage, text string, atts []sweetAttachmen
 		if len(atts) > 0 {
 			a.attachments = append(append([]sweetAttachment(nil), atts...), a.attachments...)
 		}
+		a.saveHistory()
 	}
 	if a.ws != nil {
 		a.ws.flash(locales.SweetAppError() + errText)
@@ -3445,6 +3460,15 @@ func (w *workspace) sweetAppAssistantFooterPart(c *ui.Context, tk tokens, a *swe
 	})
 }
 
+// sweetStreamStatusSize keeps the live thinking line quieter than the reply
+// body while it shares the same text system.
+func sweetStreamStatusSize(size float32) float32 {
+	if size <= 0 {
+		size = 13
+	}
+	return max(size*0.85, min(10.5, size-0.5))
+}
+
 // sweetAppStreamStatus renders the live thinking line under a streaming
 // reply: the Eclipse mark, shimmering status, and elapsed time.
 func (w *workspace) sweetAppStreamStatus(c *ui.Context, tk tokens, a *sweetApp, status string, size float32) {
@@ -3456,12 +3480,13 @@ func (w *workspace) sweetAppStreamStatus(c *ui.Context, tk tokens, a *sweetApp, 
 			title = locales.SweetAppThinking()
 		}
 	}
-	ui.Row(c).Key("sweet-stream-loading").FillWidth().AlignItems(ui.Center).Gap(5).Margin(4, 0, 4, 0).Children(func() {
-		loading.Eclipse(c, loading.Options{Size: 13, Color: tk.MutedForeground}).
+	statusSize := sweetStreamStatusSize(size)
+	ui.Row(c).Key("sweet-stream-loading").FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(5).Margin(4, 0, 4, 0).Children(func() {
+		loading.Eclipse(c, loading.Options{Size: max(statusSize-1, 8), Color: tk.MutedForeground}).
 			Label(locales.SweetAppThinking()).IgnoreInput(true)
-		sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now(), size)
+		sweetShimmerText(c, tk.MutedForeground, sweetAppAccent(c, tk), title, time.Now(), statusSize)
 		if elapsed, ok := sweetAppElapsed(a); ok {
-			ui.Text(c, elapsed).FontSize(size).TextColor(tk.MutedForeground).SingleLine()
+			ui.Text(c, elapsed).FontSize(statusSize).TextColor(tk.MutedForeground).SingleLine()
 		}
 	})
 }

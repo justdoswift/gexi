@@ -25,6 +25,10 @@ type sweetSavedChat struct {
 	Streaming string `json:"streaming,omitempty"`
 	TurnText  string `json:"turnText,omitempty"`
 	Busy      bool   `json:"busy,omitempty"`
+	// SteerMsgs are user messages queued into a running turn. They are
+	// displayed below the live reply and must survive a sleep or restart
+	// even before message_start commits them to Msgs.
+	SteerMsgs []paneMessage `json:"steerMsgs,omitempty"`
 }
 
 func sweetChatPath(id string) string {
@@ -84,6 +88,10 @@ func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 				break
 			}
 		}
+	}
+	if len(saved.SteerMsgs) > 0 && len(a.steerMsgs) == 0 {
+		a.steerMsgs = saved.SteerMsgs
+		a.toEnd = true
 	}
 	a.checklist = saved.Checklist
 	a.checklistOpen = saved.ChecklistOpen
@@ -191,6 +199,7 @@ func (a *sweetApp) saveHistory() {
 		Streaming:     a.streaming,
 		TurnText:      a.turnText,
 		Busy:          a.busy,
+		SteerMsgs:     a.steerMsgs,
 	})
 	if err != nil {
 		return
