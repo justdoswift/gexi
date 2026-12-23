@@ -14,6 +14,9 @@ repo="$PWD"
 
 AGENT_BROWSER_VERSION="0.45.1"
 AGENT_DESKTOP_VERSION="1.4.1"
+# The launcher package carries the skill guides (328K of Markdown) the CLI reads
+# when a model asks for one; without them it has no documentation to show.
+AGENT_BROWSER_LAUNCHER_SHA="a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526"
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64)
@@ -90,6 +93,12 @@ fetch_tgz "https://registry.npmjs.org/agent-desktop/-/agent-desktop-$AGENT_DESKT
 mkdir -p "$work/desktop"
 tar -xzf "$ad_tgz" -C "$work/desktop"
 
+ab_launcher_tgz="$cache/agent-browser-launcher-$AGENT_BROWSER_VERSION.tgz"
+fetch_tgz "https://registry.npmjs.org/agent-browser/-/agent-browser-$AGENT_BROWSER_VERSION.tgz" \
+  "$ab_launcher_tgz" "$AGENT_BROWSER_LAUNCHER_SHA"
+mkdir -p "$work/launcher"
+tar -xzf "$ab_launcher_tgz" -C "$work/launcher"
+
 ab_src="$work/browser/package/bin/agent-browser"
 ad_src="$work/desktop/package/bin/agent-desktop-$ad_suffix"
 ad_helper_src="$work/desktop/package/bin/agent-desktop-macos-helper-$ad_suffix"
@@ -125,6 +134,18 @@ if [ -f "$ad_helper_src" ]; then
   install -m 755 "$ad_helper_src" "$bin/agent-desktop-macos-helper.part"
   mv "$bin/agent-desktop-macos-helper.part" "$bin/agent-desktop-macos-helper"
 fi
+
+# The skill guides are plain Markdown, so mygo ships them as-is. justgo points
+# AGENT_BROWSER_SKILLS_DIR here when it runs the CLI.
+skills_src="$work/launcher/package/skill-data"
+if [ ! -d "$skills_src" ]; then
+  echo "fetch-agent-clis: skill-data missing from the launcher package" >&2
+  exit 1
+fi
+skills_dest="$repo/resources/$platform/agent-browser-skills"
+rm -rf "$skills_dest"
+mkdir -p "$skills_dest"
+cp -R "$skills_src"/. "$skills_dest"/
 
 printf "%s\n" "$want" > "$stamp.part"
 mv "$stamp.part" "$stamp"

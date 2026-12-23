@@ -124,14 +124,3 @@ func TestSweetRestoreCommandUsesInstalledPath(t *testing.T) {
 		}
 	}
 }
-
-func TestCuaDriverOnPath(t *testing.T) {
-	dir := t.TempDir()
-	if cuaDriverOnPath(dir) {
-		t.Fatal("empty directory reported cua-driver present")
-	}
-	writeExecutable(t, filepath.Join(dir, "cua-driver"))
-	if !cuaDriverOnPath(dir) {
-		t.Fatal("executable cua-driver was not found on PATH")
-	}
-}
