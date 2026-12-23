@@ -275,11 +275,8 @@ func sweetAppPiPath(version string) string {
 // is someone's experiment and stays out of a fresh session.
 var sweetHarnessFiles = []string{
 	"deepseek-reasoning.ts",
-	"fusion.ts",
-	"open-artifacts.ts",
 	"plan-f.ts",
 	"session-tree.ts",
-	"subagents.ts",
 	"sweet-checklist.ts",
 	"sweet-codemode-timeout.ts",
 	"sweet-harness.ts",
