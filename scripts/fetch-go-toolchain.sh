@@ -20,8 +20,10 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "fetch-go-toolchain: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
 esac
 
-dest="$repo/resources/$platform/go"
-stamp="$repo/resources/$platform/go/.go-toolchain-version"
+# mygo leaves every .go file out of resources (cmd/mygo/resources.go), and a Go
+# toolchain is mostly .go files, so the tree ships as one archive that justgo
+# unpacks into its cache on first use.
+dest="$repo/resources/$platform/go-toolchain.tar.gz"
 
 goroot="${GO_TOOLCHAIN_SRC:-$(go env GOROOT 2>/dev/null || true)}"
 if [ -z "$goroot" ] || [ ! -x "$goroot/bin/go" ]; then
@@ -29,7 +31,8 @@ if [ -z "$goroot" ] || [ ! -x "$goroot/bin/go" ]; then
   exit 1
 fi
 version="$("$goroot/bin/go" env GOVERSION 2>/dev/null || echo unknown)"
-if [ -x "$dest/bin/go" ] && [ "$(cat "$stamp" 2>/dev/null || true)" = "$version" ]; then
+stamp="$dest.version"
+if [ -f "$dest" ] && [ "$(cat "$stamp" 2>/dev/null || true)" = "$version" ]; then
   exit 0
 fi
 
@@ -78,9 +81,10 @@ if [ ! -x "$probe/prog" ]; then
 fi
 rm -rf "$probe"
 
-rm -rf "$dest"
 mkdir -p "$(dirname "$dest")"
-mv "$stage" "$dest"
+echo "fetch-go-toolchain: packing $version ($platform)"
+tar -czf "$dest.part" -C "$stage" .
+mv "$dest.part" "$dest"
 printf "%s\n" "$version" > "$stamp"
-rm -rf "$cache"
-echo "fetch-go-toolchain: $dest ($(du -sh "$dest" | cut -f1), $version)"
+rm -rf "$cache" "$stage"
+echo "fetch-go-toolchain: $dest ($(du -sh "$dest" | cut -f1) packed, $version unpacked to $(du -sh "$stage" 2>/dev/null | cut -f1))"
