@@ -364,7 +364,7 @@ func extractSweetArchive(archive, dest string) error {
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
 			return fmt.Errorf("Sweet archive has an unsupported entry %q", hdr.Name)
 		}
-		if name != "bin/sweet" && name != "bin/pi" {
+		if name != "bin/sweet" && name != "bin/pi" && name != "bin/pi-rust" {
 			return fmt.Errorf("Sweet archive has an unexpected entry %q", hdr.Name)
 		}
 		out := filepath.Join(dest, filepath.FromSlash(name))
@@ -387,7 +387,7 @@ func extractSweetArchive(archive, dest string) error {
 		}
 		if name == "bin/sweet" {
 			gotSweet = true
-		} else {
+		} else if name == "bin/pi" {
 			gotPi = true
 		}
 	}
@@ -761,6 +761,39 @@ func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
 	w.maybeAutoCompactSweetApps()
 }
 
+// sweetPiVersionRow selects the agent runtime Sweet App launches: the
+// original pi, the pi-rust port shipped beside it, or the bundled fx
+// speaking ACP through the same Sweet UI.
+func (w *workspace) sweetPiVersionRow(c *ui.Context, tk tokens) {
+	// justgo is offered only when the binary is there, since it is not part of
+	// every build.
+	options := []string{piVersionOriginal, piVersionRust, piVersionFx}
+	if bundledJustgoPath() != "" {
+		options = append(options, piVersionJustgo)
+	}
+	if w.sweetPiVersionSeen == "" {
+		w.sweetPiVersionChoice = piVersionOriginal
+		switch w.settings.PiVersion {
+		case piVersionRust, piVersionFx, piVersionJustgo:
+			w.sweetPiVersionChoice = w.settings.PiVersion
+		}
+		w.sweetPiVersionSeen = w.sweetPiVersionChoice
+	}
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
+		Tooltip(locales.SettingsSweetPiVersionDetail()).Children(func() {
+		ui.Text(c, locales.SettingsSweetPiVersion()).FontSize(13).TextColor(tk.Foreground)
+		ui.Spacer(c)
+		settingSelect(c, tk, &w.sweetPiVersionChoice, options)
+	})
+	if w.sweetPiVersionChoice == w.sweetPiVersionSeen {
+		return
+	}
+	w.sweetPiVersionSeen = w.sweetPiVersionChoice
+	w.settings.PiVersion = w.sweetPiVersionChoice
+	w.settings.save()
+	w.invalidateSettings()
+}
+
 // agentsPage is Settings › Agent: the agents Gexi launches and the one
 // control each needs here. Today that is Sweet, which ships from its own
 // release channel, so this page installs it and keeps it current.
@@ -780,6 +813,8 @@ func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
 		}
 		cardDivider(c, tk)
 		w.sweetAutoCompactRow(c, tk)
+		cardDivider(c, tk)
+		w.sweetPiVersionRow(c, tk)
 	})
 	w.sweetStatsSection(c, tk)
 }

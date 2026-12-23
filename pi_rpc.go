@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/egoist/mygo"
 )
 
 // A small JSONL client for `pi --mode rpc`, the same protocol Sweet's own
@@ -74,6 +77,8 @@ type piRecord struct {
 	Text       string   `json:"text,omitempty"`
 	Options    []string `json:"options,omitempty"`
 	NotifyType string   `json:"notifyType,omitempty"`
+	Used       int      `json:"used,omitempty"`
+	Size       int      `json:"size,omitempty"`
 }
 
 // uiText is the message an extension UI request carries in its message
@@ -84,6 +89,30 @@ func (r piRecord) uiText() string {
 		return s
 	}
 	return ""
+}
+
+// sweetRPC is the command and event stream a Sweet App pane drives. pi and
+// pi-rust answer it over `pi --mode rpc`; fx answers the same calls through
+// its ACP server, so one Sweet UI serves every selected agent.
+type sweetRPC interface {
+	Call(ctx context.Context, command map[string]any) (piRecord, error)
+	Prompt(ctx context.Context, text string) (piRecord, error)
+	Abort(ctx context.Context) (piRecord, error)
+	AnswerExtension(id string, response map[string]any) error
+	pid() int
+	Events() <-chan piRecord
+	Done() <-chan struct{}
+	Close() error
+	stderrText() string
+}
+
+// startSweetRPC starts the selected agent runtime for a Sweet App pane.
+// pi and pi-rust share Pi's JSONL RPC; fx speaks ACP through fxClient.
+func startSweetRPC(dir, sessionID, sessionFile, paneID, backend string) (sweetRPC, error) {
+	if backend == piVersionFx {
+		return startFxClient(dir, sessionID, paneID)
+	}
+	return startPiClient(dir, sessionID, sessionFile, paneID, backend)
 }
 
 type piClient struct {
@@ -128,19 +157,117 @@ func (b *boundedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
-// sweetAppPiPath is the Pi executable beside the installed Sweet, the one an
-// installed Sweet launches, or pi on PATH.
-func sweetAppPiPath() string {
+// piRustPlatformDir is the resources subdirectory holding the pi-rust
+// binary for this build.
+func piRustPlatformDir() string {
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "darwin/arm64":
+		return "darwin-arm64"
+	case "darwin/amd64":
+		return "darwin-x64"
+	case "linux/amd64":
+		return "linux-amd64"
+	case "linux/arm64":
+		return "linux-arm64"
+	}
+	return runtime.GOOS + "-" + runtime.GOARCH
+}
+
+func executableFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+}
+
+// bundledPiRustPath is the pi-rust binary shipped inside Gexi.app, so
+// selecting pi-rust needs no separate Sweet download or install.
+func bundledPiRustPath() string {
+	if p := strings.TrimSpace(os.Getenv("GEXI_PI_RUST")); p != "" && executableFile(p) {
+		return p
+	}
+	// mygo merges resources/<platform>/ into the app's Resources directory,
+	// so the bundled binary lives at Resources/bin/pi-rust. From the source
+	// tree it sits at resources/<platform>/bin/pi-rust.
+	appRel := filepath.Join("bin", "pi-rust")
+	devRel := filepath.Join("resources", piRustPlatformDir(), "bin", "pi-rust")
+	var candidates []string
+	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
+		candidates = append(candidates, filepath.Join(dir, appRel))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "..", "Resources", appRel),
+			filepath.Join(dir, "resources", piRustPlatformDir(), "bin", "pi-rust"),
+			filepath.Join(dir, piRustPlatformDir(), "bin", "pi-rust"),
+		)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(wd, devRel))
+	}
+	for _, c := range candidates {
+		if executableFile(c) {
+			return filepath.Clean(c)
+		}
+	}
+	return ""
+}
+
+// bundledJustgoPath is the justgo binary shipped inside Gexi.app, so selecting
+// justgo needs no separate build or install.
+func bundledJustgoPath() string {
+	if p := strings.TrimSpace(os.Getenv("GEXI_JUSTGO")); p != "" && executableFile(p) {
+		return p
+	}
+	appRel := filepath.Join("bin", "justgo")
+	var candidates []string
+	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
+		candidates = append(candidates, filepath.Join(dir, appRel))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "..", "Resources", appRel),
+			filepath.Join(dir, "bin", "justgo"),
+		)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(wd, "resources", piRustPlatformDir(), "bin", "justgo"))
+	}
+	for _, c := range candidates {
+		if executableFile(c) {
+			return filepath.Clean(c)
+		}
+	}
+	return ""
+}
+
+// sweetAppPiPath is the Pi executable Gexi launches. A pi-rust selection uses
+// the copy bundled in Gexi.app first, then one beside Sweet; the original pi
+// stays beside the installed Sweet or on PATH.
+func sweetAppPiPath(version string) string {
 	if p := strings.TrimSpace(os.Getenv("SWEET_PI")); p != "" {
 		return p
 	}
+	name := "pi"
+	if version == piVersionJustgo {
+		if p := bundledJustgoPath(); p != "" {
+			return p
+		}
+		name = "justgo"
+	}
+	if version == piVersionRust {
+		if p := bundledPiRustPath(); p != "" {
+			return p
+		}
+		name = "pi-rust"
+	}
 	if sweet := sweetExecutable(); sweet != "sweet" {
-		candidate := filepath.Join(filepath.Dir(sweet), "pi")
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		candidate := filepath.Join(filepath.Dir(sweet), name)
+		if executableFile(candidate) {
 			return candidate
 		}
 	}
-	return "pi"
+	return name
 }
 
 // sweetHarnessFiles are the extensions Sweet embeds and passes to Pi. Only
@@ -219,7 +346,11 @@ func sweetHarnessArgs() []string {
 
 // startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
 // dir and returns a connected client.
-func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error) {
+func startPiClient(dir, sessionID, sessionFile, paneID string, piVersion ...string) (*piClient, error) {
+	version := ""
+	if len(piVersion) > 0 {
+		version = piVersion[0]
+	}
 	args := append([]string{"--mode", "rpc"}, sweetHarnessArgs()...)
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
@@ -230,7 +361,7 @@ func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error
 	} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
 		args = append(args, "--session-id", sessionID)
 	}
-	cmd := exec.Command(sweetAppPiPath(), args...)
+	cmd := exec.Command(sweetAppPiPath(version), args...)
 	cmd.Dir = dir
 	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
 		"TERM=xterm-256color",

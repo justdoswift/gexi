@@ -72,6 +72,7 @@ type sweetSessionSummary struct {
 	TraceFile       string                    `json:"trace_file"`
 	Mode            string                    `json:"mode"`
 	Version         string                    `json:"version"`
+	Runtime         string                    `json:"runtime,omitempty"`
 	StartedAt       string                    `json:"started_at"`
 	ElapsedMs       int64                     `json:"elapsed_ms"`
 	Open            bool                      `json:"open,omitempty"`
@@ -273,6 +274,49 @@ type sweetVersionStats struct {
 	CostUSD      float64
 }
 
+// Pi runtimes shown in the Sweet activity view.
+const (
+	sweetRuntimeOriginal = "pi"
+	sweetRuntimeRust     = "pi-rust"
+	sweetRuntimeFx       = "fx"
+)
+
+var sweetRuntimeOrder = []string{sweetRuntimeOriginal, sweetRuntimeRust, sweetRuntimeFx}
+
+// sweetRuntimeStats is one Pi runtime's share of the recorded sessions.
+type sweetRuntimeStats struct {
+	Runtime  string
+	Sessions int
+}
+
+// sweetRuntimeKey normalizes the runtime a summary recorded. Summaries old
+// enough to predate the runtime field ran the original bundled pi, so empty
+// or unknown values fall back to that.
+func sweetRuntimeKey(runtime string) string {
+	switch strings.TrimSpace(runtime) {
+	case sweetRuntimeRust:
+		return sweetRuntimeRust
+	case sweetRuntimeFx:
+		return sweetRuntimeFx
+	default:
+		return sweetRuntimeOriginal
+	}
+}
+
+func sweetRuntimeSessions(st sweetStats) (pi, rust, fx int) {
+	for _, r := range st.Runtimes {
+		switch r.Runtime {
+		case sweetRuntimeRust:
+			rust = r.Sessions
+		case sweetRuntimeFx:
+			fx = r.Sessions
+		case sweetRuntimeOriginal:
+			pi = r.Sessions
+		}
+	}
+	return
+}
+
 type sweetStats struct {
 	Sessions          int
 	Calls             int
@@ -282,6 +326,7 @@ type sweetStats struct {
 	Interruptions     int
 	OpInterruptions   int
 	Versions          []sweetVersionStats
+	Runtimes          []sweetRuntimeStats
 	OpTimeMs          int64
 	Tasks             int
 	TaskFailures      int
@@ -401,6 +446,7 @@ func loadSweetStats() sweetStats {
 
 	ops := map[string]*sweetOpAggregate{}
 	versions := map[string]*sweetVersionStats{}
+	runtimeSessions := map[string]int{}
 	seen := map[string]bool{}
 	// Sweet appends updated snapshots while a task runs and again on close.
 	// Walk newest first so the latest valid snapshot wins for each trace file.
@@ -427,6 +473,7 @@ func loadSweetStats() sweetStats {
 				continue
 			}
 			st.Sessions++
+			runtimeSessions[sweetRuntimeKey(session.Runtime)]++
 
 			ver := session.Version
 			if ver == "" {
@@ -572,6 +619,9 @@ func loadSweetStats() sweetStats {
 		st.Versions = append(st.Versions, *v)
 	}
 	sort.Slice(st.Versions, func(i, j int) bool { return st.Versions[i].Version > st.Versions[j].Version })
+	for _, name := range sweetRuntimeOrder {
+		st.Runtimes = append(st.Runtimes, sweetRuntimeStats{Runtime: name, Sessions: runtimeSessions[name]})
+	}
 
 	all := make([]sweetOpAggregate, 0, len(ops))
 	for _, op := range ops {
@@ -873,6 +923,14 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 					sweetMetric(c, tk, locales.SettingsSweetStatsCost(), formatSweetCost(st.CostUSD),
 						locales.SettingsSweetStatsCostMeta(strconv.Itoa(st.Requests), tokens))
 				}
+			})
+			piSessions, rustSessions, fxSessions := sweetRuntimeSessions(st)
+			ui.Row(c).FillWidth().Padding(0, 18, 10, 18).Gap(8).AlignItems(ui.Center).
+				Tooltip(locales.SettingsSweetStatsTypesHint()).Children(func() {
+				ui.Text(c, locales.SettingsSweetStatsTypes()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				ui.Spacer(c)
+				ui.Text(c, locales.SettingsSweetStatsTypesValue(strconv.Itoa(piSessions), strconv.Itoa(rustSessions), strconv.Itoa(fxSessions))).
+					FontSize(11).TextColor(tk.MutedForeground).FontFeatures("tnum").SingleLine()
 			})
 
 			if st.TaskUnfinished > 0 {

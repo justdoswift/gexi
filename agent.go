@@ -28,6 +28,7 @@ const (
 	agentPerch  agentKind = "perch"
 	agentPi     agentKind = "pi"
 	agentSweet  agentKind = "sweet"
+	agentFx     agentKind = "fx"
 	agentAmp    agentKind = "amp"
 	agentDim    agentKind = "dim"
 )
@@ -42,6 +43,8 @@ type agentDetection struct {
 // worktree session starts them. Every kind launches with its own command, so
 // the list is also the set of commands a pane can be started with.
 func agentKinds() []agentKind {
+	// fx is not a menu entry of its own: Sweet App and Sweet's terminal TUI
+	// run fx through the Agent setting, under one Sweet UI.
 	return []agentKind{agentClaude, agentCodex, agentAmp, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentPi, agentSweet, agentDim}
 }
 
@@ -67,6 +70,8 @@ func (k agentKind) name() string {
 		return "Pi"
 	case agentSweet:
 		return "Sweet"
+	case agentFx:
+		return "fx"
 	case agentAmp:
 		return "Amp"
 	case agentDim:
@@ -86,6 +91,8 @@ func (k agentKind) launch() []string {
 		return shellCommand(dimCommand)
 	case agentSweet:
 		return shellCommand(sweetLaunchRaw())
+	case agentFx:
+		return shellCommand(fxLaunchRaw())
 	case agentClaude, agentCodex, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentAmp:
 		return shellCommand(string(k))
 	}
@@ -105,6 +112,8 @@ func (k agentKind) resume(session string) []string {
 		return shellCommand("amp threads continue " + shellQuote(session))
 	case agentSweet:
 		return shellCommand(sweetLaunchRaw() + " --session " + shellQuote(session))
+	case agentFx:
+		return shellCommand(fxResumeCommand())
 	case agentDim:
 		return shellCommand(dimResumeCommand(session))
 	}
@@ -410,6 +419,13 @@ func agentFromResume(command []string) *agentDetection {
 			}
 			if id != "" {
 				return &agentDetection{Kind: agentSweet, SessionID: id, Resume: command}
+			}
+		}
+	}
+	if agentCommandName(raw) == "fx" {
+		for _, field := range strings.Fields(raw) {
+			if field == "-c" || field == "--continue" {
+				return &agentDetection{Kind: agentFx, Resume: command}
 			}
 		}
 	}
@@ -751,6 +767,8 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 		case agentSweet:
 			// Already handled above, ahead of the Pi child it runs.
 			continue
+		case agentFx:
+			return &agentDetection{Kind: agentFx, Resume: shellCommand(fxResumeCommand())}
 		case agentAmp:
 			// Amp remembers the last thread for a checkout; the plugin's
 			// session event replaces this with the exact thread id once the
@@ -863,6 +881,8 @@ func agentNamed(name string) agentKind {
 		return agentPi
 	case name == "sweet":
 		return agentSweet
+	case name == "fx", name == "fx-sweet":
+		return agentFx
 	case name == "amp":
 		return agentAmp
 	case name == "dima", name == "dimcode", name == "dim-nightly":

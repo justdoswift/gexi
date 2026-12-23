@@ -30,6 +30,9 @@ type logoMark struct {
 }
 
 var logoMarks = map[string]logoMark{
+	// fx uses a compact four-point mark in the same template style as the
+	// other monochrome agents; the app chrome tints it with the text color.
+	"fx": {"0 0 24 24", `<path d="M12 1.8l2.4 7.8L22.2 12l-7.8 2.4L12 22.2l-2.4-7.8L1.8 12l7.8-2.4z"/>`},
 	// Dim's mark, the official DimAgent one its web workspace and desktop icon
 	// draw: one open ring with a gap at the lower left, monochrome, so it
 	// follows the chrome's text colour like the other template marks.

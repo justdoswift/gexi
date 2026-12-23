@@ -196,7 +196,11 @@ type sweetApp struct {
 	started  bool
 	exited   bool
 	errText  string
-	rpc      *piClient
+	rpc      sweetRPC
+	// backend is the agent runtime this chat last ran on: pi, pi-rust or
+	// fx. It tells a restart whether sessionID names a resumable session
+	// of the selected runtime.
+	backend string
 
 	// sessionID/sessionFile name the Pi session this pane resumes, persisted
 	// with the transcript so sleep and app restarts continue the same chat.
@@ -395,19 +399,32 @@ func (a *sweetApp) start() {
 		a.starting = false
 		return
 	}
-	go func() {
-		if err := w.waitSweetInstalled(); err != nil {
-			w.onMain(func() {
-				if a.gen != gen {
-					return
-				}
-				a.starting = false
-				a.errText = err.Error()
-				w.invalidate()
-			})
-			return
+	backend := w.settings.PiVersion
+	// A saved session belongs to the runtime that made it. Switching
+	// between pi and pi-rust keeps Pi's session format; fx has its own
+	// session ids and is resumed only when it created the chat.
+	if backend == piVersionFx {
+		if a.backend != piVersionFx {
+			sessionID, sessionFile = "", ""
 		}
-		rpc, err := startPiClient(dir, sessionID, sessionFile, paneID)
+	} else if a.backend == piVersionFx {
+		sessionID, sessionFile = "", ""
+	}
+	go func() {
+		if backend != piVersionFx {
+			if err := w.waitSweetInstalled(); err != nil {
+				w.onMain(func() {
+					if a.gen != gen {
+						return
+					}
+					a.starting = false
+					a.errText = err.Error()
+					w.invalidate()
+				})
+				return
+			}
+		}
+		rpc, err := startSweetRPC(dir, sessionID, sessionFile, paneID, backend)
 		w.onMain(func() {
 			if a.gen != gen {
 				if rpc != nil {
@@ -430,6 +447,7 @@ func (a *sweetApp) start() {
 				a.status = ""
 				a.saveHistory()
 			}
+			a.backend = backend
 			a.rpc = rpc
 			a.started = true
 			a.exited = false
@@ -463,7 +481,7 @@ type sweetPiState struct {
 	SessionFile   string `json:"sessionFile"`
 }
 
-func fetchSweetPiState(ctx context.Context, rpc *piClient) (*sweetPiState, error) {
+func fetchSweetPiState(ctx context.Context, rpc sweetRPC) (*sweetPiState, error) {
 	if rpc == nil {
 		return nil, fmt.Errorf("no pi session")
 	}
@@ -487,7 +505,7 @@ func fetchSweetPiState(ctx context.Context, rpc *piClient) (*sweetPiState, error
 	return &state, nil
 }
 
-func (a *sweetApp) loadState(gen uint64, rpc *piClient) {
+func (a *sweetApp) loadState(gen uint64, rpc sweetRPC) {
 	if rpc == nil {
 		return
 	}
@@ -528,7 +546,7 @@ func (a *sweetApp) loadState(gen uint64, rpc *piClient) {
 	})
 }
 
-func (a *sweetApp) pump(gen uint64, rpc *piClient) {
+func (a *sweetApp) pump(gen uint64, rpc sweetRPC) {
 	w := a.ws
 	if rpc == nil {
 		return
@@ -1130,7 +1148,7 @@ func (a *sweetApp) toggleModelPicker() {
 
 // prefetchModels warms the selector's model list once the pane has started,
 // so the first open is instant instead of waiting on an RPC round trip.
-func (a *sweetApp) prefetchModels(gen uint64, rpc *piClient) {
+func (a *sweetApp) prefetchModels(gen uint64, rpc sweetRPC) {
 	if rpc == nil {
 		return
 	}
@@ -1328,7 +1346,7 @@ func sweetSlashBuiltins() []sweetSlashCommand {
 
 // prefetchCommands refreshes the palette with Pi's extension, prompt-template
 // and skill commands alongside the built-ins.
-func (a *sweetApp) prefetchCommands(gen uint64, rpc *piClient) {
+func (a *sweetApp) prefetchCommands(gen uint64, rpc sweetRPC) {
 	if rpc == nil {
 		return
 	}
@@ -1506,7 +1524,7 @@ func (w *workspace) sweetSwitchToApp(p *pane, session, sessionFile, dir string) 
 // loadSweetHistory fills a pane that attached to a conversation it did not
 // type itself, as a switch from the CLI does: the transcript comes from the
 // Pi session the pane resumed, since Gexi's own chat file starts empty.
-func (a *sweetApp) loadSweetHistory(gen uint64, rpc *piClient) {
+func (a *sweetApp) loadSweetHistory(gen uint64, rpc sweetRPC) {
 	if a == nil || rpc == nil || len(a.msgs) > 0 {
 		return
 	}
@@ -2796,6 +2814,17 @@ func (a *sweetApp) handle(rec piRecord) {
 			return
 		}
 		a.status = locales.SweetAppThinking()
+	case "session_info_update":
+		if title := strings.TrimSpace(rec.Title); title != "" {
+			a.sessionName = title
+		}
+	case "usage_update":
+		if rec.Size > 0 {
+			a.contextWindow = rec.Size
+		}
+		if rec.Used > 0 {
+			a.contextTokens = rec.Used
+		}
 	case "agent_settled":
 		if strings.TrimSpace(a.streaming) != "" {
 			a.turnText = sweetAppendTurnText(a.turnText, a.streaming)

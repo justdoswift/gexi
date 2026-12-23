@@ -9,6 +9,8 @@ cd "$(dirname "$0")/.."
 # it holds every version, and the app shows the ones after the version it
 # replaced.
 scripts/fetch-open-artifacts.sh
+scripts/fetch-pi-rust.sh
+scripts/fetch-fx.sh
 scripts/release-notes.sh
 
 go tool mygo build "$@"

@@ -630,6 +630,13 @@ func connOf(p *pane) *ptyConn { return p.conn }
 // starts fresh: claude --resume, codex resume --last, omp --continue, and the
 // like.
 func resumesAgent(command []string) bool {
+	if raw, ok := rawCommand(command); ok && agentCommandName(raw) == "fx" {
+		for _, field := range strings.Fields(raw) {
+			if field == "-c" || field == "--continue" {
+				return true
+			}
+		}
+	}
 	for _, arg := range command {
 		if strings.Contains(arg, "--resume") || strings.Contains(arg, "--continue") ||
 			strings.Contains(arg, "--session ") || strings.Contains(arg, "--session=") ||
@@ -654,8 +661,33 @@ func (p *pane) start(argv []string, dir string) error {
 		"GEXI_INSTANCE="+p.ws.InstanceID,
 		"GEXI_SOCKET="+socketPath(),
 		"GEXI_HOME="+supportDir(),
+		// Gexi ships and upgrades its own fx; never let the bundled
+		// experimental binary replace itself with a stable release.
+		"FX_AUTO_UPGRADE=0",
 	)
 	cmd.Env = append(cmd.Env, p.ws.agentThemeEnv()...)
+	switch p.ws.settings.PiVersion {
+	case piVersionFx:
+		if proxy := fxPiProxyScript(); proxy != "" {
+			cmd.Env = append(cmd.Env, "SWEET_PI="+proxy, "SWEET_PI_VERSION=fx")
+		} else {
+			cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=pi")
+		}
+	case piVersionRust:
+		if bundled := bundledPiRustPath(); bundled != "" {
+			cmd.Env = append(cmd.Env, "SWEET_PI="+bundled)
+		} else {
+			cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=pi-rust")
+		}
+	case piVersionJustgo:
+		if bundled := bundledJustgoPath(); bundled != "" {
+			cmd.Env = append(cmd.Env, "SWEET_PI="+bundled)
+		} else {
+			cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=justgo")
+		}
+	default:
+		cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=pi")
+	}
 
 	launchID := p.launchID.Add(1)
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 100, Rows: 30})
@@ -863,6 +895,13 @@ func (p *pane) applyPerchTurn(busy bool, prompt string) bool {
 func (p *pane) applyAgent(det *agentDetection) bool {
 	if det != nil {
 		p.sawAgent = true
+		// Sweet runs its Pi child in the same foreground group. If Sweet
+		// exits before the child, a scan can see only pi while the pane's
+		// saved resume is still Sweet's --session command; never downgrade
+		// it to pi or the next launch becomes plain pi.
+		if det.Kind == agentPi && p.agent != nil && p.agent.Kind == agentSweet {
+			return false
+		}
 		if det.SessionID == "" {
 			// A detection without a thread id must not throw away the exact
 			// one the plugin reported, or the one the restored command

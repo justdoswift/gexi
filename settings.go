@@ -78,6 +78,10 @@ type appSettings struct {
 	// IdleSessionSleepMinutes is how long a hidden session may sit idle
 	// before its terminals sleep and free memory; 0 means the default 1.
 	IdleSessionSleepMinutes int `json:"idleSessionSleepMinutes"`
+	// PiVersion is the agent runtime Sweet App launches: "pi" for the
+	// original pi bundled with Sweet, "pi-rust" for the Rust port beside
+	// it, or "fx" for the bundled fx running under Sweet's UI over ACP.
+	PiVersion string `json:"piVersion,omitempty"`
 
 	// Remote access on the local network: whether this Mac can be reached,
 	// the six-digit code a client pairs with, the devices paired so far, and
@@ -97,6 +101,15 @@ const (
 
 	appearanceLight = "light"
 	appearanceDark  = "dark"
+
+	// piVersionOriginal is the Bun pi bundled with Sweet; piVersionRust is
+	// the pi-rust port shipped beside it; piVersionFx runs the bundled fx
+	// through Sweet's UI over ACP.
+	piVersionOriginal = "pi"
+	piVersionRust     = "pi-rust"
+	piVersionFx       = "fx"
+	// piVersionJustgo is the Go port of pi's core, shipped inside Gexi.app.
+	piVersionJustgo = "justgo"
 )
 
 // terminalScrollback bounds the megabytes of history a pane keeps, and
@@ -145,6 +158,7 @@ func defaultSettings() appSettings {
 	return appSettings{
 		RestoreScreen:           true,
 		PaneStyle:               paneComfortable,
+		PiVersion:               piVersionOriginal,
 		Notifications:           true,
 		AutoMergePR:             true,
 		Island:                  true,
@@ -161,6 +175,11 @@ func loadSettings() appSettings {
 	}
 	if s.PaneStyle != paneCompact {
 		s.PaneStyle = paneComfortable
+	}
+	switch s.PiVersion {
+	case piVersionRust, piVersionFx, piVersionJustgo:
+	default:
+		s.PiVersion = piVersionOriginal
 	}
 	if s.Appearance != appearanceLight && s.Appearance != appearanceDark {
 		s.Appearance = ""
