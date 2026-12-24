@@ -13,6 +13,7 @@ import (
 type sweetSavedChat struct {
 	SessionID     string               `json:"sessionId,omitempty"`
 	SessionFile   string               `json:"sessionFile,omitempty"`
+	Backend       string               `json:"backend,omitempty"`
 	Msgs          []paneMessage        `json:"msgs,omitempty"`
 	Checklist     []sweetChecklistItem `json:"checklist,omitempty"`
 	ChecklistOpen bool                 `json:"checklistOpen,omitempty"`
@@ -75,6 +76,9 @@ func (a *sweetApp) applySavedChat(saved sweetSavedChat) {
 	}
 	if strings.TrimSpace(saved.SessionFile) != "" {
 		a.sessionFile = strings.TrimSpace(saved.SessionFile)
+	}
+	if saved.Backend != "" {
+		a.backend = saved.Backend
 	}
 	if len(saved.Msgs) > 0 && len(a.msgs) == 0 {
 		a.msgs = saved.Msgs
@@ -181,6 +185,7 @@ func (a *sweetApp) saveHistory() {
 	data, err := json.Marshal(sweetSavedChat{
 		SessionID:     a.sessionID,
 		SessionFile:   a.sessionFile,
+		Backend:       a.backend,
 		Msgs:          a.msgs,
 		Checklist:     a.checklist,
 		ChecklistOpen: a.checklistOpen,

@@ -88,7 +88,11 @@ func main() {
 
 	// The check for updates runs on its own; when it finds a version, the
 	// sidebar grows a button beside the remote Macs that opens its window.
-	updater.OnChange(w.noteUpdate)
+	// A local build does not register the updater plugin: its feed updates
+	// install and relaunch on their own, without the update window.
+	if !local {
+		updater.OnChange(w.noteUpdate)
+	}
 
 	// A banner names the pane it is about: clicking it opens that pane, also
 	// when the click is what launched the app.
@@ -326,17 +330,22 @@ func mainMenu(w *workspace) *mygo.Menu {
 		}
 		w.pickProject()
 	}
+	gexiMenu := []*mygo.MenuItem{
+		{Role: mygo.RoleAbout},
+	}
+	if localUpdateFeed == "" {
+		gexiMenu = append(gexiMenu, updater.MenuItem())
+	}
+	gexiMenu = append(gexiMenu,
+		mygo.Separator(),
+		&mygo.MenuItem{Role: mygo.RoleHide},
+		&mygo.MenuItem{Role: mygo.RoleHideOthers},
+		&mygo.MenuItem{Role: mygo.RoleUnhide},
+		mygo.Separator(),
+		&mygo.MenuItem{Role: mygo.RoleQuit},
+	)
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "Gexi", Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
-			updater.MenuItem(),
-			mygo.Separator(),
-			{Role: mygo.RoleHide},
-			{Role: mygo.RoleHideOthers},
-			{Role: mygo.RoleUnhide},
-			mygo.Separator(),
-			{Role: mygo.RoleQuit},
-		}},
+		{Label: "Gexi", Submenu: gexiMenu},
 		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuNewSession(), Accelerator: "CmdOrCtrl+T", Click: newSession},
 			{Label: locales.MenuNewProject(), Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { w.pickProject() }},

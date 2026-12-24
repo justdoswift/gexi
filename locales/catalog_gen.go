@@ -746,6 +746,26 @@ func (msgs Messages) SettingsSweet() string {
 	return Catalog.Format(msgs.locale, "settingsSweet", nil)
 }
 
+// SettingsSweetPiVersion says "Agent"
+// in the language the app shows.
+func SettingsSweetPiVersion() string { return In(i18n.Locale()).SettingsSweetPiVersion() }
+
+// SettingsSweetPiVersion says "Agent"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetPiVersion() string {
+	return Catalog.Format(msgs.locale, "settingsSweetPiVersion", nil)
+}
+
+// SettingsSweetPiVersionDetail says "The agent Sweet App runs: sweet-go."
+// in the language the app shows.
+func SettingsSweetPiVersionDetail() string { return In(i18n.Locale()).SettingsSweetPiVersionDetail() }
+
+// SettingsSweetPiVersionDetail says "The agent Sweet App runs: sweet-go."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetPiVersionDetail() string {
+	return Catalog.Format(msgs.locale, "settingsSweetPiVersionDetail", nil)
+}
+
 // SettingsSweetAutoCompact says "Auto-compact context"
 // in the language the app shows.
 func SettingsSweetAutoCompact() string { return In(i18n.Locale()).SettingsSweetAutoCompact() }
@@ -1402,6 +1422,38 @@ func SettingsSweetStatsSessionsCount(count string) string {
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsSessionsCount(count string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsSessionsCount", map[string]any{"count": count})
+}
+
+// SettingsSweetStatsTypes says "Type"
+// in the language the app shows.
+func SettingsSweetStatsTypes() string { return In(i18n.Locale()).SettingsSweetStatsTypes() }
+
+// SettingsSweetStatsTypes says "Type"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTypes() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTypes", nil)
+}
+
+// SettingsSweetStatsTypesValue says "sweet-go {go}"
+// in the language the app shows.
+func SettingsSweetStatsTypesValue(go_ string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTypesValue(go_)
+}
+
+// SettingsSweetStatsTypesValue says "sweet-go {go}"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTypesValue(go_ string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTypesValue", map[string]any{"go": go_})
+}
+
+// SettingsSweetStatsTypesHint says "Sessions by the runtime they ran; all count as sweet-go."
+// in the language the app shows.
+func SettingsSweetStatsTypesHint() string { return In(i18n.Locale()).SettingsSweetStatsTypesHint() }
+
+// SettingsSweetStatsTypesHint says "Sessions by the runtime they ran; all count as sweet-go."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsTypesHint() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTypesHint", nil)
 }
 
 // SettingsSweetStatsHealthSummary says "{ok} ok · {trial} tool retries · {attention} need attention · {interrupted} interrupted"

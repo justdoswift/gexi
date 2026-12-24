@@ -1,17 +1,12 @@
 package main
 
 import (
-	"compress/gzip"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/url"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -488,139 +483,8 @@ func openExternalURL(raw string) {
 	_ = exec.Command(name, raw).Start()
 }
 
-// openArtifactsRuntimeDir locates the bundled @openartifactsai/cli package:
-// its scripts/open-artifacts.mjs is the runtime the Sweet App extension runs
-// through the Pi binary's Bun runtime.
-func openArtifactsRuntimeDir() string {
-	has := func(dir string) bool {
-		if strings.TrimSpace(dir) == "" {
-			return false
-		}
-		info, err := os.Stat(filepath.Join(dir, "scripts", "open-artifacts.mjs"))
-		return err == nil && !info.IsDir()
-	}
-	if dir := strings.TrimSpace(os.Getenv("GEXI_OPEN_ARTIFACTS_RUNTIME")); has(dir) {
-		return filepath.Clean(dir)
-	}
-	var candidates []string
-	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
-		candidates = append(candidates, filepath.Join(dir, "open-artifacts"))
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(dir, "..", "Resources", "open-artifacts"),
-			filepath.Join(dir, "resources", "open-artifacts"),
-			filepath.Join(dir, "open-artifacts"),
-		)
-	}
-	if wd, err := os.Getwd(); err == nil {
-		candidates = append(candidates,
-			filepath.Join(wd, "resources", "open-artifacts"),
-			filepath.Join(wd, "..", "Resources", "open-artifacts"),
-		)
-	}
-	for _, c := range candidates {
-		if has(c) {
-			return filepath.Clean(c)
-		}
-	}
-	return ""
-}
-
-var openArtifactsNodeMu sync.Mutex
-
-// openArtifactsNode finds the self-contained Node runtime bundled beside the
-// open-artifacts package: the daemon's WebSocket server needs it (Bun's does
-// not complete the upgrade). The repository ships it compressed as node.gz so
-// it fits GitHub's file-size limit; it is unpacked once into the support
-// directory, keeping the original signed binary intact.
-func openArtifactsNode(dir string) string {
-	executable := func(p string) bool {
-		info, err := os.Stat(p)
-		return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
-	}
-	if raw := strings.TrimSpace(os.Getenv("GEXI_OPEN_ARTIFACTS_NODE")); raw != "" && executable(raw) {
-		return filepath.Clean(raw)
-	}
-	for _, name := range []string{"node", filepath.Join("bin", "node")} {
-		p := filepath.Join(dir, name)
-		if executable(p) {
-			return p
-		}
-	}
-	for _, name := range []string{"node.gz", filepath.Join("bin", "node.gz")} {
-		if p := unpackOpenArtifactsNode(filepath.Join(dir, name)); p != "" {
-			return p
-		}
-	}
-	return ""
-}
-
-// unpackOpenArtifactsNode extracts the gzipped Node runtime to the support
-// directory the first time it is needed, or again when the bundle changes.
-func unpackOpenArtifactsNode(gzPath string) string {
-	gzInfo, err := os.Stat(gzPath)
-	if err != nil || gzInfo.IsDir() {
-		return ""
-	}
-	dstDir := filepath.Join(supportDir(), "open-artifacts")
-	dst := filepath.Join(dstDir, "node")
-	if info, err := os.Stat(dst); err == nil && !info.IsDir() &&
-		info.Mode()&0o111 != 0 && !gzInfo.ModTime().After(info.ModTime()) {
-		return dst
-	}
-	openArtifactsNodeMu.Lock()
-	defer openArtifactsNodeMu.Unlock()
-	if info, err := os.Stat(dst); err == nil && !info.IsDir() &&
-		info.Mode()&0o111 != 0 && !gzInfo.ModTime().After(info.ModTime()) {
-		return dst
-	}
-	if err := os.MkdirAll(dstDir, 0o755); err != nil {
-		return ""
-	}
-	in, err := os.Open(gzPath)
-	if err != nil {
-		return ""
-	}
-	defer in.Close()
-	zr, err := gzip.NewReader(in)
-	if err != nil {
-		return ""
-	}
-	defer zr.Close()
-	tmp, err := os.CreateTemp(dstDir, ".node-*")
-	if err != nil {
-		return ""
-	}
-	tmpName := tmp.Name()
-	ok := false
-	defer func() {
-		if !ok {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := io.Copy(tmp, zr); err != nil {
-		_ = tmp.Close()
-		return ""
-	}
-	if err := tmp.Chmod(0o755); err != nil {
-		_ = tmp.Close()
-		return ""
-	}
-	if err := tmp.Close(); err != nil {
-		return ""
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		return ""
-	}
-	ok = true
-	return dst
-}
-
-// gexiPiEnv is the Gexi context handed to a Sweet App Pi child: its pane id,
-// the control socket, and the bundled Open Artifacts runtime for the
-// open-artifacts harness extension.
+// gexiPiEnv is the Gexi context handed to a Sweet App Pi child: its pane id
+// and the control socket.
 func gexiPiEnv(paneID string) []string {
 	var env []string
 	if sock := socketPath(); sock != "" {
@@ -628,12 +492,6 @@ func gexiPiEnv(paneID string) []string {
 	}
 	if paneID != "" {
 		env = append(env, "GEXI_PANE="+paneID)
-	}
-	if dir := openArtifactsRuntimeDir(); dir != "" {
-		env = append(env, "GEXI_OPEN_ARTIFACTS_RUNTIME="+dir)
-		if node := openArtifactsNode(dir); node != "" {
-			env = append(env, "GEXI_OPEN_ARTIFACTS_NODE="+node)
-		}
 	}
 	return env
 }

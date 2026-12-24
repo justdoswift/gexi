@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/creack/pty"
-	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/justdoswift/gexi/internal/terminal"
 
 	"github.com/justdoswift/gexi/locales"
 )
@@ -656,6 +656,11 @@ func (p *pane) start(argv []string, dir string) error {
 		"GEXI_HOME="+supportDir(),
 	)
 	cmd.Env = append(cmd.Env, p.ws.agentThemeEnv()...)
+	if bundled := bundledSweetGoPath(); bundled != "" {
+		cmd.Env = append(cmd.Env, "SWEET_PI="+bundled)
+	} else {
+		cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=sweet-go")
+	}
 
 	launchID := p.launchID.Add(1)
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 100, Rows: 30})
@@ -863,6 +868,13 @@ func (p *pane) applyPerchTurn(busy bool, prompt string) bool {
 func (p *pane) applyAgent(det *agentDetection) bool {
 	if det != nil {
 		p.sawAgent = true
+		// Sweet runs its Pi child in the same foreground group. If Sweet
+		// exits before the child, a scan can see only pi while the pane's
+		// saved resume is still Sweet's --session command; never downgrade
+		// it to pi or the next launch becomes plain pi.
+		if det.Kind == agentPi && p.agent != nil && p.agent.Kind == agentSweet {
+			return false
+		}
 		if det.SessionID == "" {
 			// A detection without a thread id must not throw away the exact
 			// one the plugin reported, or the one the restored command

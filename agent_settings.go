@@ -330,9 +330,9 @@ func isSweetArchiveMetadata(name string) bool {
 	return base == ".DS_Store" || strings.HasPrefix(base, "._")
 }
 
-// extractSweetArchive unpacks the two binaries Sweet's release carries and
+// extractSweetArchive unpacks the Sweet launcher from a release archive and
 // refuses anything else, so a malformed archive cannot write outside its
-// version folder.
+// version folder. Legacy pi/pi-rust entries are ignored: Gexi runs sweet-go.
 func extractSweetArchive(archive, dest string) error {
 	f, err := os.Open(archive)
 	if err != nil {
@@ -345,7 +345,7 @@ func extractSweetArchive(archive, dest string) error {
 	}
 	defer gz.Close()
 	tr := tar.NewReader(gz)
-	gotSweet, gotPi := false, false
+	gotSweet := false
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -364,7 +364,10 @@ func extractSweetArchive(archive, dest string) error {
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
 			return fmt.Errorf("Sweet archive has an unsupported entry %q", hdr.Name)
 		}
-		if name != "bin/sweet" && name != "bin/pi" {
+		if name == "bin/pi" || name == "bin/pi-rust" {
+			continue
+		}
+		if name != "bin/sweet" {
 			return fmt.Errorf("Sweet archive has an unexpected entry %q", hdr.Name)
 		}
 		out := filepath.Join(dest, filepath.FromSlash(name))
@@ -385,14 +388,10 @@ func extractSweetArchive(archive, dest string) error {
 		if err := os.Chmod(out, 0o755); err != nil {
 			return err
 		}
-		if name == "bin/sweet" {
-			gotSweet = true
-		} else {
-			gotPi = true
-		}
+		gotSweet = true
 	}
-	if !gotSweet || !gotPi {
-		return errors.New("Sweet archive is missing bin/sweet or bin/pi")
+	if !gotSweet {
+		return errors.New("Sweet archive is missing bin/sweet")
 	}
 	return nil
 }
@@ -761,6 +760,17 @@ func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
 	w.maybeAutoCompactSweetApps()
 }
 
+// sweetPiVersionRow shows the agent runtime Sweet App launches. Only sweet-go
+// ships now, so there is nothing to choose; the row keeps naming it.
+func (w *workspace) sweetPiVersionRow(c *ui.Context, tk tokens) {
+	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
+		Tooltip(locales.SettingsSweetPiVersionDetail()).Children(func() {
+		ui.Text(c, locales.SettingsSweetPiVersion()).FontSize(13).TextColor(tk.Foreground)
+		ui.Spacer(c)
+		ui.Text(c, sweetGoRuntime).FontSize(12.5).TextColor(tk.Foreground).SingleLine()
+	})
+}
+
 // agentsPage is Settings › Agent: the agents Gexi launches and the one
 // control each needs here. Today that is Sweet, which ships from its own
 // release channel, so this page installs it and keeps it current.
@@ -780,6 +790,8 @@ func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
 		}
 		cardDivider(c, tk)
 		w.sweetAutoCompactRow(c, tk)
+		cardDivider(c, tk)
+		w.sweetPiVersionRow(c, tk)
 	})
 	w.sweetStatsSection(c, tk)
 }

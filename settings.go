@@ -97,6 +97,10 @@ const (
 
 	appearanceLight = "light"
 	appearanceDark  = "dark"
+
+	// sweetGoRuntime is the only agent runtime: the Go harness built from
+	// justgo and shipped inside Gexi.app.
+	sweetGoRuntime = "sweet-go"
 )
 
 // terminalScrollback bounds the megabytes of history a pane keeps, and

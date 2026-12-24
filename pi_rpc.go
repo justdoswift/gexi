@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/egoist/mygo"
 )
 
 // A small JSONL client for `pi --mode rpc`, the same protocol Sweet's own
@@ -74,6 +77,8 @@ type piRecord struct {
 	Text       string   `json:"text,omitempty"`
 	Options    []string `json:"options,omitempty"`
 	NotifyType string   `json:"notifyType,omitempty"`
+	Used       int      `json:"used,omitempty"`
+	Size       int      `json:"size,omitempty"`
 }
 
 // uiText is the message an extension UI request carries in its message
@@ -128,99 +133,71 @@ func (b *boundedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
-// sweetAppPiPath is the Pi executable beside the installed Sweet, the one an
-// installed Sweet launches, or pi on PATH.
-func sweetAppPiPath() string {
+// resourcePlatformDir is the resources subdirectory for this build.
+func resourcePlatformDir() string {
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "darwin/arm64":
+		return "darwin-arm64"
+	case "darwin/amd64":
+		return "darwin-x64"
+	case "linux/amd64":
+		return "linux-amd64"
+	case "linux/arm64":
+		return "linux-arm64"
+	}
+	return runtime.GOOS + "-" + runtime.GOARCH
+}
+
+func executableFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+}
+
+// bundledSweetGoPath is the sweet-go binary shipped inside Gexi.app, so
+// launching it needs no separate build or install.
+func bundledSweetGoPath() string {
+	if p := strings.TrimSpace(os.Getenv("GEXI_SWEET_GO")); p != "" && executableFile(p) {
+		return p
+	}
+	appRel := filepath.Join("bin", "sweet-go")
+	var candidates []string
+	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
+		candidates = append(candidates, filepath.Join(dir, appRel))
+	}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		candidates = append(candidates,
+			filepath.Join(dir, "..", "Resources", appRel),
+			filepath.Join(dir, "bin", "sweet-go"),
+		)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, filepath.Join(wd, "resources", resourcePlatformDir(), "bin", "sweet-go"))
+	}
+	for _, c := range candidates {
+		if executableFile(c) {
+			return filepath.Clean(c)
+		}
+	}
+	return ""
+}
+
+// sweetGoPath is the agent executable Gexi launches: the sweet-go binary
+// bundled in Gexi.app.
+func sweetGoPath() string {
 	if p := strings.TrimSpace(os.Getenv("SWEET_PI")); p != "" {
 		return p
 	}
-	if sweet := sweetExecutable(); sweet != "sweet" {
-		candidate := filepath.Join(filepath.Dir(sweet), "pi")
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return candidate
-		}
+	if p := bundledSweetGoPath(); p != "" {
+		return p
 	}
-	return "pi"
+	return "sweet-go"
 }
 
-// sweetHarnessFiles are the extensions Sweet embeds and passes to Pi. Only
-// files the installed harness wrote are loaded; anything else in the folder
-// is someone's experiment and stays out of a fresh session.
-var sweetHarnessFiles = []string{
-	"computer-use.ts",
-	"deepseek-reasoning.ts",
-	"ego-browser.ts",
-	"fusion.ts",
-	"open-artifacts.ts",
-	"plan-f.ts",
-	"session-tree.ts",
-	"subagents.ts",
-	"sweet-checklist.ts",
-	"sweet-codemode-timeout.ts",
-	"sweet-harness.ts",
-	"sweet-identity.ts",
-	"sweet-problem-solving.ts",
-	"sweet-progress.ts",
-	"sweet-tools.ts",
-}
-
-// sweetCuaDriverOnPath reports whether Pi will find cua-driver with the PATH
-// startPiClient gives it. Sweet's computer-use extension registers that MCP
-// server unconditionally, so loading it on a machine without cua-driver only
-// produces an MCP attention error.
-func cuaDriverOnPath(path string) bool {
-	for _, dir := range filepath.SplitList(path) {
-		if dir == "" {
-			continue
-		}
-		p := filepath.Join(dir, "cua-driver")
-		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func sweetCuaDriverOnPath() bool {
-	path := os.Getenv("PATH")
-	for _, kv := range withInteractivePath(cleanEnvironment(os.Environ())) {
-		if strings.HasPrefix(kv, "PATH=") {
-			path = kv[len("PATH="):]
-			break
-		}
-	}
-	return cuaDriverOnPath(path)
-}
-
-// sweetHarnessArgs loads the Sweet harness extensions Pi can find on disk.
-func sweetHarnessArgs() []string {
-	dir := strings.TrimSpace(os.Getenv("SWEET_HARNESS_DIR"))
-	if dir != "" {
-		dir = filepath.Join(dir, "extensions")
-	} else {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return nil
-		}
-		dir = filepath.Join(base, "sweet", "harness", "extensions")
-	}
-	var args []string
-	for _, name := range sweetHarnessFiles {
-		path := filepath.Join(dir, name)
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			if name == "computer-use.ts" && !sweetCuaDriverOnPath() {
-				continue
-			}
-			args = append(args, "-e", path)
-		}
-	}
-	return args
-}
-
-// startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
-// dir and returns a connected client.
+// startPiClient launches sweet-go's RPC mode in dir and returns a connected
+// client.
 func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error) {
-	args := append([]string{"--mode", "rpc"}, sweetHarnessArgs()...)
+	args := []string{"--mode", "rpc"}
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
 			args = append(args, "--session", sessionFile)
@@ -230,7 +207,7 @@ func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error
 	} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
 		args = append(args, "--session-id", sessionID)
 	}
-	cmd := exec.Command(sweetAppPiPath(), args...)
+	cmd := exec.Command(sweetGoPath(), args...)
 	cmd.Dir = dir
 	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
 		"TERM=xterm-256color",

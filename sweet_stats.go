@@ -72,6 +72,7 @@ type sweetSessionSummary struct {
 	TraceFile       string                    `json:"trace_file"`
 	Mode            string                    `json:"mode"`
 	Version         string                    `json:"version"`
+	Runtime         string                    `json:"runtime,omitempty"`
 	StartedAt       string                    `json:"started_at"`
 	ElapsedMs       int64                     `json:"elapsed_ms"`
 	Open            bool                      `json:"open,omitempty"`
@@ -273,6 +274,24 @@ type sweetVersionStats struct {
 	CostUSD      float64
 }
 
+// The one runtime shown in the Sweet activity view: sweet-go.
+const sweetRuntimeSweetGo = "sweet-go"
+
+// sweetRuntimeStats is the runtime's share of the recorded sessions.
+type sweetRuntimeStats struct {
+	Runtime  string
+	Sessions int
+}
+
+func sweetRuntimeSessions(st sweetStats) (sweetGo int) {
+	for _, r := range st.Runtimes {
+		if r.Runtime == sweetRuntimeSweetGo {
+			sweetGo = r.Sessions
+		}
+	}
+	return
+}
+
 type sweetStats struct {
 	Sessions          int
 	Calls             int
@@ -282,6 +301,7 @@ type sweetStats struct {
 	Interruptions     int
 	OpInterruptions   int
 	Versions          []sweetVersionStats
+	Runtimes          []sweetRuntimeStats
 	OpTimeMs          int64
 	Tasks             int
 	TaskFailures      int
@@ -572,6 +592,7 @@ func loadSweetStats() sweetStats {
 		st.Versions = append(st.Versions, *v)
 	}
 	sort.Slice(st.Versions, func(i, j int) bool { return st.Versions[i].Version > st.Versions[j].Version })
+	st.Runtimes = append(st.Runtimes, sweetRuntimeStats{Runtime: sweetRuntimeSweetGo, Sessions: st.Sessions})
 
 	all := make([]sweetOpAggregate, 0, len(ops))
 	for _, op := range ops {
@@ -873,6 +894,14 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 					sweetMetric(c, tk, locales.SettingsSweetStatsCost(), formatSweetCost(st.CostUSD),
 						locales.SettingsSweetStatsCostMeta(strconv.Itoa(st.Requests), tokens))
 				}
+			})
+			sweetGoSessions := sweetRuntimeSessions(st)
+			ui.Row(c).FillWidth().Padding(0, 18, 10, 18).Gap(8).AlignItems(ui.Center).
+				Tooltip(locales.SettingsSweetStatsTypesHint()).Children(func() {
+				ui.Text(c, locales.SettingsSweetStatsTypes()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+				ui.Spacer(c)
+				ui.Text(c, locales.SettingsSweetStatsTypesValue(strconv.Itoa(sweetGoSessions))).
+					FontSize(11).TextColor(tk.MutedForeground).FontFeatures("tnum").SingleLine()
 			})
 
 			if st.TaskUnfinished > 0 {

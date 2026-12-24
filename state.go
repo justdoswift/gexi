@@ -346,17 +346,25 @@ func (n *savedNode) restoreAs(w *workspace, dormant bool) (*splitNode, error) {
 		var p *pane
 		var err error
 		// A Sweet App pane has no terminal to lay out dormant: its app state
-		// starts its Pi process on the first frame it is drawn.
-		if n.Pane.SweetApp {
+		// starts its Pi process on the first frame it is drawn. Older layouts
+		// could lose the sweetApp flag and save a login shell command; the
+		// persisted chat history identifies the pane as Sweet App.
+		if n.Pane.SweetApp || sweetAppHistoryExists(n.Pane.ID) {
 			p = newSweetAppPane(w, n.Pane.ID, n.Pane.WorkingDirectory)
-		} else if dormant {
-			p, err = newDormantPane(w, n.Pane.ID, n.Pane.Command, n.Pane.WorkingDirectory)
 		} else {
-			snapshot := ""
-			if w.settings.RestoreScreen {
-				snapshot = loadSnapshot(n.Pane.ID)
+			command := n.Pane.Command
+			if session, ok := sweetSessionForSavedPi(command); ok {
+				command = shellCommand(sweetLaunchRaw() + " --session " + shellQuote(session))
 			}
-			p, err = newPane(w, n.Pane.ID, n.Pane.Command, n.Pane.WorkingDirectory, snapshot)
+			if dormant {
+				p, err = newDormantPane(w, n.Pane.ID, command, n.Pane.WorkingDirectory)
+			} else {
+				snapshot := ""
+				if w.settings.RestoreScreen {
+					snapshot = loadSnapshot(n.Pane.ID)
+				}
+				p, err = newPane(w, n.Pane.ID, command, n.Pane.WorkingDirectory, snapshot)
+			}
 		}
 		if err != nil {
 			return nil, err

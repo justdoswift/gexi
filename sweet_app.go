@@ -197,6 +197,8 @@ type sweetApp struct {
 	exited   bool
 	errText  string
 	rpc      *piClient
+	// backend is the agent runtime this chat last ran on: sweet-go.
+	backend string
 
 	// sessionID/sessionFile name the Pi session this pane resumes, persisted
 	// with the transcript so sleep and app restarts continue the same chat.
@@ -396,17 +398,6 @@ func (a *sweetApp) start() {
 		return
 	}
 	go func() {
-		if err := w.waitSweetInstalled(); err != nil {
-			w.onMain(func() {
-				if a.gen != gen {
-					return
-				}
-				a.starting = false
-				a.errText = err.Error()
-				w.invalidate()
-			})
-			return
-		}
 		rpc, err := startPiClient(dir, sessionID, sessionFile, paneID)
 		w.onMain(func() {
 			if a.gen != gen {
@@ -430,6 +421,7 @@ func (a *sweetApp) start() {
 				a.status = ""
 				a.saveHistory()
 			}
+			a.backend = sweetGoRuntime
 			a.rpc = rpc
 			a.started = true
 			a.exited = false
@@ -2796,6 +2788,17 @@ func (a *sweetApp) handle(rec piRecord) {
 			return
 		}
 		a.status = locales.SweetAppThinking()
+	case "session_info_update":
+		if title := strings.TrimSpace(rec.Title); title != "" {
+			a.sessionName = title
+		}
+	case "usage_update":
+		if rec.Size > 0 {
+			a.contextWindow = rec.Size
+		}
+		if rec.Used > 0 {
+			a.contextTokens = rec.Used
+		}
 	case "agent_settled":
 		if strings.TrimSpace(a.streaming) != "" {
 			a.turnText = sweetAppendTurnText(a.turnText, a.streaming)

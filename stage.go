@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/justdoswift/gexi/internal/terminal"
 	"github.com/egoist/mygo/ui"
 )
 
