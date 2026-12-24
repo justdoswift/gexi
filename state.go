@@ -435,6 +435,15 @@ func (w *workspace) restoreOrCreate() {
 			ss.Root.dropMissingWorktrees(sp.Dir)
 			root, err := ss.Root.restoreAs(w, ss.ID != live)
 			if err != nil {
+				// A layout that will not come back is not a session to throw
+				// away: it waits in the idle fold with its resume command, so
+				// the work in it is one Restore away.
+				w.idleSessions = append([]storedSession{{
+					Session:      ss,
+					ProjectDir:   sp.Dir,
+					ProjectLabel: sp.Label,
+					Title:        ss.Label,
+				}}, w.idleSessions...)
 				continue
 			}
 			s := &session{ID: ss.ID, Label: ss.Label, Root: root}

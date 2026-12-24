@@ -1499,8 +1499,33 @@ func (w *workspace) paneExited(p *pane) {
 			w.scheduleSave()
 			return
 		}
+		if w.fileSessionAwayWhenEnded(p) {
+			return
+		}
 		w.requestClose(p)
 	})
+}
+
+// fileSessionAwayWhenEnded keeps a session whose agent pane ended on its own.
+// Its program quitting is not the user closing the session: a crashed or
+// exhausted agent, or a Sweet runtime that exited under the pane, used to
+// take the whole session out of the sidebar with it, and the next save wrote
+// that loss to workspace.json. The session goes to the idle fold instead,
+// where its resume command brings the same conversation back. Main thread.
+func (w *workspace) fileSessionAwayWhenEnded(p *pane) bool {
+	if p == nil {
+		return false
+	}
+	// Only a pane that carried an agent has work worth keeping; a plain
+	// shell that ended is a shell the user can open again.
+	if p.agent == nil && !p.sawAgent && len(p.lastAgentRestore) == 0 {
+		return false
+	}
+	s := w.sessionOf(p)
+	if s == nil {
+		return false
+	}
+	return w.putSessionAway(s, false)
 }
 
 // cyclePane moves focus through the selected session's panes.
