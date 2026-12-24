@@ -120,12 +120,19 @@ const (
 	idleSessionSleepMinMinutes     = 1
 	idleSessionSleepMaxMinutes     = 60
 	idleSessionSleepDefaultMinutes = 1
+	// idleSessionSleepOffMinutes is the "never sleep hidden sessions" choice.
+	idleSessionSleepOffMinutes = 0
 )
 
 // idleSessionSleepChoices are the idle-sleep durations the settings picker shows.
 var idleSessionSleepChoices = []string{"1", "2", "5", "10", "15", "30", "60"}
 
 func (s appSettings) idleSessionSleepMinutes() int {
+	// Zero is the explicit "never" choice, kept apart from a hand-edited
+	// out-of-range value, which still falls back to the default.
+	if s.IdleSessionSleepMinutes == idleSessionSleepOffMinutes {
+		return idleSessionSleepOffMinutes
+	}
 	if s.IdleSessionSleepMinutes < idleSessionSleepMinMinutes || s.IdleSessionSleepMinutes > idleSessionSleepMaxMinutes {
 		return idleSessionSleepDefaultMinutes
 	}
@@ -192,7 +199,7 @@ func loadSettings() appSettings {
 	if s.TerminalScrollback < terminalScrollbackMin || s.TerminalScrollback > terminalScrollbackMax {
 		s.TerminalScrollback = 0
 	}
-	if s.IdleSessionSleepMinutes < idleSessionSleepMinMinutes || s.IdleSessionSleepMinutes > idleSessionSleepMaxMinutes {
+	if s.IdleSessionSleepMinutes != idleSessionSleepOffMinutes && (s.IdleSessionSleepMinutes < idleSessionSleepMinMinutes || s.IdleSessionSleepMinutes > idleSessionSleepMaxMinutes) {
 		s.IdleSessionSleepMinutes = idleSessionSleepDefaultMinutes
 	}
 	// Remote access needs the code clients pair with; a settings file from

@@ -37,6 +37,10 @@ func (w *workspace) sleepIdleSessions(now time.Time) {
 	if w == nil || w.quitting {
 		return
 	}
+	// Zero turns automatic sleeping off; the manual reclaim still works.
+	if w.idleSessionSleepAfter() <= 0 {
+		return
+	}
 	changed := false
 	for _, pr := range w.Projects {
 		for _, s := range pr.Sessions {
@@ -93,7 +97,16 @@ func (w *workspace) sessionOutputTotal(s *session) int64 {
 	}
 	var total int64
 	for _, p := range s.Root.panes() {
-		if p == nil || p.dormant || p.remote != nil || p.conn == nil || p.sweet != nil {
+		if p == nil || p.dormant || p.remote != nil {
+			continue
+		}
+		if p.sweet != nil {
+			if p.sweet.running() {
+				total += p.sweet.outBytes
+			}
+			continue
+		}
+		if p.conn == nil {
 			continue
 		}
 		total += p.conn.outputTotal()
@@ -148,6 +161,20 @@ func (w *workspace) sleepIdleSession(s *session, now time.Time, force bool) bool
 		s.lastActive = now
 		return false
 	}
+	if !force {
+		// An agent conversation never sleeps on its own: stopping its Pi
+		// process ends the turn in flight, and a hidden conversation would
+		// come back as a different session. Only the manual reclaim does
+		// that, on purpose, with the user watching.
+		for _, p := range panes {
+			if p == nil || p.dormant || p.remote != nil {
+				continue
+			}
+			if p.sweet != nil && p.sweet.running() {
+				return false
+			}
+		}
+	}
 	if !force && now.Sub(s.lastActive) < w.idleSessionSleepAfter() {
 		return false
 	}
@@ -181,7 +208,7 @@ func (p *pane) busyForSleep() bool {
 		// A Sweet App pane sleeps only between turns; its active turn or
 		// startup must also keep sibling terminal panes in the same hidden
 		// session awake.
-		return p.sweet.busy || p.sweet.starting || p.working()
+		return p.sweet.busy || p.sweet.starting || p.working() || len(p.sweet.toolStarts) > 0
 	}
 	if p.working() || p.subagentCount() > 0 {
 		return true
@@ -236,7 +263,9 @@ func (w *workspace) sleepSweetAppPane(p *pane) {
 	if p == nil || p.dormant || p.remote != nil || p.sweet == nil {
 		return
 	}
-	if !p.sweet.running() || p.sweet.busy || p.sweet.starting {
+	// A turn or tool in flight must never be cut by a check that raced it
+	// since busyForSleep looked.
+	if !p.sweet.running() || p.sweet.busy || p.sweet.starting || len(p.sweet.toolStarts) > 0 {
 		return
 	}
 	p.dormant = true

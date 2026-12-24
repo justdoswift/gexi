@@ -103,8 +103,14 @@ func TestSweetAppIdleSleepReclaimsPiAndRestoresHistory(t *testing.T) {
 	w.SelectedSession = "s-shown"
 
 	w.sleepIdleSessions(base.Add(w.idleSessionSleepAfter() + time.Minute))
+	if sweet.dormant {
+		t.Fatal("running Sweet App pane was put to sleep automatically")
+	}
+	if !w.reclaimIdleMemory() {
+		t.Fatal("reclaimIdleMemory did not reclaim the running hidden Sweet App pane")
+	}
 	if !sweet.dormant {
-		t.Fatal("idle running Sweet App pane was not put to sleep")
+		t.Fatal("idle running Sweet App pane was not put to sleep by manual reclaim")
 	}
 	if a.started || a.running() || a.rpc != nil {
 		t.Fatalf("sleeping Sweet App pane kept its Pi process: started=%v rpc=%v", a.started, a.rpc)
@@ -216,6 +222,12 @@ func TestSweetAppBusyKeepsMixedSessionAwake(t *testing.T) {
 
 	sweet.sweet.starting = false
 	w.sleepIdleSessions(startingAt.Add(w.idleSessionSleepAfter()))
+	if term.dormant || sweet.dormant {
+		t.Fatal("a running Sweet App pane was put to sleep automatically")
+	}
+	if !w.reclaimIdleMemory() {
+		t.Fatal("reclaimIdleMemory did not reclaim the idle mixed session")
+	}
 	if !term.dormant {
 		t.Fatal("the idle terminal sibling of a Sweet App pane did not sleep")
 	}

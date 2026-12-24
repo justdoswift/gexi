@@ -165,7 +165,7 @@ func TestIdleSessionSleepSettingDefaultsAndClamps(t *testing.T) {
 		{`{}`, 1},
 		{`{"idleSessionSleepMinutes":15}`, 15},
 		{`{"idleSessionSleepMinutes":999}`, 1},
-		{`{"idleSessionSleepMinutes":0}`, 1},
+		{`{"idleSessionSleepMinutes":0}`, 0},
 	} {
 		if err := os.WriteFile(settingsPath(), []byte(tc.saved), 0o600); err != nil {
 			t.Fatal(err)

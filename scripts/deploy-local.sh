@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Deploy Gexi locally, fast: sign (no notarization, no dmg, no upload),
 # publish the update archive + manifest to a local feed on disk, and install
-# the app over /Applications/Gexi.app. A running local build updates itself
-# from that feed within half a minute and relaunches, so later deploys need
-# no manual relaunch.
+# the app over /Applications/Gexi.app. A running local build picks the new
+# bundle up from that feed within half a minute, but never restarts itself:
+# the new version takes effect the next time the app is launched, so a deploy
+# cannot interrupt work in progress.
 #
 # Version: the next patch after mygo.json's (0.0.263 -> 0.0.264-local.N),
 # N auto-incrementing per base. A local version sorts below its plain
@@ -84,7 +85,15 @@ PY
 # Keep only the newest archive in the feed.
 find "$feed" -maxdepth 1 -name 'gexi-*-darwin-arm64.tar.gz' ! -name "$(basename "$archive")" -delete
 
-rm -rf "$app_target"
-ditto "$arch/Gexi.app" "$app_target"
+# Stage next to the target and swap it in, so the bundle is never missing:
+# a running Gexi keeps its old binary until it is launched again.
+staged="$app_target.new"
+rm -rf "$staged" "$app_target.old"
+ditto "$arch/Gexi.app" "$staged"
+if [ -e "$app_target" ]; then
+  mv "$app_target" "$app_target.old"
+fi
+mv "$staged" "$app_target"
+rm -rf "$app_target.old"
 printf '%s %s\n' "$next" "$n" >"$seqfile"
 echo "deploy-local: $version installed to $app_target; feed at $feed"

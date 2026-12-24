@@ -143,6 +143,12 @@ func TestSweetAppRunningSubagentProtectsSleepAndClearsAfterEnd(t *testing.T) {
 		t.Fatalf("subagent count after end = %d", p.subagentCount())
 	}
 	w.sleepIdleSessions(awakeAt.Add(w.idleSessionSleepAfter() + time.Minute))
+	if p.dormant {
+		t.Fatal("running Sweet App pane was put to sleep automatically")
+	}
+	if !w.reclaimIdleMemory() {
+		t.Fatal("reclaimIdleMemory did not reclaim the idle Sweet App pane")
+	}
 	if !p.dormant {
 		t.Fatal("idle Sweet App pane without subagents did not sleep")
 	}

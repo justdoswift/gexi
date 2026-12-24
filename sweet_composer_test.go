@@ -62,3 +62,32 @@ func TestSweetComposerHeightCarriesToNewPane(t *testing.T) {
 		t.Fatalf("fresh workspace composerH = %v, want 0", empty.composerH)
 	}
 }
+// Text copied out of a terminal can carry escape sequences and
+// bracketed-paste markers; those must never reach the draft, while an
+// ordinary paste and text that merely spells a marker stay as they are.
+func TestSweetStripPasteControls(t *testing.T) {
+	cases := []struct {
+		name    string
+		in      string
+		want    string
+		changed bool
+	}{
+		{"plain text", "帮我看看这个函数", "帮我看看这个函数", false},
+		{"code", `fmt.Println("hi")`, `fmt.Println("hi")`, false},
+		{"newlines and tabs", "a\nb\tc", "a\nb\tc", false},
+		{"spelled marker", "see [200~ in the docs", "see [200~ in the docs", false},
+		{"colour reset", "a\x1b[0mb", "ab", true},
+		{"cursor move", "\x1b[2Ctext", "text", true},
+		{"bracketed paste wrapper", "\x1b[200~hello\x1b[201~", "hello", true},
+		{"bare marker after escape", "\x1b[0ma[201~b", "ab", true},
+		{"osc title", "\x1b]0;title\x07text", "text", true},
+		{"bell and delete", "a\x07b\x7fc", "abc", true},
+		{"only escapes", "\x1b[0m", "", true},
+	}
+	for _, tc := range cases {
+		got, changed := sweetStripPasteControls(tc.in)
+		if got != tc.want || changed != tc.changed {
+			t.Fatalf("%s: got (%q, %v), want (%q, %v)", tc.name, got, changed, tc.want, tc.changed)
+		}
+	}
+}

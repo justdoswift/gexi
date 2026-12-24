@@ -421,6 +421,7 @@ func loadSweetStats() sweetStats {
 
 	ops := map[string]*sweetOpAggregate{}
 	versions := map[string]*sweetVersionStats{}
+	runtimes := map[string]*sweetRuntimeStats{}
 	seen := map[string]bool{}
 	// Sweet appends updated snapshots while a task runs and again on close.
 	// Walk newest first so the latest valid snapshot wins for each trace file.
@@ -458,6 +459,19 @@ func loadSweetStats() sweetStats {
 				versions[ver] = vs
 			}
 			vs.Sessions++
+
+			// Summaries name the runtime that produced them; older ones wrote
+			// none, and those sessions all ran under the sweet-go binary.
+			runtimeName := strings.TrimSpace(session.Runtime)
+			if runtimeName == "" {
+				runtimeName = sweetRuntimeSweetGo
+			}
+			rs := runtimes[runtimeName]
+			if rs == nil {
+				rs = &sweetRuntimeStats{Runtime: runtimeName}
+				runtimes[runtimeName] = rs
+			}
+			rs.Sessions++
 
 			for key, op := range session.Operations {
 				kind, name := op.Kind, op.Name
@@ -591,8 +605,20 @@ func loadSweetStats() sweetStats {
 	for _, v := range versions {
 		st.Versions = append(st.Versions, *v)
 	}
-	sort.Slice(st.Versions, func(i, j int) bool { return st.Versions[i].Version > st.Versions[j].Version })
-	st.Runtimes = append(st.Runtimes, sweetRuntimeStats{Runtime: sweetRuntimeSweetGo, Sessions: st.Sessions})
+	// Versions order as semantic versions do. Plain string comparison would
+	// list 0.0.10 before 0.0.9, which reads as a mis-sorted release list.
+	sort.Slice(st.Versions, func(i, j int) bool {
+		return compareVersions(st.Versions[i].Version, st.Versions[j].Version) > 0
+	})
+	for _, r := range runtimes {
+		st.Runtimes = append(st.Runtimes, *r)
+	}
+	sort.Slice(st.Runtimes, func(i, j int) bool {
+		if st.Runtimes[i].Sessions != st.Runtimes[j].Sessions {
+			return st.Runtimes[i].Sessions > st.Runtimes[j].Sessions
+		}
+		return st.Runtimes[i].Runtime < st.Runtimes[j].Runtime
+	})
 
 	all := make([]sweetOpAggregate, 0, len(ops))
 	for _, op := range ops {
