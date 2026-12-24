@@ -1,0 +1,327 @@
+diff --git a/pkg/vt/cell.blood b/pkg/vt/cell.blood
+index 8fbe679..7c85454 100644
+--- a/pkg/vt/cell.blood
++++ b/pkg/vt/cell.blood
+@@ -338,6 +338,8 @@ pub const ROW_HAS_GRAPHEME: u16 = 2u16
+ pub const ROW_HAS_HYPERLINK: u16 = 4u16
+ pub const ROW_STYLED: u16 = 8u16
+ pub const ROW_HAS_WIDE: u16 = 16u16
++pub const ROW_PROMPT_SHIFT: u16 = 7u16
++pub const ROW_PROMPT_MASK: u16 = 3u16 << ROW_PROMPT_SHIFT
+ 
+ /// 16-byte per-row header stored alongside each page's cell slab.
+ @derive(Copy, Eq)
+@@ -358,6 +360,11 @@ pub fn RowMeta.is_wrapped(m: RowMeta) -> bool {
+     (m.flags & ROW_WRAP) != 0u16
+ }
+ 
++@inline(always)
++pub fn RowMeta.prompt(m: RowMeta) -> u8 {
++    ((m.flags & ROW_PROMPT_MASK) >> ROW_PROMPT_SHIFT).to_u8()
++}
++
+ @inline(always)
+ pub fn RowMeta.row_id(m: RowMeta) -> RowId {
+     RowId.new(m.id)
+diff --git a/pkg/vt/feed.blood b/pkg/vt/feed.blood
+index 75d0142..149089b 100644
+--- a/pkg/vt/feed.blood
++++ b/pkg/vt/feed.blood
+@@ -1276,6 +1276,7 @@ priv fn emit_ascii_run(mut s: Screen, modes: Modes, data: [u8], i: u64, n: u64,
+         widen_ascii_cells(mut sl, data[i..i + run], base)
+     }
+     let end_col: u64 = col + run
++    meta = RowMeta { id: meta.id, gen: meta.gen, flags: meta.flags & ~ROW_WRAP, used_cols: meta.used_cols }
+     screen_mark_dirty_loc_meta(mut s, s.cursor.row, pid, rip, meta, extra_f, end_col, run)
+     s.last_cp = data[i + run - 1u64].to_u32()
+     if end_col >= cols { s.cursor.col = cols - 1u64; s.cursor.pending_wrap = true } else { s.cursor.col = end_col }
+@@ -2022,6 +2023,7 @@ priv fn try_fast_utf8(mut s: Screen, modes: Modes, data: [u8], start: u64, n: u6
+         last_cp = REPLACEMENT_CHAR
+     }
+     if has_wide { extra_f = extra_f | ROW_HAS_WIDE }
++    meta = RowMeta { id: meta.id, gen: meta.gen, flags: meta.flags & ~ROW_WRAP, used_cols: meta.used_cols }
+     screen_mark_dirty_loc_meta(mut s, s.cursor.row, pid, rip, meta, extra_f, col, steps)
+     s.last_cp = last_cp
+     if col >= cols { s.cursor.col = cols - 1u64; s.cursor.pending_wrap = true } else { s.cursor.col = col }
+diff --git a/pkg/vt/ops.blood b/pkg/vt/ops.blood
+index 3d573a3..b3041df 100644
+--- a/pkg/vt/ops.blood
++++ b/pkg/vt/ops.blood
+@@ -327,7 +327,7 @@ priv fn erase_row_range_raw(mut s: Screen, row: u64, start_col: u64, end_col: u6
+     }
+     let new_flags: u16 = if start_col == 0u64 && ec == s.cols {
+         let kept_sz: u16 = if preserve_line_size { old_m.flags & ROW_SIZE_MASK } else { 0u16 }
+-        kept_sz | (if fill_raw != 0u64 { ROW_STYLED } else { 0u16 })
++        (old_m.flags & ROW_PROMPT_MASK) | kept_sz | (if fill_raw != 0u64 { ROW_STYLED } else { 0u16 })
+     } else {
+         (if ec == s.cols { old_m.flags & ~ROW_WRAP } else { old_m.flags }) | (if fill_raw != 0u64 { ROW_STYLED } else { 0u16 })
+     }
+@@ -548,7 +548,7 @@ priv fn screen_scroll_up_ext(
+     let top_abs: u64 = sb + top
+     if top_abs > 0u64 {
+         clear_prev_wide_head(mut s, top)
+-        clear_abs_wrap(mut s, top_abs - 1u64)
++        if top > 0u64 { clear_abs_wrap(mut s, top_abs - 1u64) }
+     }
+     let erase_start: u64 = bottom + 1u64 - n
+     let (did_fast, prev_flags): (bool, u16) = op_try_scroll_same_page(mut s, sb, top, bottom, n, fill_raw, true)
+@@ -665,7 +665,7 @@ priv fn screen_scroll_down(mut s: Screen, top: u64, bottom: u64, count: u64) {
+     let top_abs: u64 = sb + top
+     if top_abs > 0u64 {
+         clear_prev_wide_head(mut s, top)
+-        clear_abs_wrap(mut s, top_abs - 1u64)
++        if top > 0u64 { clear_abs_wrap(mut s, top_abs - 1u64) }
+     }
+     let (did_fast, _prev_flags): (bool, u16) = op_try_scroll_same_page(mut s, sb, top, bottom, n, s.cached_erase_raw, false)
+     if !did_fast {
+@@ -1065,6 +1065,39 @@ priv fn op_scroll_down_margins(mut s: Screen, modes: Modes, top: u64, bottom: u6
+ }
+ 
+ @inline(always)
++priv fn screen_clear_prompts(mut s: Screen) {
++    let r: u64 = 0u64
++    while r < s.rows {
++        row_set_prompt_live(mut s, r, 0u8)
++        r += 1u64
++    }
++}
++
++priv fn row_set_prompt_live(mut s: Screen, row: u64, p: u8) {
++    if row >= s.rows { return }
++    let loc: RowLoc = s.pages.locate(s.live_abs_row(row))
++    let pid: u64 = loc.page_id.to_u64()
++    let rip: u64 = loc.row_in_page.to_u64()
++    let m: RowMeta = std.buf.get<RowMeta>(s.pages.pages[pid].meta, rip)
++    let np: u16 = (m.flags & ~ROW_PROMPT_MASK) | (p.to_u16() << ROW_PROMPT_SHIFT)
++    if np != m.flags {
++        std.buf.set<RowMeta>(mut s.pages.pages[pid].meta, rip, RowMeta {
++            id: m.id,
++            gen: m.gen,
++            flags: np,
++            used_cols: m.used_cols,
++        })
++        s.mark_dirty(row)
++    }
++}
++
++@inline(always)
++priv fn mark_line_prompt(mut s: Screen) {
++    if s.semantic is .Prompt || s.semantic is .Input {
++        row_set_prompt_live(mut s, s.cursor.row, 2u8)
++    }
++}
++
+ priv fn op_carriage_return(mut s: Screen, modes: Modes) {
+     let left: u64 = s.effective_left(modes)
+     s.cursor.col = if s.cursor.col >= left { left } else { 0u64 }
+@@ -1102,6 +1135,7 @@ priv fn op_wrap_cursor_row(mut s: Screen, modes: Modes) {
+         s.cursor.col = if inside_right { left } else { 0u64 }
+         s.cursor.pending_wrap = false
+         s.invalidate_row_cache()
++        mark_line_prompt(mut s)
+     } else {
+         s.cursor.col = if inside_right { left } else { 0u64 }
+         s.cursor.pending_wrap = false
+@@ -1122,6 +1156,7 @@ priv fn op_advance_row(mut s: Screen) {
+     if s.has_double_width {
+         s.cursor.col = screen_clamp_col_dw(s, s.cursor.row, s.cursor.col)
+     }
++    mark_line_prompt(mut s)
+ }
+ 
+ @inline(always)
+@@ -1129,6 +1164,7 @@ priv fn screen_linefeed_ext(mut s: Screen, keep_bottom_wide_head: bool) {
+     s.cursor.pending_wrap = false
+     if s.cursor.row == s.scroll_bottom {
+         screen_scroll_up_ext(mut s, s.scroll_top, s.scroll_bottom, 1u64, true, keep_bottom_wide_head)
++        mark_line_prompt(mut s)
+     } else if s.cursor.row + 1u64 < s.rows {
+         op_advance_row(mut s)
+     }
+@@ -1152,6 +1188,7 @@ priv fn op_linefeed(mut s: Screen, modes: Modes, keep_bottom_wide_head: bool) {
+         let right: u64 = s.effective_right(modes)
+         if s.cursor.col >= left && s.cursor.col <= right {
+             op_scroll_up_margins(mut s, modes, s.scroll_top, s.scroll_bottom, 1u64, true, keep_bottom_wide_head)
++            mark_line_prompt(mut s)
+         }
+     } else if s.cursor.row + 1u64 < s.rows {
+         op_advance_row(mut s)
+@@ -2004,6 +2041,8 @@ priv fn screen_put_scalar_width(mut s: Screen, modes: Modes, cp_in: u32, width_o
+         }
+     }
+     s.last_cp = cp_in
++    let wrap_loc: RowLoc = s.cursor_row_loc()
++    clear_row_flag(mut s, wrap_loc, ROW_WRAP)
+     if modes.insert_mode {
+         let check_pw: bool = !(s.cursor.col == 0u64 && eff_w == 2u64)
+         screen_insert_chars_ext(mut s, modes, eff_w, check_pw)
+@@ -2988,12 +3027,14 @@ priv fn screen_dispatch_csi(mut s: Screen, mut modes: Modes, csi: CsiParams, mut
+                 let r: u64 = s.cursor.row + 1u64
+                 while r < s.rows {
+                     screen_erase_row_reset_size(mut s, r, left, end_col)
++                    row_set_prompt_live(mut s, r, 0u8)
+                     r += 1u64
+                 }
+             } else if mode == 1u64 {
+                 let r: u64 = 0u64
+                 while r < s.cursor.row {
+                     screen_erase_row_reset_size(mut s, r, left, end_col)
++                    row_set_prompt_live(mut s, r, 0u8)
+                     r += 1u64
+                 }
+                 op_erase_clamped(mut s, s.cursor.row, left, s.cursor.col + 1u64, left, end_col)
+@@ -3001,6 +3042,7 @@ priv fn screen_dispatch_csi(mut s: Screen, mut modes: Modes, csi: CsiParams, mut
+                 let r: u64 = 0u64
+                 while r < s.rows {
+                     screen_erase_row_reset_size(mut s, r, left, end_col)
++                    row_set_prompt_live(mut s, r, 0u8)
+                     r += 1u64
+                 }
+             } else if mode == 3u64 && s.has_scrollback {
+@@ -3460,13 +3502,27 @@ priv fn op_dispatch_osc104(mut sink: TermSink, mut palette: Palette, has_rest: b
+     }
+ }
+ 
++priv fn osc133_is_cont(rest: [u8]) -> bool {
++    let n: u64 = rest.len()
++    let i: u64 = 1u64
++    while i + 2u64 < n {
++        if rest[i] == 'k' && rest[i + 1u64] == '=' && rest[i - 1u64] == ';' {
++            let v: u8 = rest[i + 2u64]
++            if v == 'c' || v == 's' { return true }
++        }
++        i += 1u64
++    }
++    false
++}
++
+ priv fn op_dispatch_osc133(mut s: Screen, modes: Modes, mut sink: TermSink, rest: [u8]) {
+     let n: u64 = rest.len()
+     if n == 0u64 { return }
+     let semi2: u64 = find_byte(rest, 0u64, ';')
+     if semi2 != 1u64 { return }
+     let kind: u8 = rest[0u64]
+-    if kind == 'A' && s.cursor.col > 0u64 && s.cursor.col != s.effective_left(modes) {
++    let cont: bool = osc133_is_cont(rest)
++    if kind == 'A' && !cont && s.cursor.col > 0u64 && s.cursor.col != s.effective_left(modes) {
+         op_carriage_return(mut s, modes)
+         op_linefeed(mut s, modes, false)
+     }
+@@ -3475,16 +3531,42 @@ priv fn op_dispatch_osc133(mut s: Screen, modes: Modes, mut sink: TermSink, rest
+     let row_id: RowId = s.row_meta(abs_row).row_id()
+     let col: u64 = s.cursor.col
+     if kind == 'A' {
+-        s.semantic = .Prompt
+-        s.invalidate_style_cache()
+-        s.marks.record(PromptMark { row_id, abs_row, col, phase: .Prompt })
+-        sink.push_event(.PromptMark(.PromptStart))
++        if cont {
++            s.semantic = .Input
++            s.invalidate_style_cache()
++            s.marks.record(PromptMark { row_id, abs_row, col, phase: .Input })
++            sink.push_event(.PromptMark(.CommandStart))
++            row_set_prompt_live(mut s, s.cursor.row, 2u8)
++        } else {
++            s.semantic = .Prompt
++            s.invalidate_style_cache()
++            s.marks.record(PromptMark { row_id, abs_row, col, phase: .Prompt })
++            sink.push_event(.PromptMark(.PromptStart))
++            row_set_prompt_live(mut s, s.cursor.row, 1u8)
++        }
++    } else if kind == 'P' {
++        if cont {
++            s.semantic = .Input
++            s.invalidate_style_cache()
++            s.marks.record(PromptMark { row_id, abs_row, col, phase: .Input })
++            sink.push_event(.PromptMark(.CommandStart))
++            row_set_prompt_live(mut s, s.cursor.row, 2u8)
++        } else {
++            s.semantic = .Prompt
++            s.invalidate_style_cache()
++            s.marks.record(PromptMark { row_id, abs_row, col, phase: .Prompt })
++            sink.push_event(.PromptMark(.PromptStart))
++            row_set_prompt_live(mut s, s.cursor.row, 1u8)
++        }
+     } else if kind == 'B' {
+         s.semantic = .Input
+         s.invalidate_style_cache()
+         s.marks.record(PromptMark { row_id, abs_row, col, phase: .Input })
+         sink.push_event(.PromptMark(.CommandStart))
+     } else if kind == 'C' {
++        if s.cursor.col == 0u64 {
++            row_set_prompt_live(mut s, s.cursor.row, 0u8)
++        }
+         s.semantic = .Output
+         s.invalidate_style_cache()
+         s.marks.record(PromptMark { row_id, abs_row, col, phase: .Output { exit_code: .None } })
+@@ -4024,6 +4106,7 @@ priv fn term_apply_action(mut t: Terminal) {
+             if t.modes.screen is .Alternate {
+                 if clear_alt {
+                     clear_screen_bce(mut t.alt)
++                    screen_clear_prompts(mut t.alt)
+                     t.sink.kitty.clear_screen(true)
+                     t.alt.selection = .None
+                     t.alt.marks.clear()
+@@ -4042,6 +4125,7 @@ priv fn term_apply_action(mut t: Terminal) {
+             if clear_alt {
+                 // Clear with the alternate screen's own prior BCE color before inheriting `primary.style`.
+                 clear_screen_bce(mut t.alt)
++                screen_clear_prompts(mut t.alt)
+                 t.sink.kitty.clear_screen(true)
+                 t.alt.marks.clear()
+                 t.alt.semantic = .None
+@@ -4078,6 +4162,7 @@ priv fn term_apply_action(mut t: Terminal) {
+             if t.primary.pages.deferred_scroll > 0u64 { t.primary.flush_sb0_ring() }
+             if clear_alt {
+                 clear_screen_bce(mut t.alt)
++                screen_clear_prompts(mut t.alt)
+                 t.sink.kitty.clear_screen(true)
+             }
+             t.modes.screen = .Primary
+diff --git a/pkg/vt/page.blood b/pkg/vt/page.blood
+index 48f7fa2..0041d73 100644
+--- a/pkg/vt/page.blood
++++ b/pkg/vt/page.blood
+@@ -1311,7 +1311,7 @@ priv fn copy_row_from_page(
+     std.buf.set<RowMeta>(mut dst.pages[dp].meta, dl.row_in_page.to_u64(), RowMeta {
+         id: sm.id,
+         gen: ngen,
+-        flags: (sm.flags & (ROW_WRAP | ROW_HAS_WIDE | ROW_SIZE_MASK)) | extra_flags | pad_flags,
++        flags: (sm.flags & (ROW_WRAP | ROW_HAS_WIDE | ROW_SIZE_MASK | ROW_PROMPT_MASK)) | extra_flags | pad_flags,
+         used_cols: out_uc,
+     })
+ }
+@@ -1396,7 +1396,7 @@ pub fn PageList.copy_row_within(mut pl: PageList, dst_abs: u64, src_abs: u64) {
+     let src_page: Page = std.mem.replace<Page>(mut pl.pages[sp], Page.empty())
+     let (extra_flags, _) = copy_row_meta_cells(mut pl.pages[dp], src_page, d_off, s_off, cols, cols)
+     pl.pages[sp] = move src_page
+-    let new_flags: u16 = (sm.flags & (ROW_WRAP | ROW_HAS_WIDE | ROW_SIZE_MASK)) | extra_flags
++    let new_flags: u16 = (sm.flags & (ROW_WRAP | ROW_HAS_WIDE | ROW_SIZE_MASK | ROW_PROMPT_MASK)) | extra_flags
+     std.buf.set<RowMeta>(mut pl.pages[dp].meta, dl.row_in_page.to_u64(), RowMeta {
+         id: dm_old.id,
+         gen: dm_old.gen,
+diff --git a/pkg/vt/terminal.blood b/pkg/vt/terminal.blood
+index d8fa55a..e98ff45 100644
+--- a/pkg/vt/terminal.blood
++++ b/pkg/vt/terminal.blood
+@@ -753,6 +753,10 @@ pub fn Terminal.row_wrapped(t: Terminal, row: u64) -> bool {
+     active_viewport_meta(t, row).is_wrapped()
+ }
+ 
++pub fn Terminal.row_prompt(t: Terminal, row: u64) -> u8 {
++    active_viewport_meta(t, row).prompt()
++}
++
+ pub fn Terminal.is_dirty(t: Terminal, row: u64) -> bool {
+     match t.modes.screen {
+         .Primary => t.primary.is_dirty(row),
+diff --git a/workspace.blood b/workspace.blood
+--- a/workspace.blood
++++ b/workspace.blood
+@@ -1,5 +1,5 @@
+ /// The packages a bare command sees. Each member holds a `package.blood`; `pkg/**` matches
+ /// recursively and `apps/*` matches one directory level. `std` stays first: the standard library loads before every other member.
+ Workspace {
+-    members: ["std", "compiler", "pkg/**", "docs", "apps/*", "bench/compress", "bench/everyday/etl", "bench/everyday/todobackend", "bench/everyday/webhook-hub", "bench/ui", "bench/wasm/resolver-probe"]
++    members: ["std", "compiler", "pkg/**", "docs", "apps/*", "bench/compress", "bench/everyday/etl", "bench/everyday/todobackend", "bench/everyday/webhook-hub", "bench/ui", "bench/wasm/resolver-probe", "bench/vtshim"]
+ }

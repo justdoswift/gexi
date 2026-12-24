@@ -1,0 +1,6 @@
+Package {
+    name: "vtshim"
+    deps: [Dep { name: "vt" }]
+    caps: []
+    ffi: Ffi { symbols: ["bv_*"] }
+}
