@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/justdoswift/gexi/internal/terminal"
 )
 
 // An update restart closes the windows before the layout is saved, so the

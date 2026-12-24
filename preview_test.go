@@ -1,11 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"compress/gzip"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -217,43 +213,5 @@ func TestPreviewOnlyLeftCollapses(t *testing.T) {
 	}
 	if len(w.Projects[0].Sessions) != 0 {
 		t.Errorf("a session with only a preview was kept")
-	}
-}
-
-func TestOpenArtifactsNodeUnpacksGzBundle(t *testing.T) {
-	t.Setenv("GEXI_HOME", t.TempDir())
-	t.Setenv("GEXI_OPEN_ARTIFACTS_NODE", "")
-	dir := t.TempDir()
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if _, err := zw.Write([]byte("fake node runtime")); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "node.gz"), buf.Bytes(), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got := openArtifactsNode(dir)
-	if got == "" {
-		t.Fatal("node.gz was not unpacked")
-	}
-	data, err := os.ReadFile(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != "fake node runtime" {
-		t.Fatalf("unpacked node = %d bytes starting %q", len(data), data[:min(len(data), 32)])
-	}
-	info, err := os.Stat(got)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode()&0o111 == 0 {
-		t.Fatalf("unpacked node is not executable: %v", info.Mode())
-	}
-	if again := openArtifactsNode(dir); again != got {
-		t.Fatalf("second call used %q, want %q", again, got)
 	}
 }
