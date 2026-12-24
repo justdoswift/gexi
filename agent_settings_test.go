@@ -22,7 +22,7 @@ import (
 )
 
 // sweetTestArchive builds a release archive shaped like Sweet's own:
-// bin/sweet and bin/pi, with the sweet script printing version.
+// bin/sweet, with the sweet script printing version.
 func sweetTestArchive(t *testing.T, version string) []byte {
 	t.Helper()
 	return sweetTestArchiveFiles(t, map[string]string{
@@ -354,9 +354,9 @@ func TestSweetArchiveSkipsMacOSMetadata(t *testing.T) {
 	}
 }
 
-// TestSweetArchiveCarriesPiRust: a release that ships the pi-rust binary
-// installs both Pi runtimes beside Sweet.
-func TestSweetArchiveCarriesPiRust(t *testing.T) {
+// TestSweetArchiveIgnoresLegacyPiBinaries: older Sweet archives may still
+// carry pi/pi-rust; the installer skips them and keeps only bin/sweet.
+func TestSweetArchiveIgnoresLegacyPiBinaries(t *testing.T) {
 	root, binDir := t.TempDir(), t.TempDir()
 	archive := filepath.Join(t.TempDir(), "sweet.tar.gz")
 	body := sweetTestArchiveFiles(t, map[string]string{
@@ -368,11 +368,15 @@ func TestSweetArchiveCarriesPiRust(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := installSweetRelease(archive, "0.0.4", root, binDir); err != nil {
-		t.Fatalf("installSweetRelease rejected pi-rust: %v", err)
+		t.Fatalf("installSweetRelease rejected archive: %v", err)
 	}
-	got := filepath.Join(root, "versions", "0.0.4", "bin", "pi-rust")
-	if info, err := os.Stat(got); err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
-		t.Fatalf("installed pi-rust = %v, err %v", info, err)
+	if _, err := os.Stat(filepath.Join(root, "versions", "0.0.4", "bin", "sweet")); err != nil {
+		t.Fatalf("Sweet launcher was not installed: %v", err)
+	}
+	for _, name := range []string{"pi", "pi-rust"} {
+		if _, err := os.Stat(filepath.Join(root, "versions", "0.0.4", "bin", name)); !os.IsNotExist(err) {
+			t.Fatalf("legacy %s was extracted: %v", name, err)
+		}
 	}
 }
 

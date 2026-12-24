@@ -102,9 +102,9 @@ const (
 	appearanceLight = "light"
 	appearanceDark  = "dark"
 
-	// piVersionSweetGo is the only agent runtime: the Go harness shipped
-	// inside Gexi.app.
-	piVersionSweetGo = "sweet-go"
+	// sweetGoRuntime is the only agent runtime: the Go harness built from
+	// justgo and shipped inside Gexi.app.
+	sweetGoRuntime = "sweet-go"
 )
 
 // terminalScrollback bounds the megabytes of history a pane keeps, and
@@ -153,7 +153,7 @@ func defaultSettings() appSettings {
 	return appSettings{
 		RestoreScreen:           true,
 		PaneStyle:               paneComfortable,
-		PiVersion:               piVersionSweetGo,
+		PiVersion:               sweetGoRuntime,
 		Notifications:           true,
 		AutoMergePR:             true,
 		Island:                  true,
@@ -173,7 +173,7 @@ func loadSettings() appSettings {
 	}
 	// Only sweet-go remains: an older saved runtime (pi, pi-rust, fx,
 	// justgo) is migrated rather than rejected.
-	s.PiVersion = piVersionSweetGo
+	s.PiVersion = sweetGoRuntime
 	if s.Appearance != appearanceLight && s.Appearance != appearanceDark {
 		s.Appearance = ""
 	}

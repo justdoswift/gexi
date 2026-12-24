@@ -751,7 +751,7 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 			// with its input events intact (see piResumeCommand).
 			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand(fallbackCWD))}
 		case agentSweet:
-			// Already handled above, ahead of the Pi child it runs.
+			// Already handled above, ahead of the sweet-go child it runs.
 			continue
 		case agentAmp:
 			// Amp remembers the last thread for a checkout; the plugin's

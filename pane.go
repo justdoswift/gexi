@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/creack/pty"
-	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/justdoswift/gexi/internal/terminal"
 
 	"github.com/justdoswift/gexi/locales"
 )

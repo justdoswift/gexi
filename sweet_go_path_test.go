@@ -12,7 +12,7 @@ func TestBundledSweetGoPath(t *testing.T) {
 	tmp := t.TempDir()
 	t.Chdir(tmp)
 	t.Setenv("GEXI_SWEET_GO", "")
-	dest := filepath.Join(tmp, "resources", piRustPlatformDir(), "bin", "sweet-go")
+	dest := filepath.Join(tmp, "resources", resourcePlatformDir(), "bin", "sweet-go")
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -39,44 +39,29 @@ func TestBundledSweetGoPathOverride(t *testing.T) {
 	}
 }
 
-// TestSweetAppPiPathSweetGo selects the bundled sweet-go binary, falling back to
-// a sweet-go beside the installed Sweet.
-func TestSweetAppPiPathSweetGo(t *testing.T) {
+// TestSweetGoPath selects SWEET_PI when set, else the bundled sweet-go.
+func TestSweetGoPath(t *testing.T) {
 	tmp := t.TempDir()
 	t.Chdir(tmp)
 	t.Setenv("GEXI_SWEET_GO", "")
 	t.Setenv("SWEET_PI", "")
-	bundled := filepath.Join(tmp, "resources", piRustPlatformDir(), "bin", "sweet-go")
+	bundled := filepath.Join(tmp, "resources", resourcePlatformDir(), "bin", "sweet-go")
 	if err := os.MkdirAll(filepath.Dir(bundled), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(bundled, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := sweetAppPiPath(piVersionSweetGo); got != bundled {
-		t.Fatalf("sweetAppPiPath(sweet-go) = %q, want %q", got, bundled)
+	if got := sweetGoPath(); got != bundled {
+		t.Fatalf("sweetGoPath() = %q, want %q", got, bundled)
 	}
-
-	root := filepath.Join(tmp, "root")
-	bin := filepath.Join(root, "versions", "1.0.0", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
+	override := filepath.Join(tmp, "override")
+	if err := os.WriteFile(override, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"sweet", "sweet-go"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(filepath.Join("versions", "1.0.0"), filepath.Join(root, "current")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SWEET_INSTALL_ROOT", root)
-	if err := os.RemoveAll(filepath.Join(tmp, "resources")); err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(root, "current", "bin", "sweet-go")
-	if got := sweetAppPiPath(piVersionSweetGo); got != want {
-		t.Fatalf("sweetAppPiPath(sweet-go) = %q, want %q", got, want)
+	t.Setenv("SWEET_PI", override)
+	if got := sweetGoPath(); got != override {
+		t.Fatalf("sweetGoPath() with SWEET_PI = %q, want %q", got, override)
 	}
 }
 
@@ -94,8 +79,8 @@ func TestLoadSettingsMigratesRuntime(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := loadSettings().PiVersion; got != piVersionSweetGo {
-			t.Fatalf("saved %q loaded as %q, want %q", version, got, piVersionSweetGo)
+		if got := loadSettings().PiVersion; got != sweetGoRuntime {
+			t.Fatalf("saved %q loaded as %q, want %q", version, got, sweetGoRuntime)
 		}
 	}
 }

@@ -91,27 +91,6 @@ func (r piRecord) uiText() string {
 	return ""
 }
 
-// sweetRPC is the command and event stream a Sweet App pane drives. pi and
-// pi-rust answer it over `pi --mode rpc`; fx answers the same calls through
-// its ACP server, so one Sweet UI serves every selected agent.
-type sweetRPC interface {
-	Call(ctx context.Context, command map[string]any) (piRecord, error)
-	Prompt(ctx context.Context, text string) (piRecord, error)
-	Abort(ctx context.Context) (piRecord, error)
-	AnswerExtension(id string, response map[string]any) error
-	pid() int
-	Events() <-chan piRecord
-	Done() <-chan struct{}
-	Close() error
-	stderrText() string
-}
-
-// startSweetRPC starts the agent runtime for a Sweet App pane: sweet-go
-// speaks Pi's JSONL RPC.
-func startSweetRPC(dir, sessionID, sessionFile, paneID, backend string) (sweetRPC, error) {
-	return startPiClient(dir, sessionID, sessionFile, paneID, backend)
-}
-
 type piClient struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser
@@ -154,9 +133,8 @@ func (b *boundedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
-// piRustPlatformDir is the resources subdirectory holding the pi-rust
-// binary for this build.
-func piRustPlatformDir() string {
+// resourcePlatformDir is the resources subdirectory for this build.
+func resourcePlatformDir() string {
 	switch runtime.GOOS + "/" + runtime.GOARCH {
 	case "darwin/arm64":
 		return "darwin-arm64"
@@ -194,7 +172,7 @@ func bundledSweetGoPath() string {
 		)
 	}
 	if wd, err := os.Getwd(); err == nil {
-		candidates = append(candidates, filepath.Join(wd, "resources", piRustPlatformDir(), "bin", "sweet-go"))
+		candidates = append(candidates, filepath.Join(wd, "resources", resourcePlatformDir(), "bin", "sweet-go"))
 	}
 	for _, c := range candidates {
 		if executableFile(c) {
@@ -204,70 +182,22 @@ func bundledSweetGoPath() string {
 	return ""
 }
 
-// sweetAppPiPath is the agent executable Gexi launches: the sweet-go binary
-// bundled in Gexi.app first, then one beside the installed Sweet.
-func sweetAppPiPath(version string) string {
+// sweetGoPath is the agent executable Gexi launches: the sweet-go binary
+// bundled in Gexi.app.
+func sweetGoPath() string {
 	if p := strings.TrimSpace(os.Getenv("SWEET_PI")); p != "" {
 		return p
 	}
 	if p := bundledSweetGoPath(); p != "" {
 		return p
 	}
-	if sweet := sweetExecutable(); sweet != "sweet" {
-		candidate := filepath.Join(filepath.Dir(sweet), "sweet-go")
-		if executableFile(candidate) {
-			return candidate
-		}
-	}
 	return "sweet-go"
 }
 
-// sweetHarnessFiles are the extensions Sweet embeds and passes to Pi. Only
-// files the installed harness wrote are loaded; anything else in the folder
-// is someone's experiment and stays out of a fresh session.
-var sweetHarnessFiles = []string{
-	"deepseek-reasoning.ts",
-	"plan-f.ts",
-	"session-tree.ts",
-	"sweet-checklist.ts",
-	"sweet-codemode-timeout.ts",
-	"sweet-harness.ts",
-	"sweet-identity.ts",
-	"sweet-problem-solving.ts",
-	"sweet-progress.ts",
-	"sweet-tools.ts",
-}
-
-// sweetHarnessArgs loads the Sweet harness extensions Pi can find on disk.
-func sweetHarnessArgs() []string {
-	dir := strings.TrimSpace(os.Getenv("SWEET_HARNESS_DIR"))
-	if dir != "" {
-		dir = filepath.Join(dir, "extensions")
-	} else {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return nil
-		}
-		dir = filepath.Join(base, "sweet", "harness", "extensions")
-	}
-	var args []string
-	for _, name := range sweetHarnessFiles {
-		path := filepath.Join(dir, name)
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			args = append(args, "-e", path)
-		}
-	}
-	return args
-}
-
-// startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
-// dir and returns a connected client.
-func startPiClient(dir, sessionID, sessionFile, paneID string, piVersion ...string) (*piClient, error) {
-	version := ""
-	if len(piVersion) > 0 {
-		version = piVersion[0]
-	}
-	args := append([]string{"--mode", "rpc"}, sweetHarnessArgs()...)
+// startPiClient launches sweet-go's RPC mode in dir and returns a connected
+// client.
+func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error) {
+	args := []string{"--mode", "rpc"}
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
 			args = append(args, "--session", sessionFile)
@@ -277,7 +207,7 @@ func startPiClient(dir, sessionID, sessionFile, paneID string, piVersion ...stri
 	} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
 		args = append(args, "--session-id", sessionID)
 	}
-	cmd := exec.Command(sweetAppPiPath(version), args...)
+	cmd := exec.Command(sweetGoPath(), args...)
 	cmd.Dir = dir
 	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
 		"TERM=xterm-256color",

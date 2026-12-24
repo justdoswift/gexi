@@ -196,7 +196,7 @@ type sweetApp struct {
 	started  bool
 	exited   bool
 	errText  string
-	rpc      sweetRPC
+	rpc      *piClient
 	// backend is the agent runtime this chat last ran on: sweet-go.
 	backend string
 
@@ -397,20 +397,8 @@ func (a *sweetApp) start() {
 		a.starting = false
 		return
 	}
-	backend := piVersionSweetGo
 	go func() {
-		if err := w.waitSweetInstalled(); err != nil {
-			w.onMain(func() {
-				if a.gen != gen {
-					return
-				}
-				a.starting = false
-				a.errText = err.Error()
-				w.invalidate()
-			})
-			return
-		}
-		rpc, err := startSweetRPC(dir, sessionID, sessionFile, paneID, backend)
+		rpc, err := startPiClient(dir, sessionID, sessionFile, paneID)
 		w.onMain(func() {
 			if a.gen != gen {
 				if rpc != nil {
@@ -433,7 +421,7 @@ func (a *sweetApp) start() {
 				a.status = ""
 				a.saveHistory()
 			}
-			a.backend = backend
+			a.backend = sweetGoRuntime
 			a.rpc = rpc
 			a.started = true
 			a.exited = false
@@ -467,7 +455,7 @@ type sweetPiState struct {
 	SessionFile   string `json:"sessionFile"`
 }
 
-func fetchSweetPiState(ctx context.Context, rpc sweetRPC) (*sweetPiState, error) {
+func fetchSweetPiState(ctx context.Context, rpc *piClient) (*sweetPiState, error) {
 	if rpc == nil {
 		return nil, fmt.Errorf("no pi session")
 	}
@@ -491,7 +479,7 @@ func fetchSweetPiState(ctx context.Context, rpc sweetRPC) (*sweetPiState, error)
 	return &state, nil
 }
 
-func (a *sweetApp) loadState(gen uint64, rpc sweetRPC) {
+func (a *sweetApp) loadState(gen uint64, rpc *piClient) {
 	if rpc == nil {
 		return
 	}
@@ -532,7 +520,7 @@ func (a *sweetApp) loadState(gen uint64, rpc sweetRPC) {
 	})
 }
 
-func (a *sweetApp) pump(gen uint64, rpc sweetRPC) {
+func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 	w := a.ws
 	if rpc == nil {
 		return
@@ -1134,7 +1122,7 @@ func (a *sweetApp) toggleModelPicker() {
 
 // prefetchModels warms the selector's model list once the pane has started,
 // so the first open is instant instead of waiting on an RPC round trip.
-func (a *sweetApp) prefetchModels(gen uint64, rpc sweetRPC) {
+func (a *sweetApp) prefetchModels(gen uint64, rpc *piClient) {
 	if rpc == nil {
 		return
 	}
@@ -1332,7 +1320,7 @@ func sweetSlashBuiltins() []sweetSlashCommand {
 
 // prefetchCommands refreshes the palette with Pi's extension, prompt-template
 // and skill commands alongside the built-ins.
-func (a *sweetApp) prefetchCommands(gen uint64, rpc sweetRPC) {
+func (a *sweetApp) prefetchCommands(gen uint64, rpc *piClient) {
 	if rpc == nil {
 		return
 	}
@@ -1510,7 +1498,7 @@ func (w *workspace) sweetSwitchToApp(p *pane, session, sessionFile, dir string) 
 // loadSweetHistory fills a pane that attached to a conversation it did not
 // type itself, as a switch from the CLI does: the transcript comes from the
 // Pi session the pane resumed, since Gexi's own chat file starts empty.
-func (a *sweetApp) loadSweetHistory(gen uint64, rpc sweetRPC) {
+func (a *sweetApp) loadSweetHistory(gen uint64, rpc *piClient) {
 	if a == nil || rpc == nil || len(a.msgs) > 0 {
 		return
 	}

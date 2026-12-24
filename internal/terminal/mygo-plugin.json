@@ -1,0 +1,13 @@
+{
+  "libraries": [
+    {
+      "name": "vtshim",
+      "files": {
+        "darwin-arm64": {
+          "name": "libvtshim.dylib",
+          "sha256": "a0012060ac516f3702d65a02e6074f03316a73a07e9c88508415892764ddd612"
+        }
+      }
+    }
+  ]
+}

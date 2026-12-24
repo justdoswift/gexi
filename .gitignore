@@ -17,3 +17,4 @@ resources/darwin-*/bin/
 resources/darwin-*/go/
 resources/darwin-*/go-toolchain.tar.gz*
 resources/open-artifacts/
+.rpi/

@@ -147,12 +147,12 @@ func TestSweetFindsStandaloneInstall(t *testing.T) {
 		t.Errorf("empty install root = %q, want bare PATH lookup", got)
 	}
 }
-func TestDetectAgentPrefersSweetOverItsPiChild(t *testing.T) {
+func TestDetectAgentPrefersSweetOverItsSweetGoChild(t *testing.T) {
 	isolateSweet(t)
-	// The kernel's process table can list the Pi child before its Sweet
-	// parent; detection still has to choose Sweet.
+	// The kernel's process table can list the sweet-go child before its
+	// Sweet parent; detection still has to choose Sweet.
 	candidates := []processSnapshot{
-		{pid: 200, path: "/Users/x/.local/share/sweet/versions/0.0.1/bin/pi", args: []string{"/Users/x/.local/share/sweet/versions/0.0.1/bin/pi", "--mode", "rpc"}},
+		{pid: 200, path: "/Users/x/.local/share/sweet/versions/0.0.1/bin/sweet-go", args: []string{"/Users/x/.local/share/sweet/versions/0.0.1/bin/sweet-go", "--mode", "rpc"}},
 		{pid: 100, path: "/Users/x/.local/share/sweet/versions/0.0.1/bin/sweet", args: []string{"sweet"}},
 	}
 	det := detectAgentInCandidates(candidates, "/tmp")
