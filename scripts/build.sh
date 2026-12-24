@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 # mygo reads the release notes from RELEASE_NOTES.md (updates.changelog);
 # it holds every version, and the app shows the ones after the version it
 # replaced.
-scripts/fetch-open-artifacts.sh
+scripts/fetch-sweet-go.sh
+scripts/fetch-go-toolchain.sh
+scripts/fetch-agent-clis.sh
 scripts/release-notes.sh
 
 go tool mygo build "$@"
