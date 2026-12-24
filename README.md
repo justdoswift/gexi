@@ -72,10 +72,12 @@ signed with it. Release notes come from the `## <version>` section of
 
 ### Local builds and the agent runtime
 
-`scripts/deploy-local.sh` builds, signs and installs `/Applications/Gexi.app`
-without notarizing, building a dmg or uploading; use it for everyday iteration.
-It also writes a local update feed, so the installed copy picks the build up on
-its next launch rather than restarting under the user.
+`scripts/deploy-local.sh` bumps the version, builds, signs and installs
+`/Applications/Gexi.app` without notarizing, building a dmg or uploading; use it
+for everyday iteration. It also writes a local update feed, so the installed
+copy picks the build up on its next launch rather than restarting under the user.
+The bump is committed locally as `Release x.y.z` so the number advances
+naturally and a later release continues from it.
 
 The agent runtime the app runs is `bin/sweet-go`, built from the `justgo`
 checkout beside this repository by `scripts/fetch-sweet-go.sh`. Both
