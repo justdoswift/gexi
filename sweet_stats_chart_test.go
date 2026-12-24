@@ -97,11 +97,22 @@ func TestSweetStatsQuietWhenHealthy(t *testing.T) {
 		locales.SettingsSweetStatsAttention(),
 		locales.SettingsSweetStatsCostMeta("4", "1.5K"),
 		locales.SettingsSweetStatsNoFailures(),
-		locales.SettingsSweetStatsKindScriptError(),
-		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindScriptError(), "3"),
 	} {
 		if strings.Contains(joined, unwanted) {
 			t.Fatalf("calm Agent page shows %q; it shows:\n%s", unwanted, joined)
+		}
+	}
+	// The attention block stays quiet about trial-only codemode failures. The
+	// version rows below it do name those kinds, because comparing two releases
+	// is the reason they exist, so this assertion reads the attention block
+	// alone instead of the whole page.
+	attentionOnly := renderSweetStatsAttention(t, loadSweetStats())
+	for _, unwanted := range []string{
+		locales.SettingsSweetStatsKindScriptError(),
+		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindScriptError(), "3"),
+	} {
+		if strings.Contains(attentionOnly, unwanted) {
+			t.Fatalf("calm attention block shows %q; it shows:\n%s", unwanted, attentionOnly)
 		}
 	}
 }

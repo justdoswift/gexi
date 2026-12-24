@@ -67,12 +67,31 @@ func TestSweetStatsSeparatesAttentionFromTrial(t *testing.T) {
 			t.Fatalf("Agent page does not show %q; it shows:\n%s", want, joined)
 		}
 	}
-	if strings.Contains(joined, locales.SettingsSweetStatsKindScriptError()) {
-		t.Fatalf("trial-only script errors should not be shown in the attention UI: %s", joined)
+	// The attention block must not show trial-only script errors; the version
+	// block legitimately does show them, because comparing failure kinds
+	// between releases is the whole point of that row.
+	attentionOnly := renderSweetStatsAttention(t, st)
+	if strings.Contains(attentionOnly, locales.SettingsSweetStatsKindScriptError()) {
+		t.Fatalf("trial-only script errors should not be shown in the attention block: %s", attentionOnly)
 	}
 	for _, gone := range []string{locales.SettingsSweetStatsTrialOps(), locales.SettingsSweetStatsTrialNote(), locales.SettingsSweetStatsSlowest(), locales.SettingsSweetStatsLongestTasks()} {
 		if strings.Contains(joined, gone) {
 			t.Fatalf("trial-only detail %q should not be shown: %s", gone, joined)
 		}
 	}
+}
+
+// renderSweetStatsAttention renders only the attention block. A test that
+// asserts trial-only failure kinds stay out of the attention list has to read
+// that block alone: the version rows deliberately name failure kinds, because
+// which reason a release traded for another is what those rows exist to show.
+func renderSweetStatsAttention(t *testing.T, st sweetStats) string {
+	t.Helper()
+	tk := defaultTokens(true, ui.RGB(0x1c, 0x1c, 0x20))
+	tester := ui.NewTester(func(c *ui.Context) {
+		sweetStatsAttention(c, tk, st)
+	}, 880, 400)
+	tester.Frame()
+	tester.Frame()
+	return strings.Join(tester.Texts(), "\n")
 }

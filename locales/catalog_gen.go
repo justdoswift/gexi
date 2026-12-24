@@ -1040,6 +1040,40 @@ func (msgs Messages) SettingsSweetStatsCallsValue(count string, failed string, r
 	return Catalog.Format(msgs.locale, "settingsSweetStatsCallsValue", map[string]any{"count": count, "failed": failed, "rate": rate, "time": time_})
 }
 
+// SettingsSweetStatsByVersion says "By version"
+// in the language the app shows.
+func SettingsSweetStatsByVersion() string { return In(i18n.Locale()).SettingsSweetStatsByVersion() }
+
+// SettingsSweetStatsByVersion says "By version"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsByVersion() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsByVersion", nil)
+}
+
+// SettingsSweetStatsByVersionHint says "Each Sweet release's operations and failures, newest first."
+// in the language the app shows.
+func SettingsSweetStatsByVersionHint() string {
+	return In(i18n.Locale()).SettingsSweetStatsByVersionHint()
+}
+
+// SettingsSweetStatsByVersionHint says "Each Sweet release's operations and failures, newest first."
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsByVersionHint() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsByVersionHint", nil)
+}
+
+// SettingsSweetStatsVersionValue says "{sessions} sessions · {calls} calls · {failed} failed ({rate})"
+// in the language the app shows.
+func SettingsSweetStatsVersionValue(sessions string, calls string, failed string, rate string) string {
+	return In(i18n.Locale()).SettingsSweetStatsVersionValue(sessions, calls, failed, rate)
+}
+
+// SettingsSweetStatsVersionValue says "{sessions} sessions · {calls} calls · {failed} failed ({rate})"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsVersionValue(sessions string, calls string, failed string, rate string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsVersionValue", map[string]any{"sessions": sessions, "calls": calls, "failed": failed, "rate": rate})
+}
+
 // SettingsSweetStatsAttention says "Needs attention"
 // in the language the app shows.
 func SettingsSweetStatsAttention() string { return In(i18n.Locale()).SettingsSweetStatsAttention() }

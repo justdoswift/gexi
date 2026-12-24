@@ -268,6 +268,10 @@ type sweetVersionStats struct {
 	Sessions     int
 	Calls        int
 	Failures     int
+	// FailureKinds splits this version's failures by reason, so a release that
+	// traded script errors for build errors shows the change instead of one
+	// unchanged failure count.
+	FailureKinds map[string]int
 	Tasks        int
 	TaskTimeMs   int64
 	Requests     int
@@ -528,6 +532,7 @@ func loadSweetStats() sweetStats {
 				}
 				vs.Calls += op.Count
 				vs.Failures += failures
+				mergeCountMaps(&vs.FailureKinds, op.FailureKinds)
 				if op.LastError != "" {
 					agg.LastError = op.LastError
 				}
@@ -786,6 +791,12 @@ func (w *workspace) confirmClearSweetLogs(dir string) {
 const (
 	sweetChartDays      = 14
 	sweetAttentionLimit = 2
+	// sweetVersionLimit caps the version rows; older releases stay in the log
+	// but lose the comparison they are only read for.
+	sweetVersionLimit = 6
+	// sweetVersionKindLimit keeps each version row to its largest reasons, so
+	// one long tail cannot push the failure rate off the row.
+	sweetVersionKindLimit = 2
 )
 
 func sweetStatsHeading(c *ui.Context, tk tokens, title, meta string) {
@@ -940,6 +951,7 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 				})
 			}
 			sweetStatsChart(c, tk, sweetTaskDays(st, time.Now()))
+			sweetStatsVersions(c, tk, st)
 			sweetStatsAttention(c, tk, st)
 		}
 		cardDivider(c, tk)
@@ -1075,6 +1087,50 @@ func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
 
 // sweetStatsAttention lists the few operations that failed for a reason
 // worth a look; tool retries are normal feedback and are not shown here.
+// sweetStatsVersions lists each Sweet release with its own call and failure
+// counts. A harness change shows up here as a failure-rate or failure-kind
+// shift between two versions, which is the comparison a single overall number
+// cannot make.
+func sweetStatsVersions(c *ui.Context, tk tokens, st sweetStats) {
+	if len(st.Versions) == 0 {
+		return
+	}
+	shown := st.Versions
+	if len(shown) > sweetVersionLimit {
+		shown = shown[:sweetVersionLimit]
+	}
+	ui.Column(c).FillWidth().Padding(0, 18, 14, 18).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Padding(0, 0, 6, 0).Children(func() {
+			ui.Text(c, locales.SettingsSweetStatsByVersion()).FontSize(12).FontWeight(600).
+				TextColor(tk.Foreground).SingleLine()
+			ui.Spacer(c)
+			ui.Text(c, locales.SettingsSweetStatsByVersionHint()).FontSize(11).
+				TextColor(tk.MutedForeground).SingleLine()
+		})
+		for i, v := range shown {
+			v := v
+			if i > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.07))
+			}
+			detail := sweetKindSummaryText(v.FailureKinds, sweetVersionKindLimit)
+			row := ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).
+				Tooltip(locales.SettingsSweetStatsVersionValue(strconv.Itoa(v.Sessions),
+					strconv.Itoa(v.Calls), strconv.Itoa(v.Failures), formatSweetRate(v.Failures, v.Calls)))
+			row.Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, v.Version).FontSize(13).FontWeight(500).
+						TextColor(tk.Foreground).SingleLine()
+					if detail != "" {
+						ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+					}
+				})
+				ui.Text(c, formatSweetRate(v.Failures, v.Calls)).FontSize(12).FontWeight(600).
+					TextColor(tk.MutedForeground).SingleLine().FontFeatures("tnum")
+			})
+		}
+	})
+}
+
 func sweetStatsAttention(c *ui.Context, tk tokens, st sweetStats) {
 	if len(st.AttentionOps) == 0 {
 		ui.Row(c).FillWidth().Padding(0, 18, 14, 18).Gap(7).AlignItems(ui.Center).
@@ -1174,6 +1230,37 @@ func sweetFailureKindLabel(kind string) string {
 	default:
 		return kind
 	}
+}
+
+
+// sweetKindSummaryText names the largest failure kinds in a map. It backs the
+// per-version rows, where the question is which reason a release traded for
+// another rather than which single operation was worst.
+func sweetKindSummaryText(kinds map[string]int, limit int) string {
+	type pair struct {
+		kind  string
+		count int
+	}
+	pairs := make([]pair, 0, len(kinds))
+	for kind, count := range kinds {
+		if count > 0 {
+			pairs = append(pairs, pair{kind: kind, count: count})
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].count != pairs[j].count {
+			return pairs[i].count > pairs[j].count
+		}
+		return pairs[i].kind < pairs[j].kind
+	})
+	if limit > 0 && len(pairs) > limit {
+		pairs = pairs[:limit]
+	}
+	parts := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		parts = append(parts, locales.SettingsSweetStatsKindCount(sweetFailureKindLabel(p.kind), strconv.Itoa(p.count)))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func sweetFailureKindSummary(op sweetOpAggregate, attention bool) string {
