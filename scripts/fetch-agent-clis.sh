@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Fetch the two Rust CLIs justgo drives: agent-browser and agent-desktop.
+# Fetch the two Rust CLIs sweet-go drives: agent-browser and agent-desktop.
 #
 # Both are self-contained native binaries that need no Node at runtime, so they
-# ship inside Gexi.app like fx and pi-rust do. Versions are pinned and both the
+# ship inside Gexi.app like sweet-go does. Versions are pinned and both the
 # npm tarball and the extracted binary are checked against a sha256, so a build
 # is reproducible.
 #
@@ -135,7 +135,7 @@ if [ -f "$ad_helper_src" ]; then
   mv "$bin/agent-desktop-macos-helper.part" "$bin/agent-desktop-macos-helper"
 fi
 
-# The skill guides are plain Markdown, so mygo ships them as-is. justgo points
+# The skill guides are plain Markdown, so mygo ships them as-is. sweet-go points
 # AGENT_BROWSER_SKILLS_DIR here when it runs the CLI.
 skills_src="$work/launcher/package/skill-data"
 if [ ! -d "$skills_src" ]; then

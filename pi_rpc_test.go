@@ -9,52 +9,6 @@ import (
 	"time"
 )
 
-// TestSweetAppPiPathVersion selects pi or pi-rust beside the installed
-// Sweet according to the chosen version.
-func TestSweetAppPiPathVersion(t *testing.T) {
-	t.Chdir(t.TempDir())
-	t.Setenv("GEXI_PI_RUST", "")
-	home := t.TempDir()
-	root := filepath.Join(home, "root")
-	bin := filepath.Join(root, "versions", "1.0.0", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"sweet", "pi", "pi-rust"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Symlink(filepath.Join("versions", "1.0.0"), filepath.Join(root, "current")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("SWEET_INSTALL_ROOT", root)
-	t.Setenv("SWEET_PI", "")
-	currentBin := filepath.Join(root, "current", "bin")
-	if got := sweetAppPiPath(""); got != filepath.Join(currentBin, "pi") {
-		t.Fatalf("sweetAppPiPath default = %q, want %q", got, filepath.Join(currentBin, "pi"))
-	}
-	if got := sweetAppPiPath(piVersionRust); got != filepath.Join(currentBin, "pi-rust") {
-		t.Fatalf("sweetAppPiPath pi-rust = %q, want %q", got, filepath.Join(currentBin, "pi-rust"))
-	}
-}
-
-func TestBundledPiRustPath(t *testing.T) {
-	tmp := t.TempDir()
-	t.Chdir(tmp)
-	t.Setenv("GEXI_PI_RUST", "")
-	dest := filepath.Join(tmp, "resources", piRustPlatformDir(), "bin", "pi-rust")
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dest, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got := bundledPiRustPath(); got != dest {
-		t.Fatalf("bundledPiRustPath = %q, want %q", got, dest)
-	}
-}
-
 // TestPiClientRoundTrip drives the RPC client against a fake pi process that
 // speaks the same JSONL protocol: get_state answers with the model, a prompt
 // streams a delta and settles. It touches no real Pi, model or user files.

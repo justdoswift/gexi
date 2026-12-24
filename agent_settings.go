@@ -761,37 +761,18 @@ func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
 	w.maybeAutoCompactSweetApps()
 }
 
-// sweetPiVersionRow selects the agent runtime Sweet App launches: the
-// original pi, the pi-rust port shipped beside it, or the bundled fx
-// speaking ACP through the same Sweet UI.
+// sweetPiVersionRow shows the agent runtime Sweet App launches. Only sweet-go
+// ships now, so there is nothing to choose; the row keeps naming it.
 func (w *workspace) sweetPiVersionRow(c *ui.Context, tk tokens) {
-	// justgo is offered only when the binary is there, since it is not part of
-	// every build.
-	options := []string{piVersionOriginal, piVersionRust, piVersionFx}
-	if bundledJustgoPath() != "" {
-		options = append(options, piVersionJustgo)
-	}
-	if w.sweetPiVersionSeen == "" {
-		w.sweetPiVersionChoice = piVersionOriginal
-		switch w.settings.PiVersion {
-		case piVersionRust, piVersionFx, piVersionJustgo:
-			w.sweetPiVersionChoice = w.settings.PiVersion
-		}
-		w.sweetPiVersionSeen = w.sweetPiVersionChoice
-	}
+	w.sweetPiVersionChoice = piVersionSweetGo
+	w.sweetPiVersionSeen = piVersionSweetGo
+	w.settings.PiVersion = piVersionSweetGo
 	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
 		Tooltip(locales.SettingsSweetPiVersionDetail()).Children(func() {
 		ui.Text(c, locales.SettingsSweetPiVersion()).FontSize(13).TextColor(tk.Foreground)
 		ui.Spacer(c)
-		settingSelect(c, tk, &w.sweetPiVersionChoice, options)
+		ui.Text(c, piVersionSweetGo).FontSize(12.5).TextColor(tk.Foreground).SingleLine()
 	})
-	if w.sweetPiVersionChoice == w.sweetPiVersionSeen {
-		return
-	}
-	w.sweetPiVersionSeen = w.sweetPiVersionChoice
-	w.settings.PiVersion = w.sweetPiVersionChoice
-	w.settings.save()
-	w.invalidateSettings()
 }
 
 // agentsPage is Settings › Agent: the agents Gexi launches and the one

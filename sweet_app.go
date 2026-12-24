@@ -197,9 +197,7 @@ type sweetApp struct {
 	exited   bool
 	errText  string
 	rpc      sweetRPC
-	// backend is the agent runtime this chat last ran on: pi, pi-rust or
-	// fx. It tells a restart whether sessionID names a resumable session
-	// of the selected runtime.
+	// backend is the agent runtime this chat last ran on: sweet-go.
 	backend string
 
 	// sessionID/sessionFile name the Pi session this pane resumes, persisted
@@ -399,30 +397,18 @@ func (a *sweetApp) start() {
 		a.starting = false
 		return
 	}
-	backend := w.settings.PiVersion
-	// A saved session belongs to the runtime that made it. Switching
-	// between pi and pi-rust keeps Pi's session format; fx has its own
-	// session ids and is resumed only when it created the chat.
-	if backend == piVersionFx {
-		if a.backend != piVersionFx {
-			sessionID, sessionFile = "", ""
-		}
-	} else if a.backend == piVersionFx {
-		sessionID, sessionFile = "", ""
-	}
+	backend := piVersionSweetGo
 	go func() {
-		if backend != piVersionFx {
-			if err := w.waitSweetInstalled(); err != nil {
-				w.onMain(func() {
-					if a.gen != gen {
-						return
-					}
-					a.starting = false
-					a.errText = err.Error()
-					w.invalidate()
-				})
-				return
-			}
+		if err := w.waitSweetInstalled(); err != nil {
+			w.onMain(func() {
+				if a.gen != gen {
+					return
+				}
+				a.starting = false
+				a.errText = err.Error()
+				w.invalidate()
+			})
+			return
 		}
 		rpc, err := startSweetRPC(dir, sessionID, sessionFile, paneID, backend)
 		w.onMain(func() {

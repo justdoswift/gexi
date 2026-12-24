@@ -23,17 +23,12 @@ var updateIcon []byte
 
 // Version is what ping and info report. A var, so a build can set it with
 // -ldflags -X: scripts/deploy-local.sh gives a local deploy its own version.
-var Version = "0.0.263"
+var Version = "0.2.0"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
 	// has to answer that before any window is built.
 	if runEventCommand(os.Args[1:]) {
-		return
-	}
-	// Sweet's terminal TUI launches its agent through SWEET_PI; when fx is
-	// selected this hidden mode speaks Pi RPC to it and ACP to fx.
-	if runFxPiProxyCommand(os.Args[1:]) {
 		return
 	}
 	// The default GOGC=100 lets the heap grow to twice its live size before

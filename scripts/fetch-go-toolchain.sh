@@ -21,7 +21,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 # mygo leaves every .go file out of resources (cmd/mygo/resources.go), and a Go
-# toolchain is mostly .go files, so the tree ships as one archive that justgo
+# toolchain is mostly .go files, so the tree ships as one archive that sweet-go
 # unpacks into its cache on first use.
 dest="$repo/resources/$platform/go-toolchain.tar.gz"
 

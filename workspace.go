@@ -236,7 +236,7 @@ type workspace struct {
 	sweetAutoCompactChoice string
 	sweetAutoCompactSeen   string
 	sweetAutoCompactLoaded bool
-	// The Agent page's runtime picker: "pi", "pi-rust" or "fx".
+	// The Agent page's runtime label: sweet-go.
 	sweetPiVersionChoice string
 	sweetPiVersionSeen   string
 	// The Agent page's Sweet activity: the aggregate of the session summaries

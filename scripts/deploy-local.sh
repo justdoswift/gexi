@@ -57,9 +57,7 @@ c.setdefault("updates", {})["deltas"] = 0
 json.dump(c, open("mygo.json", "w"), ensure_ascii=False, indent=2)
 PY
 
-scripts/fetch-pi-rust.sh
-scripts/fetch-fx.sh
-scripts/fetch-justgo.sh
+scripts/fetch-sweet-go.sh
 scripts/fetch-go-toolchain.sh
 scripts/fetch-agent-clis.sh
 export MYGO_UPDATER_PRIVATE_KEY="$(cat "$key")"

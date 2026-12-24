@@ -274,14 +274,11 @@ type sweetVersionStats struct {
 	CostUSD      float64
 }
 
-// Pi runtimes shown in the Sweet activity view.
-const (
-	sweetRuntimeOriginal = "pi"
-	sweetRuntimeRust     = "pi-rust"
-	sweetRuntimeFx       = "fx"
-)
+// The one runtime shown in the Sweet activity view: sweet-go. Older
+// summaries recorded pi, pi-rust or fx, and those count as sweet-go now.
+const sweetRuntimeSweetGo = "sweet-go"
 
-var sweetRuntimeOrder = []string{sweetRuntimeOriginal, sweetRuntimeRust, sweetRuntimeFx}
+var sweetRuntimeOrder = []string{sweetRuntimeSweetGo}
 
 // sweetRuntimeStats is one Pi runtime's share of the recorded sessions.
 type sweetRuntimeStats struct {
@@ -289,29 +286,17 @@ type sweetRuntimeStats struct {
 	Sessions int
 }
 
-// sweetRuntimeKey normalizes the runtime a summary recorded. Summaries old
-// enough to predate the runtime field ran the original bundled pi, so empty
-// or unknown values fall back to that.
+// sweetRuntimeKey normalizes the runtime a summary recorded. Only sweet-go
+// runs now, so every session counts as one; an older pi, pi-rust or fx value
+// is not a separate runtime anymore.
 func sweetRuntimeKey(runtime string) string {
-	switch strings.TrimSpace(runtime) {
-	case sweetRuntimeRust:
-		return sweetRuntimeRust
-	case sweetRuntimeFx:
-		return sweetRuntimeFx
-	default:
-		return sweetRuntimeOriginal
-	}
+	return sweetRuntimeSweetGo
 }
 
-func sweetRuntimeSessions(st sweetStats) (pi, rust, fx int) {
+func sweetRuntimeSessions(st sweetStats) (sweetGo int) {
 	for _, r := range st.Runtimes {
-		switch r.Runtime {
-		case sweetRuntimeRust:
-			rust = r.Sessions
-		case sweetRuntimeFx:
-			fx = r.Sessions
-		case sweetRuntimeOriginal:
-			pi = r.Sessions
+		if r.Runtime == sweetRuntimeSweetGo {
+			sweetGo = r.Sessions
 		}
 	}
 	return
@@ -924,12 +909,12 @@ func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
 						locales.SettingsSweetStatsCostMeta(strconv.Itoa(st.Requests), tokens))
 				}
 			})
-			piSessions, rustSessions, fxSessions := sweetRuntimeSessions(st)
+			sweetGoSessions := sweetRuntimeSessions(st)
 			ui.Row(c).FillWidth().Padding(0, 18, 10, 18).Gap(8).AlignItems(ui.Center).
 				Tooltip(locales.SettingsSweetStatsTypesHint()).Children(func() {
 				ui.Text(c, locales.SettingsSweetStatsTypes()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
 				ui.Spacer(c)
-				ui.Text(c, locales.SettingsSweetStatsTypesValue(strconv.Itoa(piSessions), strconv.Itoa(rustSessions), strconv.Itoa(fxSessions))).
+				ui.Text(c, locales.SettingsSweetStatsTypesValue(strconv.Itoa(sweetGoSessions))).
 					FontSize(11).TextColor(tk.MutedForeground).FontFeatures("tnum").SingleLine()
 			})
 

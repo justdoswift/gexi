@@ -78,9 +78,9 @@ type appSettings struct {
 	// IdleSessionSleepMinutes is how long a hidden session may sit idle
 	// before its terminals sleep and free memory; 0 means the default 1.
 	IdleSessionSleepMinutes int `json:"idleSessionSleepMinutes"`
-	// PiVersion is the agent runtime Sweet App launches: "pi" for the
-	// original pi bundled with Sweet, "pi-rust" for the Rust port beside
-	// it, or "fx" for the bundled fx running under Sweet's UI over ACP.
+	// PiVersion is the agent runtime Sweet App launches. Today that is only
+	// sweet-go, the Go harness shipped inside Gexi.app; older values are
+	// normalized to it on load.
 	PiVersion string `json:"piVersion,omitempty"`
 
 	// Remote access on the local network: whether this Mac can be reached,
@@ -102,14 +102,9 @@ const (
 	appearanceLight = "light"
 	appearanceDark  = "dark"
 
-	// piVersionOriginal is the Bun pi bundled with Sweet; piVersionRust is
-	// the pi-rust port shipped beside it; piVersionFx runs the bundled fx
-	// through Sweet's UI over ACP.
-	piVersionOriginal = "pi"
-	piVersionRust     = "pi-rust"
-	piVersionFx       = "fx"
-	// piVersionJustgo is the Go port of pi's core, shipped inside Gexi.app.
-	piVersionJustgo = "justgo"
+	// piVersionSweetGo is the only agent runtime: the Go harness shipped
+	// inside Gexi.app.
+	piVersionSweetGo = "sweet-go"
 )
 
 // terminalScrollback bounds the megabytes of history a pane keeps, and
@@ -158,7 +153,7 @@ func defaultSettings() appSettings {
 	return appSettings{
 		RestoreScreen:           true,
 		PaneStyle:               paneComfortable,
-		PiVersion:               piVersionOriginal,
+		PiVersion:               piVersionSweetGo,
 		Notifications:           true,
 		AutoMergePR:             true,
 		Island:                  true,
@@ -176,11 +171,9 @@ func loadSettings() appSettings {
 	if s.PaneStyle != paneCompact {
 		s.PaneStyle = paneComfortable
 	}
-	switch s.PiVersion {
-	case piVersionRust, piVersionFx, piVersionJustgo:
-	default:
-		s.PiVersion = piVersionOriginal
-	}
+	// Only sweet-go remains: an older saved runtime (pi, pi-rust, fx,
+	// justgo) is migrated rather than rejected.
+	s.PiVersion = piVersionSweetGo
 	if s.Appearance != appearanceLight && s.Appearance != appearanceDark {
 		s.Appearance = ""
 	}

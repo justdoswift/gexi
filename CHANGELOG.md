@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+- 新增内置的 sweet-go 智能体运行时，Sweet App 与 Sweet 终端都用它，不再依赖 pi、pi-rust 或 fx。
+- 移除随 App 分发的 pi-rust 与 fx 二进制，安装包更小。
+- Sweet App 的 Agent 设置只显示 sweet-go；旧的运行环境选择自动迁移。
+- 修复只有 codemode 工具时模型看不到可用工具、脚本参数名写错的问题。
+
 ## 0.0.263
 - 新增 /switch：在 Sweet App 与 Sweet 终端之间切换同一会话，内容不变，只换载体。
 - 从新建终端菜单启动的 agent 直接在项目目录运行，不再自动创建 worktree。

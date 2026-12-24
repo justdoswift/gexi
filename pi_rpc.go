@@ -106,12 +106,9 @@ type sweetRPC interface {
 	stderrText() string
 }
 
-// startSweetRPC starts the selected agent runtime for a Sweet App pane.
-// pi and pi-rust share Pi's JSONL RPC; fx speaks ACP through fxClient.
+// startSweetRPC starts the agent runtime for a Sweet App pane: sweet-go
+// speaks Pi's JSONL RPC.
 func startSweetRPC(dir, sessionID, sessionFile, paneID, backend string) (sweetRPC, error) {
-	if backend == piVersionFx {
-		return startFxClient(dir, sessionID, paneID)
-	}
 	return startPiClient(dir, sessionID, sessionFile, paneID, backend)
 }
 
@@ -178,17 +175,13 @@ func executableFile(path string) bool {
 	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
-// bundledPiRustPath is the pi-rust binary shipped inside Gexi.app, so
-// selecting pi-rust needs no separate Sweet download or install.
-func bundledPiRustPath() string {
-	if p := strings.TrimSpace(os.Getenv("GEXI_PI_RUST")); p != "" && executableFile(p) {
+// bundledSweetGoPath is the sweet-go binary shipped inside Gexi.app, so
+// launching it needs no separate build or install.
+func bundledSweetGoPath() string {
+	if p := strings.TrimSpace(os.Getenv("GEXI_SWEET_GO")); p != "" && executableFile(p) {
 		return p
 	}
-	// mygo merges resources/<platform>/ into the app's Resources directory,
-	// so the bundled binary lives at Resources/bin/pi-rust. From the source
-	// tree it sits at resources/<platform>/bin/pi-rust.
-	appRel := filepath.Join("bin", "pi-rust")
-	devRel := filepath.Join("resources", piRustPlatformDir(), "bin", "pi-rust")
+	appRel := filepath.Join("bin", "sweet-go")
 	var candidates []string
 	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
 		candidates = append(candidates, filepath.Join(dir, appRel))
@@ -197,12 +190,11 @@ func bundledPiRustPath() string {
 		dir := filepath.Dir(exe)
 		candidates = append(candidates,
 			filepath.Join(dir, "..", "Resources", appRel),
-			filepath.Join(dir, "resources", piRustPlatformDir(), "bin", "pi-rust"),
-			filepath.Join(dir, piRustPlatformDir(), "bin", "pi-rust"),
+			filepath.Join(dir, "bin", "sweet-go"),
 		)
 	}
 	if wd, err := os.Getwd(); err == nil {
-		candidates = append(candidates, filepath.Join(wd, devRel))
+		candidates = append(candidates, filepath.Join(wd, "resources", piRustPlatformDir(), "bin", "sweet-go"))
 	}
 	for _, c := range candidates {
 		if executableFile(c) {
@@ -212,62 +204,22 @@ func bundledPiRustPath() string {
 	return ""
 }
 
-// bundledJustgoPath is the justgo binary shipped inside Gexi.app, so selecting
-// justgo needs no separate build or install.
-func bundledJustgoPath() string {
-	if p := strings.TrimSpace(os.Getenv("GEXI_JUSTGO")); p != "" && executableFile(p) {
-		return p
-	}
-	appRel := filepath.Join("bin", "justgo")
-	var candidates []string
-	if dir, err := mygo.App.Path(mygo.PathResources); err == nil && dir != "" {
-		candidates = append(candidates, filepath.Join(dir, appRel))
-	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(dir, "..", "Resources", appRel),
-			filepath.Join(dir, "bin", "justgo"),
-		)
-	}
-	if wd, err := os.Getwd(); err == nil {
-		candidates = append(candidates, filepath.Join(wd, "resources", piRustPlatformDir(), "bin", "justgo"))
-	}
-	for _, c := range candidates {
-		if executableFile(c) {
-			return filepath.Clean(c)
-		}
-	}
-	return ""
-}
-
-// sweetAppPiPath is the Pi executable Gexi launches. A pi-rust selection uses
-// the copy bundled in Gexi.app first, then one beside Sweet; the original pi
-// stays beside the installed Sweet or on PATH.
+// sweetAppPiPath is the agent executable Gexi launches: the sweet-go binary
+// bundled in Gexi.app first, then one beside the installed Sweet.
 func sweetAppPiPath(version string) string {
 	if p := strings.TrimSpace(os.Getenv("SWEET_PI")); p != "" {
 		return p
 	}
-	name := "pi"
-	if version == piVersionJustgo {
-		if p := bundledJustgoPath(); p != "" {
-			return p
-		}
-		name = "justgo"
-	}
-	if version == piVersionRust {
-		if p := bundledPiRustPath(); p != "" {
-			return p
-		}
-		name = "pi-rust"
+	if p := bundledSweetGoPath(); p != "" {
+		return p
 	}
 	if sweet := sweetExecutable(); sweet != "sweet" {
-		candidate := filepath.Join(filepath.Dir(sweet), name)
+		candidate := filepath.Join(filepath.Dir(sweet), "sweet-go")
 		if executableFile(candidate) {
 			return candidate
 		}
 	}
-	return name
+	return "sweet-go"
 }
 
 // sweetHarnessFiles are the extensions Sweet embeds and passes to Pi. Only

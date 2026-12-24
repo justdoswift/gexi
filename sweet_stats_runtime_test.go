@@ -9,6 +9,7 @@ import (
 	"github.com/justdoswift/gexi/locales"
 )
 
+// Old summaries recorded pi, pi-rust or fx; all of them count as sweet-go now.
 func TestLoadSweetStatsRuntimeTypes(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs,
@@ -24,18 +25,9 @@ func TestLoadSweetStatsRuntimeTypes(t *testing.T) {
 	if st.Sessions != 4 {
 		t.Fatalf("Sessions = %d, want 4", st.Sessions)
 	}
-	want := []sweetRuntimeStats{
-		{Runtime: sweetRuntimeOriginal, Sessions: 2},
-		{Runtime: sweetRuntimeRust, Sessions: 1},
-		{Runtime: sweetRuntimeFx, Sessions: 1},
-	}
-	if len(st.Runtimes) != len(want) {
+	want := []sweetRuntimeStats{{Runtime: sweetRuntimeSweetGo, Sessions: 4}}
+	if len(st.Runtimes) != len(want) || st.Runtimes[0] != want[0] {
 		t.Fatalf("Runtimes = %+v, want %+v", st.Runtimes, want)
-	}
-	for i := range want {
-		if st.Runtimes[i] != want[i] {
-			t.Fatalf("Runtimes = %+v, want %+v", st.Runtimes, want)
-		}
 	}
 }
 
@@ -54,7 +46,7 @@ func TestSweetStatsPageShowsRuntimeTypes(t *testing.T) {
 	joined := strings.Join(tester.Texts(), "\n")
 	for _, want := range []string{
 		locales.SettingsSweetStatsTypes(),
-		locales.SettingsSweetStatsTypesValue("2", "1", "1"),
+		locales.SettingsSweetStatsTypesValue("4"),
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("Agent page does not show %q; it shows:\n%s", want, joined)

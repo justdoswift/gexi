@@ -630,13 +630,6 @@ func connOf(p *pane) *ptyConn { return p.conn }
 // starts fresh: claude --resume, codex resume --last, omp --continue, and the
 // like.
 func resumesAgent(command []string) bool {
-	if raw, ok := rawCommand(command); ok && agentCommandName(raw) == "fx" {
-		for _, field := range strings.Fields(raw) {
-			if field == "-c" || field == "--continue" {
-				return true
-			}
-		}
-	}
 	for _, arg := range command {
 		if strings.Contains(arg, "--resume") || strings.Contains(arg, "--continue") ||
 			strings.Contains(arg, "--session ") || strings.Contains(arg, "--session=") ||
@@ -661,32 +654,12 @@ func (p *pane) start(argv []string, dir string) error {
 		"GEXI_INSTANCE="+p.ws.InstanceID,
 		"GEXI_SOCKET="+socketPath(),
 		"GEXI_HOME="+supportDir(),
-		// Gexi ships and upgrades its own fx; never let the bundled
-		// experimental binary replace itself with a stable release.
-		"FX_AUTO_UPGRADE=0",
 	)
 	cmd.Env = append(cmd.Env, p.ws.agentThemeEnv()...)
-	switch p.ws.settings.PiVersion {
-	case piVersionFx:
-		if proxy := fxPiProxyScript(); proxy != "" {
-			cmd.Env = append(cmd.Env, "SWEET_PI="+proxy, "SWEET_PI_VERSION=fx")
-		} else {
-			cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=pi")
-		}
-	case piVersionRust:
-		if bundled := bundledPiRustPath(); bundled != "" {
-			cmd.Env = append(cmd.Env, "SWEET_PI="+bundled)
-		} else {
-			cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=pi-rust")
-		}
-	case piVersionJustgo:
-		if bundled := bundledJustgoPath(); bundled != "" {
-			cmd.Env = append(cmd.Env, "SWEET_PI="+bundled)
-		} else {
-			cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=justgo")
-		}
-	default:
-		cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=pi")
+	if bundled := bundledSweetGoPath(); bundled != "" {
+		cmd.Env = append(cmd.Env, "SWEET_PI="+bundled)
+	} else {
+		cmd.Env = append(cmd.Env, "SWEET_PI_VERSION=sweet-go")
 	}
 
 	launchID := p.launchID.Add(1)

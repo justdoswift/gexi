@@ -756,11 +756,11 @@ func (msgs Messages) SettingsSweetPiVersion() string {
 	return Catalog.Format(msgs.locale, "settingsSweetPiVersion", nil)
 }
 
-// SettingsSweetPiVersionDetail says "The agent Sweet App runs: pi, pi-rust, or fx."
+// SettingsSweetPiVersionDetail says "The agent Sweet App runs: sweet-go."
 // in the language the app shows.
 func SettingsSweetPiVersionDetail() string { return In(i18n.Locale()).SettingsSweetPiVersionDetail() }
 
-// SettingsSweetPiVersionDetail says "The agent Sweet App runs: pi, pi-rust, or fx."
+// SettingsSweetPiVersionDetail says "The agent Sweet App runs: sweet-go."
 // in the language of msgs.
 func (msgs Messages) SettingsSweetPiVersionDetail() string {
 	return Catalog.Format(msgs.locale, "settingsSweetPiVersionDetail", nil)
@@ -1434,23 +1434,23 @@ func (msgs Messages) SettingsSweetStatsTypes() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsTypes", nil)
 }
 
-// SettingsSweetStatsTypesValue says "pi {pi} · pi-rust {rust} · fx {fx}"
+// SettingsSweetStatsTypesValue says "sweet-go {go}"
 // in the language the app shows.
-func SettingsSweetStatsTypesValue(pi string, rust string, fx string) string {
-	return In(i18n.Locale()).SettingsSweetStatsTypesValue(pi, rust, fx)
+func SettingsSweetStatsTypesValue(go_ string) string {
+	return In(i18n.Locale()).SettingsSweetStatsTypesValue(go_)
 }
 
-// SettingsSweetStatsTypesValue says "pi {pi} · pi-rust {rust} · fx {fx}"
+// SettingsSweetStatsTypesValue says "sweet-go {go}"
 // in the language of msgs.
-func (msgs Messages) SettingsSweetStatsTypesValue(pi string, rust string, fx string) string {
-	return Catalog.Format(msgs.locale, "settingsSweetStatsTypesValue", map[string]any{"pi": pi, "rust": rust, "fx": fx})
+func (msgs Messages) SettingsSweetStatsTypesValue(go_ string) string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsTypesValue", map[string]any{"go": go_})
 }
 
-// SettingsSweetStatsTypesHint says "Sessions by the Pi runtime they ran; older records without a runtime count as pi."
+// SettingsSweetStatsTypesHint says "Sessions by the runtime they ran; older records (pi, pi-rust, fx) count as sweet-go."
 // in the language the app shows.
 func SettingsSweetStatsTypesHint() string { return In(i18n.Locale()).SettingsSweetStatsTypesHint() }
 
-// SettingsSweetStatsTypesHint says "Sessions by the Pi runtime they ran; older records without a runtime count as pi."
+// SettingsSweetStatsTypesHint says "Sessions by the runtime they ran; older records (pi, pi-rust, fx) count as sweet-go."
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsTypesHint() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsTypesHint", nil)
