@@ -115,6 +115,7 @@
   "settingsSweetStatsTrialRowMeta": "试错 {failed} 次 / 共 {count} 次",
   "settingsSweetStatsKindCount": "{kind} ×{count}",
   "settingsSweetStatsKindScriptError": "脚本错误",
+  "settingsSweetStatsKindScriptBuild": "脚本编译失败",
   "settingsSweetStatsKindValidation": "校验失败",
   "settingsSweetStatsKindVerification": "测试或构建未通过",
   "settingsSweetStatsKindEnvironment": "路径或命令未找到",

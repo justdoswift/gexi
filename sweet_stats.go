@@ -146,7 +146,7 @@ func isSweetInterruptionKind(kind string) bool {
 // Everything else is surfaced as needing attention.
 func isSweetTrialFailureKind(kind string) bool {
 	switch kind {
-	case "script_error", "validation", "verification_failed", "environment":
+	case "script_error", "script_build_error", "validation", "verification_failed", "environment":
 		return true
 	}
 	return false
@@ -171,6 +171,8 @@ func classifySweetSummaryFailure(kind, name, msg string) string {
 		return "verification_failed"
 	case kind == "request" || kind == "turn":
 		return "provider_error"
+	case strings.Contains(lower, "script failed to build") || strings.Contains(lower, "script failed before running"):
+		return "script_build_error"
 	case strings.Contains(lower, "script failed") || strings.Contains(lower, "script error") || (kind == "tool" && name == "codemode"):
 		return "script_error"
 	case kind == "tool":
@@ -1153,6 +1155,8 @@ func sweetFailureKindLabel(kind string) string {
 	switch kind {
 	case "script_error":
 		return locales.SettingsSweetStatsKindScriptError()
+	case "script_build_error":
+		return locales.SettingsSweetStatsKindScriptBuild()
 	case "validation":
 		return locales.SettingsSweetStatsKindValidation()
 	case "verification_failed":

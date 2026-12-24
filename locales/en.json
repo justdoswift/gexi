@@ -115,6 +115,7 @@
   "settingsSweetStatsTrialRowMeta": "{failed} retries of {count}",
   "settingsSweetStatsKindCount": "{kind} ×{count}",
   "settingsSweetStatsKindScriptError": "Script error",
+  "settingsSweetStatsKindScriptBuild": "Script build error",
   "settingsSweetStatsKindValidation": "Validation failed",
   "settingsSweetStatsKindVerification": "Test or build failed",
   "settingsSweetStatsKindEnvironment": "Path or command missing",

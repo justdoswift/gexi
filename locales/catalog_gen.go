@@ -1222,6 +1222,18 @@ func (msgs Messages) SettingsSweetStatsKindScriptError() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsKindScriptError", nil)
 }
 
+// SettingsSweetStatsKindScriptBuild says "Script build error"
+// in the language the app shows.
+func SettingsSweetStatsKindScriptBuild() string {
+	return In(i18n.Locale()).SettingsSweetStatsKindScriptBuild()
+}
+
+// SettingsSweetStatsKindScriptBuild says "Script build error"
+// in the language of msgs.
+func (msgs Messages) SettingsSweetStatsKindScriptBuild() string {
+	return Catalog.Format(msgs.locale, "settingsSweetStatsKindScriptBuild", nil)
+}
+
 // SettingsSweetStatsKindValidation says "Validation failed"
 // in the language the app shows.
 func SettingsSweetStatsKindValidation() string {
