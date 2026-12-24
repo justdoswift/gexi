@@ -70,6 +70,21 @@ The key stays out of the repository: installed apps accept only updates
 signed with it. Release notes come from the `## <version>` section of
 `CHANGELOG.md`.
 
+### Local builds and the agent runtime
+
+`scripts/deploy-local.sh` builds, signs and installs `/Applications/Gexi.app`
+without notarizing, building a dmg or uploading; use it for everyday iteration.
+It also writes a local update feed, so the installed copy picks the build up on
+its next launch rather than restarting under the user.
+
+The agent runtime the app runs is `bin/sweet-go`, built from the `justgo`
+checkout beside this repository by `scripts/fetch-sweet-go.sh`. Both
+`deploy-local.sh` and `build.sh` call that script, plus the Go toolchain and
+agent CLI fetchers, before they build; it rebuilds only when the justgo revision
+changed, and stamps what it built in `resources/<platform>/bin/.sweet-go-version`.
+A build therefore always carries a sweet-go matching the source beside it: no
+separate build step and no other branch is needed.
+
 ## Use
 
 A project is a folder; the sessions opened in it hold the panes. The window
