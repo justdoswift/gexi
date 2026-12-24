@@ -23,7 +23,7 @@ var updateIcon []byte
 
 // Version is what ping and info report. A var, so a build can set it with
 // -ldflags -X: scripts/deploy-local.sh gives a local deploy its own version.
-var Version = "0.0.263"
+var Version = "0.0.264"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
