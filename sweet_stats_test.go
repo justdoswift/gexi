@@ -266,3 +266,54 @@ func TestLoadSweetStatsFailureSamples(t *testing.T) {
 		t.Fatalf("last error should be retained")
 	}
 }
+// Versions must read newest-first as semantic versions, not as strings:
+// 0.0.10 sorts after 0.0.9, which string comparison gets backwards.
+func TestSweetStatsVersionsSortSemantically(t *testing.T) {
+	logs := isolateSweetStats(t)
+	writeSweetSummary(t, logs,
+		`{"type":"session_summary","trace_file":"a.jsonl","version":"0.0.9","started_at":"2026-12-23T18:20:00+08:00","task_calls":1,"task_time_ms":1000}`,
+		`{"type":"session_summary","trace_file":"b.jsonl","version":"0.0.10","started_at":"2026-12-23T18:21:00+08:00","task_calls":1,"task_time_ms":1000}`,
+		`{"type":"session_summary","trace_file":"c.jsonl","version":"0.0.61","started_at":"2026-12-23T18:22:00+08:00","task_calls":1,"task_time_ms":1000}`,
+	)
+	st := loadSweetStats()
+	if st.Err != "" {
+		t.Fatalf("loadSweetStats error: %q", st.Err)
+	}
+	var got []string
+	for _, v := range st.Versions {
+		got = append(got, v.Version)
+	}
+	want := []string{"0.0.61", "0.0.10", "0.0.9"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("Versions = %v, want %v", got, want)
+	}
+}
+
+// Each session counts under the runtime its summary names; summaries from
+// before the field existed ran under sweet-go.
+func TestSweetStatsRuntimeGroupsByName(t *testing.T) {
+	logs := isolateSweetStats(t)
+	writeSweetSummary(t, logs,
+		`{"type":"session_summary","trace_file":"a.jsonl","started_at":"2026-12-23T18:20:00+08:00","task_calls":1,"task_time_ms":1000,"runtime":"sweet-go"}`,
+		`{"type":"session_summary","trace_file":"b.jsonl","started_at":"2026-12-23T18:21:00+08:00","task_calls":1,"task_time_ms":1000}`,
+		`{"type":"session_summary","trace_file":"c.jsonl","started_at":"2026-12-23T18:22:00+08:00","task_calls":1,"task_time_ms":1000,"runtime":"bun"}`,
+	)
+	st := loadSweetStats()
+	if st.Err != "" {
+		t.Fatalf("loadSweetStats error: %q", st.Err)
+	}
+	if st.Sessions != 3 {
+		t.Fatalf("Sessions = %d, want 3", st.Sessions)
+	}
+	// sweet-go keeps the two matching sessions and the one with no runtime.
+	if got := sweetRuntimeSessions(st); got != 2 {
+		t.Fatalf("sweetRuntimeSessions = %d, want 2", got)
+	}
+	found := map[string]int{}
+	for _, r := range st.Runtimes {
+		found[r.Runtime] = r.Sessions
+	}
+	if found[sweetRuntimeSweetGo] != 2 || found["bun"] != 1 {
+		t.Fatalf("Runtimes = %+v, want sweet-go 2 and bun 1", st.Runtimes)
+	}
+}

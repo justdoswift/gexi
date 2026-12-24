@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -77,8 +78,10 @@ func (s updateNotesSource) Open(ctx context.Context, url string) (io.ReadCloser,
 }
 
 // watchLocalUpdates keeps a locally deployed build on the newest local
-// deploy: it checks the local feed every half minute and installs and
-// relaunches when one is newer, with no update window to click.
+// deploy without interrupting the running app: it checks the local feed every
+// half minute and replaces the bundle when one is newer, then stops. The new
+// version starts with the next launch, so a deploy never restarts a running
+// app in the middle of its work.
 func watchLocalUpdates() {
 	ctx := context.Background()
 	tick := time.NewTicker(30 * time.Second)
@@ -87,7 +90,7 @@ func watchLocalUpdates() {
 		up, err := mygo.Updater.Check(ctx)
 		if err == nil && up != nil {
 			if err := up.Install(ctx, nil); err == nil {
-				mygo.App.Relaunch()
+				log.Printf("gexi: installed local update %s; it takes effect at the next launch", up.Version)
 				return
 			}
 		}

@@ -233,6 +233,9 @@ type sweetApp struct {
 	turnSpeedOK    bool
 	turnUsage      sweetTurnUsage
 	toolStarts     map[string]time.Time
+	// outBytes counts the record bytes this pane has handled, so the idle
+	// sleeper can tell a hidden Sweet App is still producing output.
+	outBytes int64
 
 	// Reply timing for the speed readout: stepStart is when the current
 	// assistant reply began, firstDeltaAt the first output of any kind,
@@ -251,6 +254,10 @@ type sweetApp struct {
 	speedShownAt time.Time
 
 	draft       string
+	// pasteInsert is a cleaned paste waiting for the composer to insert it, as
+	// OnPaste runs between frames: the view does the insert with ReplaceText.
+	pasteInsert  string
+	pastePending bool
 	attachments []sweetAttachment
 	mentions    []sweetMention
 	// slashCmd is a slash command picked from the palette: it shows as a chip
@@ -2062,6 +2069,76 @@ func sweetAddAttachments(a *sweetApp, paths []string) bool {
 	return added
 }
 
+// sweetStripPasteControls removes the terminal control sequences a copy can
+// pick up from a pane: escape sequences, bracketed-paste markers and stray
+// control bytes. Text that carries none of them comes back unchanged, so an
+// ordinary paste is inserted exactly as it was copied.
+func sweetStripPasteControls(text string) (string, bool) {
+	if text == "" {
+		return text, false
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	sawEscape := false
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c == 0x1b {
+			sawEscape = true
+			i++
+			if i >= len(text) {
+				break
+			}
+			switch text[i] {
+			case '[': // CSI: parameters, then one final byte in 0x40..0x7e.
+				i++
+				for i < len(text) && (text[i] < 0x40 || text[i] > 0x7e) {
+					i++
+				}
+				if i < len(text) {
+					i++
+				}
+			case ']': // OSC: runs to BEL or the two-byte string terminator.
+				i++
+				for i < len(text) {
+					if text[i] == 0x07 {
+						i++
+						break
+					}
+					if text[i] == 0x1b && i+1 < len(text) && text[i+1] == '\\' {
+						i += 2
+						break
+					}
+					i++
+				}
+			default: // Any other escape sequence is two bytes.
+				i++
+			}
+			continue
+		}
+		// Keep the controls that mean a line or a tab; drop the rest, and
+		// the delete byte.
+		if (c < 0x20 && c != '\n' && c != '\t') || c == 0x7f {
+			sawEscape = true
+			i++
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	out := b.String()
+	// Bracketed-paste markers survive as bare text when only part of the
+	// sequence was copied. Strip them only when the paste did carry escape
+	// bytes, so text that merely spells them stays as typed.
+	if sawEscape {
+		for _, marker := range []string{"[200~", "[201~"} {
+			if strings.Contains(out, marker) {
+				out = strings.ReplaceAll(out, marker, "")
+			}
+		}
+	}
+	return out, out != text
+}
+
 // sweetPastedPaths returns the files a pasted text names, when every line is
 // an existing file path: a Finder "Copy as Pathname", or a path selected in a
 // terminal. Anything that is not such a list (a sentence, code, a URL) comes
@@ -2594,6 +2671,7 @@ func piEventTime(rec piRecord) time.Time {
 
 // handle applies one Pi record to the pane's state. Main thread.
 func (a *sweetApp) handle(rec piRecord) {
+	a.outBytes += int64(len(rec.Message))
 	switch rec.Type {
 	case "message_start":
 		var msg struct {
@@ -4074,6 +4152,18 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 								}
 							}
 						}
+						// Text copied out of a terminal can carry the escape
+						// sequences a pane printed, bracketed-paste markers among
+						// them, and inserting those leaves visible junk in the
+						// draft. Clean ones are inserted by the view instead, at
+						// the caret, so the paste still lands where it was pasted.
+						if !added {
+							if cleaned, changed := sweetStripPasteControls(text); changed {
+								a.pasteInsert = cleaned
+								a.pastePending = true
+								added = true
+							}
+						}
 						// Keep the caret in the input after any paste: a pasted file
 						// or screenshot adds an attachment row above it, and plain
 						// text pasted from another app can leave it unfocused too.
@@ -4083,6 +4173,11 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						}
 						return added
 					})
+					if a.pastePending {
+						start, end := in.TextSelection()
+						in = in.ReplaceText(start, end, a.pasteInsert)
+						a.pasteInsert, a.pastePending = "", false
+					}
 					in.OnTextKey(func(k ui.TextKey) bool {
 						if a.slashOpen && !a.modelOpen && !a.slashDismissed {
 							if q, ok := sweetSlashQuery(k.Text()); ok {

@@ -58,7 +58,8 @@ func main() {
 	local := localUpdateFeed != ""
 	if local {
 		// A local deploy updates itself from its feed on disk: a newer local
-		// build installs and relaunches on its own, without the update window.
+		// build replaces the bundle on its own, without the update window, and
+		// takes effect at the next launch rather than restarting a running app.
 		feed = localUpdateFeed
 	} else {
 		// Background checks in the manner of Sparkle; the menu item below
@@ -89,7 +90,8 @@ func main() {
 	// The check for updates runs on its own; when it finds a version, the
 	// sidebar grows a button beside the remote Macs that opens its window.
 	// A local build does not register the updater plugin: its feed updates
-	// install and relaunch on their own, without the update window.
+	// install on their own, without the update window, and wait for the next
+	// launch instead of restarting the app.
 	if !local {
 		updater.OnChange(w.noteUpdate)
 	}
