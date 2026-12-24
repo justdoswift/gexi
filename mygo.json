@@ -7,6 +7,9 @@
     "dir": "locales",
     "source": "en"
   },
+  "resourcesExclude": [
+    "fonts/*.ttf"
+  ],
   "macos": {
     "icon": "AppIcon.icon",
     "signingIdentity": "Developer ID Application: Peng Ge (6SUWJ2JVNM)",
