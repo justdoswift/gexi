@@ -229,8 +229,13 @@ func resourceSweetGroup(c *ui.Context, tk tokens, m resourceMeter) {
 
 func resourceTerminalRow(c *ui.Context, tk tokens, m resourceMeter, p resourceRow, height float32) {
 	ui.Row(c).FillWidth().Height(height).AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
-		ui.Text(c, p.title).Font(resourceMonoFont).FontSize(12).TextColor(tk.MutedForeground).
-			SingleLine().TruncateMiddle().Shrink(1).Grow(1).Tooltip(p.title)
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(1).Grow(1).Children(func() {
+			ui.Text(c, p.title).Font(resourceMonoFont).FontSize(12).TextColor(tk.MutedForeground).
+				SingleLine().TruncateMiddle().Shrink(1).Grow(1).Tooltip(resourceRowTooltip(p))
+			if p.engine != "" {
+				resourceEngineBadge(c, tk, p.engine)
+			}
+		})
 		resourceMetricCell(c, tk, formatResourceBytes(p.memoryBytes),
 			resourceMemoryRatio(p.memoryBytes, m.totalMemory), resourceMemoryCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.38)
@@ -238,6 +243,22 @@ func resourceTerminalRow(c *ui.Context, tk tokens, m resourceMeter, p resourceRo
 			resourceCPURatio(p.cpu), resourceCPUCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.30)
 	})
+}
+
+// resourceEngineBadge prints the agent runtime beside a terminal's name, so a
+// row reading 45 MB of sweet-go is distinguishable from a plain shell of the
+// same size.
+func resourceEngineBadge(c *ui.Context, tk tokens, engine string) {
+	ui.Text(c, engine).Font(resourceMonoFont).FontSize(10.5).TextColor(tk.MutedForeground.Alpha(0.72)).
+		SingleLine().Shrink(0).IgnoreInput(true)
+}
+
+// resourceRowTooltip shows the full title plus the runtime the row is running.
+func resourceRowTooltip(p resourceRow) string {
+	if p.engine == "" {
+		return p.title
+	}
+	return p.title + " · " + p.engine
 }
 
 // resourceMetricCell stacks a right-aligned reading over its 2pt ratio bar.

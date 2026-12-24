@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,9 @@ type resourceProc struct {
 	memoryBytes int64
 	cpuSec      float64
 	psCPU       float64
+	// comm is the executable ps reports, used to name the agent runtime a
+	// terminal's tree is running.
+	comm string
 }
 
 // resourceRoot names one terminal's process tree: the pane's shell pid is
@@ -45,6 +49,9 @@ type resourceRow struct {
 	memoryBytes int64
 	cpu         float64
 	procs       int
+	// engine names the agent runtime the row's tree is running (sweet-go,
+	// sweet-pi, sweet-pi-rust), empty when the tree has no agent.
+	engine string
 }
 
 // resourceMeter is one reading of the popover: the app itself, every live
@@ -114,9 +121,9 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 	// another row, and claims what it visits. Gexi's row is collected after
 	// the terminal rows, so the terminal subshells under it are not counted
 	// twice: the app row is the app and its non-terminal helpers.
-	collect := func(root int, skip map[int]bool) (memory int64, cpu float64, n int) {
+	collect := func(root int, skip map[int]bool) (memory int64, cpu float64, n int, engine string) {
 		if _, ok := byPID[root]; !ok {
-			return 0, 0, 0
+			return 0, 0, 0, ""
 		}
 		queue := []int{root}
 		seen := map[int]bool{root: true}
@@ -131,6 +138,9 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			memory += p.memoryBytes
 			cpu += cpuOf(p)
 			n++
+			if e := resourceEngine(p.comm); resourceEngineRank(e) > resourceEngineRank(engine) {
+				engine = e
+			}
 			for _, child := range children[pid] {
 				if !seen[child] && !skip[child] {
 					seen[child] = true
@@ -138,7 +148,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 				}
 			}
 		}
-		return memory, cpu, n
+		return memory, cpu, n, engine
 	}
 
 	for _, root := range roots {
@@ -148,7 +158,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if _, alive := byPID[root.pid]; !alive {
 			continue
 		}
-		memory, cpu, n := collect(root.pid, claimed)
+		memory, cpu, n, engine := collect(root.pid, claimed)
 		if n == 0 {
 			continue
 		}
@@ -157,7 +167,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			if title == "" {
 				title = locales.NewSweetApp()
 			}
-			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n})
+			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, engine: engine})
 			m.sweetMemory += memory
 			m.sweetCPU += cpu
 			continue
@@ -165,13 +175,13 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if title == "" {
 			title = "Terminal"
 		}
-		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n})
+		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, engine: engine})
 		m.termMemory += memory
 		m.termCPU += cpu
 	}
 
 	if selfPID > 0 && byPID[selfPID].pid == selfPID {
-		memory, cpu, n := collect(selfPID, claimed)
+		memory, cpu, n, _ := collect(selfPID, claimed)
 		m.gexi = resourceRow{title: "GEXI", memoryBytes: memory, cpu: cpu, procs: n}
 	}
 	m.totalMemory = m.gexi.memoryBytes + m.termMemory + m.sweetMemory
@@ -179,12 +189,44 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 	return m
 }
 
+// resourceEngine names the agent runtime a process belongs to, read from the
+// executable ps reports. The Sweet wrapper execs a versioned pi, the Go
+// harness ships as sweet-go, and the Rust harness as pi-rust; anything else
+// (a shell, a build tool) has no engine.
+func resourceEngine(comm string) string {
+	base := path.Base(strings.TrimSpace(comm))
+	switch base {
+	case "sweet-go":
+		return "sweet-go"
+	case "pi-rust", "sweet-pi-rust":
+		return "sweet-pi-rust"
+	case "pi", "sweet-pi":
+		return "sweet-pi"
+	}
+	return ""
+}
+
+// resourceEngineRank orders the runtimes so a tree that happens to hold more
+// than one (a nested launch) shows the harness that is actually doing the
+// work rather than whichever process ps listed first.
+func resourceEngineRank(engine string) int {
+	switch engine {
+	case "sweet-go":
+		return 3
+	case "sweet-pi-rust":
+		return 2
+	case "sweet-pi":
+		return 1
+	}
+	return 0
+}
+
 // readResourceProcs asks ps for every process's tree links, recent CPU and
 // cumulative CPU time, then measures physical footprint for Gexi, the live
 // terminals and their descendants. It runs off the UI thread; the ps process
 // itself is dropped so it never shows up as a child of Gexi.
 func readResourceProcs(roots []resourceRoot, selfPID int) ([]resourceProc, error) {
-	cmd := exec.Command("/bin/ps", "-axo", "pid=,ppid=,pgid=,rss=,%cpu=,cputime=")
+	cmd := exec.Command("/bin/ps", "-axo", "pid=,ppid=,pgid=,rss=,%cpu=,cputime=,comm=")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -280,8 +322,11 @@ func parseResourceProcs(out string) ([]resourceProc, error) {
 		if !ok {
 			continue
 		}
+		// comm is the last column and may itself contain spaces, so the
+		// remaining fields belong to it.
 		procs = append(procs, resourceProc{
 			pid: pid, ppid: ppid, pgid: pgid, memoryBytes: rss * 1024, cpuSec: cpu, psCPU: pct,
+			comm: strings.Join(f[6:], " "),
 		})
 	}
 	return procs, nil
