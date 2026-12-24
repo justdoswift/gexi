@@ -202,11 +202,12 @@ func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
 			args = append(args, "--session", sessionFile)
 		} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
-			args = append(args, "--session-id", sessionID)
+			args = append(args, resumeArgs(dir, sessionID)...)
 		}
 	} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
-		args = append(args, "--session-id", sessionID)
+		args = append(args, resumeArgs(dir, sessionID)...)
 	}
+
 	cmd := exec.Command(sweetGoPath(), args...)
 	cmd.Dir = dir
 	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
@@ -231,6 +232,72 @@ func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error
 	c.cmd = cmd
 	c.stderr = stderr
 	return c, nil
+}
+
+// resumeArgs picks the flag that resumes a session by id. --session-id is
+// what a new pane uses, but Pi answers an unknown id by silently starting an
+// empty conversation under it, which looks exactly like a lost session. So the
+// id is resolved against the project's session files first, by file name and
+// then by the id inside the header: older builds wrote a file whose name
+// carries a different id, and only the header matches. A miss falls back to
+// --session-id so a new pane still starts.
+func resumeArgs(dir, sessionID string) []string {
+	if path := findPiSessionFile(dir, sessionID); path != "" {
+		return []string{"--session", path}
+	}
+	return []string{"--session-id", sessionID}
+}
+
+// findPiSessionFile resolves a session id to its file in dir: a name ending in
+// _<id>.jsonl, or a file whose header line carries that id.
+func findPiSessionFile(dir, id string) string {
+	sessionsDir := piSessionsDir(dir, piAgentDir())
+	entries, err := os.ReadDir(sessionsDir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		if strings.HasSuffix(strings.TrimSuffix(e.Name(), ".jsonl"), "_"+id) {
+			return filepath.Join(sessionsDir, e.Name())
+		}
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		path := filepath.Join(sessionsDir, e.Name())
+		if piSessionHeaderID(path) == id {
+			return path
+		}
+	}
+	return ""
+}
+
+// piSessionHeaderID reads the id from a session file's first line.
+func piSessionHeaderID(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	line, err := bufio.NewReaderSize(f, 64*1024).ReadString('\n')
+	if line == "" {
+		return ""
+	}
+	if err != nil && err != io.EOF {
+		return ""
+	}
+	var header struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(line)), &header) != nil || header.Type != "session" {
+		return ""
+	}
+	return header.ID
 }
 
 // newPiClient wires a client to an already-open stream; tests use pipes.
