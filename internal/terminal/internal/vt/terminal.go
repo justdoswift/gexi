@@ -10,15 +10,15 @@ import (
 
 // Terminal is a terminal emulator backed by Blood's pkg/vt.
 type Terminal struct {
-	h          uint64
-	effects    Effects
-	mu         sync.Mutex // guards non-Blood state below
-	mouseShape int
-	pasteMode  bool
-	extraModes map[Mode]bool
-	defaults   map[Mode]bool
-	title      string
-	pwd        string
+	h             uint64
+	effects       Effects
+	mu            sync.Mutex // guards non-Blood state below
+	mouseShape    int
+	pasteMode     bool
+	extraModes    map[Mode]bool
+	defaults      map[Mode]bool
+	title         string
+	pwd           string
 	cellW         int
 	cellH         int
 	defCurStyle   CursorStyle
@@ -30,9 +30,9 @@ type Terminal struct {
 	inPrompt      bool
 	redrawActive  bool
 	promptCleared bool
-	pollBuf    []byte
-	scan       scanState
-	pastePW    string
+	pollBuf       []byte
+	scan          scanState
+	pastePW       string
 }
 
 // NewTerminal makes a terminal of cols columns and rows rows.
@@ -46,18 +46,18 @@ func NewTerminal(cols, rows int, effects Effects) (*Terminal, error) {
 		return nil, errors.New("vt: terminal creation failed")
 	}
 	t := &Terminal{
-		h:          h,
-		effects:    effects,
-		extraModes: map[Mode]bool{66: false, 67: false, 1035: false, 1036: false, 1039: false},
-		defaults:   map[Mode]bool{},
-		pollBuf:    make([]byte, 64*1024),
-		mouseShape: 8,
-		cellW:      8,
-		cellH:      16,
-		defCurStyle: CursorBlock,
-		defCurBlink: true,
-		curCurStyle: CursorBlock,
-		curCurBlink: true,
+		h:            h,
+		effects:      effects,
+		extraModes:   map[Mode]bool{66: false, 67: false, 1035: false, 1036: false, 1039: false},
+		defaults:     map[Mode]bool{},
+		pollBuf:      make([]byte, 64*1024),
+		mouseShape:   8,
+		cellW:        8,
+		cellH:        16,
+		defCurStyle:  CursorBlock,
+		defCurBlink:  true,
+		curCurStyle:  CursorBlock,
+		curCurBlink:  true,
 		curIsDefault: true,
 	}
 	return t, nil
@@ -285,8 +285,8 @@ func (t *Terminal) setCursorDECSCUSR(ps int) {
 	}
 }
 
-// filterFeed strips continuation marks Blood does not understand, rewriting them
-// to 133;B so cells keep the input semantic and the row reads as continuation.
+// filterFeed holds an incomplete escape sequence at the end of a read until
+// its remaining bytes arrive, then forwards it untouched.
 func (t *Terminal) filterFeed(p []byte) []byte {
 	if len(t.feedPending) == 0 && len(p) == 0 {
 		return nil
@@ -301,7 +301,7 @@ func (t *Terminal) filterFeed(p []byte) []byte {
 			continue
 		}
 		if i+1 >= len(b) {
-			break
+			goto hold
 		}
 		switch b[i+1] {
 		case ']':
@@ -352,10 +352,13 @@ func (t *Terminal) filterFeed(p []byte) []byte {
 			out = append(out, b[i:j+2]...)
 			i = j + 2
 		default:
-			if i+2 < len(b) && ((b[i+1] >= '(' && b[i+1] <= '/') || b[i+1] == '%' || b[i+1] == '#') {
+			if b[i+1] >= 0x20 && b[i+1] <= 0x2f {
+				if i+2 >= len(b) {
+					goto hold
+				}
 				out = append(out, b[i:i+3]...)
 				i += 3
-			} else if i+1 < len(b) {
+			} else {
 				out = append(out, b[i:i+2]...)
 				i += 2
 			}
