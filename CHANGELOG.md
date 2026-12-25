@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.267
+- 新建会话菜单只保留新建终端、Sweet App、Sweet 和 sweet-pig，移除其他 Agent 入口。
+
 ## 0.0.266
 - 资源占用面板新增“内核”和“Agent”列：显示会话使用的 pi/pig 内核与 Sweet、Claude Code 等 Agent 类型。
 - Sweet App 可选择 PiG 运行时（GEXI_SWEET_RUNTIME=pig），会话与现有 pi 独立隔离；默认仍使用 pi。
