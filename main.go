@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.271"
+const Version = "0.0.272"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -62,6 +62,10 @@ func main() {
 	// the next day. The manifest is small and served from the release's
 	// own download, so a minute costs little.
 	mygo.Use(updater.New(updater.Options{Icon: updateIcon, Interval: time.Minute}))
+	// Background checks are part of how the app keeps itself current. A
+	// stale updater.json (from an older build, or a run whose in-memory
+	// state was saved after the file changed) must not leave them off.
+	updater.SetAutomaticChecks(true)
 	// The published manifest carries every version's notes; read it through
 	// a source that keeps only the versions after this one, so updating
 	// across several releases shows what each of them changed.
