@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.0.269
+## 0.0.270
 - 资源占用面板去掉「内核」列，Agent 列统一显示 sweet、sweet-go、sweet-pig。
+- 修复 sweet-pig 窗格恢复时可能串到其他会话的问题。
 
 ## 0.0.268
 - 新建会话菜单新增 sweet-go，并支持从终端直接打开 sweet-go。
