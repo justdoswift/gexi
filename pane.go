@@ -866,10 +866,15 @@ func (p *pane) sweetRuntimeKind() agentKind {
 		// "sweet-go" directory, so match the command word too.
 		if raw, ok := rawCommand(command); ok {
 			switch agentCommandName(raw) {
+			case "sweet-bolt":
+				return agentSweetBolt
 			case "sweet-go":
 				return agentSweetGo
 			case "sweet-pig":
 				return agentSweetPig
+			}
+			if isSweetBoltArgs([]string{raw}) {
+				return agentSweetBolt
 			}
 			if isSweetGoArgs([]string{raw}) {
 				return agentSweetGo
@@ -877,6 +882,9 @@ func (p *pane) sweetRuntimeKind() agentKind {
 			if isSweetPigArgs([]string{raw}) {
 				return agentSweetPig
 			}
+		}
+		if isSweetBoltArgs(command) {
+			return agentSweetBolt
 		}
 		if isSweetGoArgs(command) {
 			return agentSweetGo
@@ -892,9 +900,10 @@ func (p *pane) sweetRuntimeKind() agentKind {
 }
 
 // sweetFamily reports whether a kind is Sweet on one of its runtimes: the
-// plain TUI, the isolated PiG runtime, or the sweet-go runtime.
+// plain TUI, the isolated PiG runtime, the sweet-go runtime, or the Pi-Bolt
+// runtime.
 func sweetFamily(k agentKind) bool {
-	return k == agentSweet || k == agentSweetPig || k == agentSweetGo
+	return k == agentSweet || k == agentSweetPig || k == agentSweetGo || k == agentSweetBolt
 }
 
 // exactSweetDetection keeps an exact session id on a detection that carries

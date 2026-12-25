@@ -329,7 +329,7 @@ func parseResourceProcs(out string) ([]resourceProc, error) {
 
 // resourceAgentDisplay folds the Sweet runtime into the agent label shown in
 // the resource panel: pi Sweet is sweet, pig Sweet is sweet-pig, and sweet-go
-// stays sweet-go. Other agent names are left as they are.
+// / sweet-bolt stay as they are. Other agent names are left as they are.
 func resourceAgentDisplay(agent, kernel string) string {
 	switch agent {
 	case agentSweet.name():
@@ -341,6 +341,8 @@ func resourceAgentDisplay(agent, kernel string) string {
 		return agentSweetPig.name()
 	case agentSweetGo.name():
 		return agentSweetGo.name()
+	case agentSweetBolt.name():
+		return agentSweetBolt.name()
 	}
 	return agent
 }

@@ -39,7 +39,7 @@ func TestSweetKind(t *testing.T) {
 
 func TestAgentKindsOnlySweetAgents(t *testing.T) {
 	got := agentKinds()
-	want := []agentKind{agentSweet, agentSweetPig, agentSweetGo}
+	want := []agentKind{agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt}
 	if !slices.Equal(got, want) {
 		t.Fatalf("agentKinds() = %v, want %v", got, want)
 	}
@@ -48,6 +48,9 @@ func TestAgentKindsOnlySweetAgents(t *testing.T) {
 	}
 	if agentSweetGo.name() != "sweet-go" {
 		t.Fatalf("sweet-go name = %q", agentSweetGo.name())
+	}
+	if agentSweetBolt.name() != "sweet-bolt" {
+		t.Fatalf("sweet-bolt name = %q", agentSweetBolt.name())
 	}
 }
 
@@ -134,6 +137,55 @@ func TestSweetGoKind(t *testing.T) {
 	}
 	if src := agentLogoSource(agentSweetGo, themeTokens(&ui.Theme{})); src == nil {
 		t.Fatal("sweet-go has no logo for the pane header")
+	}
+}
+
+func TestSweetBoltKind(t *testing.T) {
+	home := isolateSweet(t)
+	t.Setenv("SWEET_BOLT_BIN", "")
+	if k := agentNamed("sweet-bolt"); k != agentSweetBolt {
+		t.Fatalf("agentNamed(sweet-bolt) = %q, want sweet-bolt", k)
+	}
+	wrapper := filepath.Join(home, ".local", "bin", "sweet-bolt")
+	writeExecutable(t, wrapper)
+	if got := sweetBoltExecutable(); got != wrapper {
+		t.Fatalf("sweetBoltExecutable() = %q, want %q", got, wrapper)
+	}
+	launch := agentSweetBolt.launch()
+	if len(launch) < 3 || !strings.Contains(launch[2], "sweet-bolt") {
+		t.Fatalf("launch = %v, want sweet-bolt", launch)
+	}
+	if !paneRunsAgent(shellCommand("sweet-bolt")) || !paneRunsSweet(shellCommand("sweet-bolt")) {
+		t.Fatal("sweet-bolt is not treated as a Sweet agent")
+	}
+	fresh := resolveAgentCommand(shellCommand("sweet-bolt"))
+	if len(fresh.launch) < 3 || !strings.Contains(fresh.launch[2], "sweet-bolt") {
+		t.Fatalf("launch = %q, want sweet-bolt", fresh.launch)
+	}
+	if len(fresh.restore) < 3 || !strings.HasSuffix(fresh.restore[2], " --continue") {
+		t.Fatalf("restore = %q, want sweet-bolt --continue", fresh.restore)
+	}
+	if !strings.Contains(fresh.restore[2], "sweet-bolt") {
+		t.Fatalf("restore = %q, want sweet-bolt launcher", fresh.restore)
+	}
+	det := detectAgentInCandidates([]processSnapshot{
+		{pid: 2, path: "/usr/local/bin/pi", args: []string{"pi", "--mode", "rpc"}},
+		{pid: 1, path: "/usr/local/bin/sweet", args: []string{"sweet", "--pi", filepath.Join(home, ".local", "share", "sweet-bolt", "pi-bolt", "pi")}},
+	}, "/tmp")
+	if det == nil || det.Kind != agentSweetBolt {
+		t.Fatalf("detection = %+v, want sweet-bolt", det)
+	}
+	if got := kindOf(processSnapshot{path: "/usr/local/bin/sweet", args: []string{"sweet", "--pi", filepath.Join(home, ".local", "share", "sweet-bolt", "pi-bolt", "pi")}}); got != agentSweetBolt {
+		t.Fatalf("kindOf(sweet-bolt args) = %q, want sweet-bolt", got)
+	}
+	if got := resourceAgentDisplay(agentSweetBolt.name(), "pi"); got != "sweet-bolt" {
+		t.Fatalf("resourceAgentDisplay(sweet-bolt) = %q", got)
+	}
+	if agentMenuIcon(agentSweetBolt) == nil {
+		t.Fatal("the new-session menu has no mark for sweet-bolt")
+	}
+	if src := agentLogoSource(agentSweetBolt, themeTokens(&ui.Theme{})); src == nil {
+		t.Fatal("sweet-bolt has no logo for the pane header")
 	}
 }
 
