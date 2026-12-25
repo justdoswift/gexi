@@ -11,10 +11,13 @@ import (
 
 const (
 	// resourcePanelWidth follows the chosen "compact instrument" direction:
-	// wide enough for a monospace terminal name and two inline ratios.
-	resourcePanelWidth float32 = 408
+	// wide enough for a monospace terminal name, the kernel label and two
+	// inline ratios.
+	resourcePanelWidth float32 = 468
+	// resourceKernelCol names the agent kernel (pig/pi) of a session row;
 	// resourceMemoryCol and resourceCPUCol are the two right-aligned metric
 	// columns; the name column takes what is left.
+	resourceKernelCol float32 = 44
 	resourceMemoryCol float32 = 88
 	resourceCPUCol    float32 = 62
 	resourceColGap    float32 = 10
@@ -130,6 +133,8 @@ func resourceProcesses(c *ui.Context, tk tokens, m resourceMeter) {
 			AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
 			ui.Text(c, locales.ResourceProcess()).FontSize(12).TextColor(tk.MutedForeground).
 				SingleLine().Shrink(1).Grow(1)
+			ui.Text(c, locales.ResourceKernel()).FontSize(12).TextColor(tk.MutedForeground).
+				SingleLine().TextAlign(ui.End).Width(resourceKernelCol).Shrink(0)
 			ui.Text(c, locales.ResourceMemory()).FontSize(12).TextColor(tk.MutedForeground).
 				SingleLine().TextAlign(ui.End).Width(resourceMemoryCol).Shrink(0)
 			ui.Text(c, locales.ResourceCPU()).FontSize(12).TextColor(tk.MutedForeground).
@@ -139,6 +144,7 @@ func resourceProcesses(c *ui.Context, tk tokens, m resourceMeter) {
 			AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
 			ui.Text(c, m.gexi.title).FontSize(12.5).FontWeight(500).TextColor(tk.Foreground).
 				SingleLine().TruncateMiddle().Shrink(1).Grow(1)
+			ui.Box(c).Width(resourceKernelCol).Shrink(0)
 			resourceMetricCell(c, tk, formatResourceBytes(m.gexi.memoryBytes),
 				resourceMemoryRatio(m.gexi.memoryBytes, m.totalMemory), resourceMemoryCol,
 				12.5, 500, tk.Foreground, 0.72)
@@ -195,6 +201,7 @@ func resourcePaneHeaderRow(c *ui.Context, tk tokens, m resourceMeter, label stri
 					TextColor(tk.MutedForeground).SingleLine()
 			}
 		})
+		ui.Box(c).Width(resourceKernelCol).Shrink(0)
 		resourceMetricCell(c, tk, formatResourceBytes(memory),
 			resourceMemoryRatio(memory, m.totalMemory), resourceMemoryCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.38)
@@ -231,6 +238,14 @@ func resourceTerminalRow(c *ui.Context, tk tokens, m resourceMeter, p resourceRo
 	ui.Row(c).FillWidth().Height(height).AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
 		ui.Text(c, p.title).Font(resourceMonoFont).FontSize(12).TextColor(tk.MutedForeground).
 			SingleLine().TruncateMiddle().Shrink(1).Grow(1).Tooltip(p.title)
+		kernel := p.kernel
+		kernelColor := tk.Foreground.Alpha(0.78)
+		if kernel == "" {
+			kernel = "—"
+			kernelColor = tk.MutedForeground
+		}
+		ui.Text(c, kernel).Font(resourceMonoFont).FontSize(12).TextColor(kernelColor).
+			SingleLine().TextAlign(ui.End).Width(resourceKernelCol).Shrink(0)
 		resourceMetricCell(c, tk, formatResourceBytes(p.memoryBytes),
 			resourceMemoryRatio(p.memoryBytes, m.totalMemory), resourceMemoryCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.38)

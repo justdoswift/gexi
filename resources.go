@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,9 @@ type resourceProc struct {
 	memoryBytes int64
 	cpuSec      float64
 	psCPU       float64
+	// cmdline is ps's args column: the process command with its arguments,
+	// used to tell the pi and pig agent kernels apart per session row.
+	cmdline string
 }
 
 // resourceRoot names one terminal's process tree: the pane's shell pid is
@@ -45,6 +49,9 @@ type resourceRow struct {
 	memoryBytes int64
 	cpu         float64
 	procs       int
+	// kernel is the agent kernel found in the row's process tree: "pi",
+	// "pig", or "" when the row runs neither.
+	kernel string
 }
 
 // resourceMeter is one reading of the popover: the app itself, every live
@@ -114,9 +121,9 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 	// another row, and claims what it visits. Gexi's row is collected after
 	// the terminal rows, so the terminal subshells under it are not counted
 	// twice: the app row is the app and its non-terminal helpers.
-	collect := func(root int, skip map[int]bool) (memory int64, cpu float64, n int) {
+	collect := func(root int, skip map[int]bool) (memory int64, cpu float64, n int, kernel string) {
 		if _, ok := byPID[root]; !ok {
-			return 0, 0, 0
+			return 0, 0, 0, ""
 		}
 		queue := []int{root}
 		seen := map[int]bool{root: true}
@@ -131,6 +138,11 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			memory += p.memoryBytes
 			cpu += cpuOf(p)
 			n++
+			if k := resourceKernelOf(p.cmdline); k == "pig" {
+				kernel = "pig"
+			} else if k == "pi" && kernel == "" {
+				kernel = "pi"
+			}
 			for _, child := range children[pid] {
 				if !seen[child] && !skip[child] {
 					seen[child] = true
@@ -138,7 +150,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 				}
 			}
 		}
-		return memory, cpu, n
+		return memory, cpu, n, kernel
 	}
 
 	for _, root := range roots {
@@ -148,7 +160,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if _, alive := byPID[root.pid]; !alive {
 			continue
 		}
-		memory, cpu, n := collect(root.pid, claimed)
+		memory, cpu, n, kernel := collect(root.pid, claimed)
 		if n == 0 {
 			continue
 		}
@@ -157,7 +169,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			if title == "" {
 				title = locales.NewSweetApp()
 			}
-			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n})
+			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel})
 			m.sweetMemory += memory
 			m.sweetCPU += cpu
 			continue
@@ -165,13 +177,13 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if title == "" {
 			title = "Terminal"
 		}
-		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n})
+		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel})
 		m.termMemory += memory
 		m.termCPU += cpu
 	}
 
 	if selfPID > 0 && byPID[selfPID].pid == selfPID {
-		memory, cpu, n := collect(selfPID, claimed)
+		memory, cpu, n, _ := collect(selfPID, claimed)
 		m.gexi = resourceRow{title: "GEXI", memoryBytes: memory, cpu: cpu, procs: n}
 	}
 	m.totalMemory = m.gexi.memoryBytes + m.termMemory + m.sweetMemory
@@ -184,7 +196,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 // terminals and their descendants. It runs off the UI thread; the ps process
 // itself is dropped so it never shows up as a child of Gexi.
 func readResourceProcs(roots []resourceRoot, selfPID int) ([]resourceProc, error) {
-	cmd := exec.Command("/bin/ps", "-axo", "pid=,ppid=,pgid=,rss=,%cpu=,cputime=")
+	cmd := exec.Command("/bin/ps", "-axo", "pid=,ppid=,pgid=,rss=,%cpu=,cputime=,args=")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -253,15 +265,38 @@ func resourceTreePIDs(procs []resourceProc, roots []resourceRoot, selfPID int) m
 	return needed
 }
 
-// parseResourceProcs reads the fixed six-column ps output. A line that does
-// not parse is skipped: ps can list a process that exits mid-walk.
+// parseResourceProcs reads the fixed six-column ps output plus the trailing
+// args column (the command with its arguments). A line that does not parse is
+// skipped: ps can list a process that exits mid-walk.
 func parseResourceProcs(out string) ([]resourceProc, error) {
 	var procs []resourceProc
 	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 6 {
+		rest := strings.TrimLeft(line, " \t")
+		if rest == "" {
 			continue
 		}
+		var f [6]string
+		ok := true
+		start := 0
+		for i := 0; i < 6; i++ {
+			for start < len(rest) && (rest[start] == ' ' || rest[start] == '\t') {
+				start++
+			}
+			if start >= len(rest) {
+				ok = false
+				break
+			}
+			end := start
+			for end < len(rest) && rest[end] != ' ' && rest[end] != '\t' {
+				end++
+			}
+			f[i] = rest[start:end]
+			start = end
+		}
+		if !ok {
+			continue
+		}
+		cmdline := strings.TrimSpace(rest[start:])
 		pid, err := strconv.Atoi(f[0])
 		if err != nil {
 			continue
@@ -281,10 +316,36 @@ func parseResourceProcs(out string) ([]resourceProc, error) {
 			continue
 		}
 		procs = append(procs, resourceProc{
-			pid: pid, ppid: ppid, pgid: pgid, memoryBytes: rss * 1024, cpuSec: cpu, psCPU: pct,
+			pid: pid, ppid: ppid, pgid: pgid, memoryBytes: rss * 1024, cpuSec: cpu, psCPU: pct, cmdline: cmdline,
 		})
 	}
 	return procs, nil
+}
+
+// resourceKernelOf names the agent kernel a process command line runs: "pig"
+// for a PiG executable (or a Piglet binary), "pi" for Pi, "" otherwise. A
+// process tree containing both prefers pig, the outer agent kernel: a pi
+// child of a subagent or helper does not relabel a pig session.
+func resourceKernelOf(cmdline string) string {
+	found := ""
+	for _, raw := range strings.Fields(cmdline) {
+		tok := strings.Trim(raw, "\"'")
+		if tok == "" {
+			continue
+		}
+		base := filepath.Base(tok)
+		switch {
+		case base == "pig" || base == "piglet" || strings.HasPrefix(base, "piglet-") ||
+			strings.Contains(tok, "/PiG/cmd/pig") || strings.Contains(tok, "Pi-in-Go/PiG"):
+			return "pig"
+		case base == "pi" || base == "pi.mjs" || base == "pi.js" ||
+			strings.Contains(tok, "pi-coding-agent"):
+			if found == "" {
+				found = "pi"
+			}
+		}
+	}
+	return found
 }
 
 // parseResourceCPUTime reads ps's cumulative CPU time: seconds, MM:SS.cc,

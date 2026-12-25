@@ -217,26 +217,162 @@ func sweetHarnessArgs() []string {
 	return args
 }
 
-// startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
-// dir and returns a connected client.
-func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error) {
-	args := append([]string{"--mode", "rpc"}, sweetHarnessArgs()...)
+// sweetAppUsesPig reports whether the Sweet App should launch PiG instead of
+// Pi. It is opt-in so the default pi runtime is unchanged; set
+// GEXI_SWEET_RUNTIME=pig (or 1/true) to select pig.
+func sweetAppUsesPig() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEXI_SWEET_RUNTIME"))) {
+	case "pig", "1", "true":
+		return true
+	}
+	return false
+}
+
+// defaultPigRoot is where the isolated PiG runtime lives, beside (not inside)
+// the existing Sweet install and ~/.pi.
+func defaultPigRoot() string {
+	return filepath.Join(homeDir(), ".local", "share", "sweet-pig")
+}
+
+// defaultPigHome is PiG's PIG_HOME for the isolated runtime.
+func defaultPigHome() string {
+	return filepath.Join(defaultPigRoot(), "home")
+}
+
+// sweetAppPigPath is the PiG executable used when the pig runtime is selected:
+// GEXI_PIG_PATH, the isolated ~/.local/share/sweet-pig/bin/pig when present,
+// else pig on PATH.
+func sweetAppPigPath() string {
+	if p := strings.TrimSpace(os.Getenv("GEXI_PIG_PATH")); p != "" {
+		return p
+	}
+	candidate := filepath.Join(defaultPigRoot(), "bin", "pig")
+	if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+		return candidate
+	}
+	return "pig"
+}
+
+// pigHarnessArgs loads the Go extensions named by GEXI_PIG_EXTENSIONS (a
+// filepath.ListSeparator-separated list of extension directories). When unset
+// or empty it defaults to the isolated extensions installed under
+// ~/.local/share/sweet-pig/extensions. Missing directories are skipped.
+func pigHarnessArgs() []string {
+	var dirs []string
+	if raw := strings.TrimSpace(os.Getenv("GEXI_PIG_EXTENSIONS")); raw != "" {
+		dirs = filepath.SplitList(raw)
+	} else {
+		dirs = []string{
+			filepath.Join(defaultPigRoot(), "extensions", "sweet-harness"),
+			filepath.Join(defaultPigRoot(), "extensions", "pi-subagents"),
+		}
+	}
+	var args []string
+	for _, dir := range dirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			continue
+		}
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			args = append(args, "-e", dir)
+		}
+	}
+	return args
+}
+
+// envListValue returns the value of key in a KEY=VALUE environment list.
+func envListValue(env []string, key string) string {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return kv[len(prefix):]
+		}
+	}
+	return ""
+}
+
+// withEnvDefault appends key=value only when env has no non-empty key.
+func withEnvDefault(env []string, key, value string) []string {
+	if strings.TrimSpace(envListValue(env, key)) != "" {
+		return env
+	}
+	return append(env, key+"="+value)
+}
+
+// withPigEnvDefaults fills PIG_HOME, PIG_CODING_AGENT_DIR and
+// PI_CODING_AGENT_DIR for the isolated pig runtime when the caller left them
+// unset; explicit values win. PI_CODING_AGENT_DIR mirrors the pig agent dir so
+// the Go pi-subagents port finds the sweet-* agents there.
+func withPigEnvDefaults(env []string) []string {
+	pigHome := strings.TrimSpace(envListValue(env, "PIG_HOME"))
+	if pigHome == "" {
+		pigHome = defaultPigHome()
+		env = append(env, "PIG_HOME="+pigHome)
+	}
+	agentDir := strings.TrimSpace(envListValue(env, "PIG_CODING_AGENT_DIR"))
+	if agentDir == "" {
+		agentDir = filepath.Join(pigHome, "agent")
+		env = append(env, "PIG_CODING_AGENT_DIR="+agentDir)
+	}
+	return withEnvDefault(env, "PI_CODING_AGENT_DIR", agentDir)
+}
+
+// sweetAppAgentDir is Pi's agent directory for the Sweet App's sessions and
+// extensions: piAgentDir for the default pi runtime, or the isolated pig agent
+// directory when GEXI_SWEET_RUNTIME selects pig.
+func sweetAppAgentDir() string {
+	if !sweetAppUsesPig() {
+		return piAgentDir()
+	}
+	if dir := strings.TrimSpace(os.Getenv("PIG_CODING_AGENT_DIR")); dir != "" {
+		return dir
+	}
+	pigHome := strings.TrimSpace(os.Getenv("PIG_HOME"))
+	if pigHome == "" {
+		pigHome = defaultPigHome()
+	}
+	return filepath.Join(pigHome, "agent")
+}
+
+// sweetAppLaunchSpec is the executable and argument list the Sweet App uses
+// for a session. The default runtime is Pi with Sweet's TS harness; the
+// GEXI_SWEET_RUNTIME=pig opt-in swaps in PiG and its Go extension directories.
+func sweetAppLaunchSpec(sessionID, sessionFile string) (string, []string) {
+	path := sweetAppPiPath()
+	args := []string{"--mode", "rpc"}
+	if sweetAppUsesPig() {
+		path = sweetAppPigPath()
+		args = append(args, pigHarnessArgs()...)
+	} else {
+		args = append(args, sweetHarnessArgs()...)
+	}
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
 			args = append(args, "--session", sessionFile)
-		} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
-			args = append(args, "--session-id", sessionID)
+			return path, args
 		}
-	} else if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
+	}
+	if sessionID = strings.TrimSpace(sessionID); sessionID != "" {
 		args = append(args, "--session-id", sessionID)
 	}
-	cmd := exec.Command(sweetAppPiPath(), args...)
+	return path, args
+}
+
+// startPiClient launches `pi --mode rpc` with Sweet's harness extensions in
+// dir and returns a connected client.
+func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error) {
+	path, args := sweetAppLaunchSpec(sessionID, sessionFile)
+	cmd := exec.Command(path, args...)
 	cmd.Dir = dir
-	cmd.Env = append(withInteractivePath(cleanEnvironment(os.Environ())),
+	env := append(withInteractivePath(cleanEnvironment(os.Environ())),
 		"TERM=xterm-256color",
 		"COLORTERM=truecolor",
 	)
-	cmd.Env = append(cmd.Env, gexiPiEnv(paneID)...)
+	if sweetAppUsesPig() {
+		env = withPigEnvDefaults(env)
+	}
+	env = append(env, gexiPiEnv(paneID)...)
+	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

@@ -602,6 +602,7 @@
   "resourceUsage": "Resource usage",
   "resourceLive": "Every second",
   "resourceSampling": "Sampling…",
+  "resourceKernel": "Kernel",
   "resourceProcess": "Process",
   "resourceMemory": "Memory",
   "resourceCPU": "CPU",

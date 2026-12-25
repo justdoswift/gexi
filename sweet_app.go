@@ -1832,7 +1832,7 @@ func sweetSessionFileForPane(p *pane) string {
 		dirs = append(dirs, d)
 	}
 	for _, dir := range dirs {
-		sessionsDir := piSessionsDir(dir, piAgentDir())
+		sessionsDir := piSessionsDir(dir, sweetAppAgentDir())
 		entries, err := os.ReadDir(sessionsDir)
 		if err != nil {
 			continue
