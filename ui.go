@@ -1340,7 +1340,7 @@ const activityQuiet = 90 * time.Second
 // Sweet App panes park the light on their composer instead, so the panel
 // stays quiet while the turn runs.
 func (p *pane) paneBeam() bool {
-	return p.sweet == nil && p.preview == nil && p.working()
+	return p.sweet == nil && p.working()
 }
 
 // working reports whether an agent is at work in the pane: a turn its hooks
@@ -1686,8 +1686,6 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 					if p.Label != "" {
 						title = p.Label
 					}
-				} else if p.preview != nil {
-					title = p.preview.titleText()
 				} else if agent != nil && p.Label == "" {
 					title = agent.Kind.name()
 				}
@@ -1720,9 +1718,6 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 				// area and the actions.
 				kept := 2*stripPad + markW + titleW + actionsW + 4*4
 				info, hasPill := w.branchPillInfo(p)
-				if p.preview != nil {
-					hasPill = false
-				}
 				pillW := float32(0)
 				if hasPill {
 					pillW = branchPillWidth(c, info)
@@ -1756,9 +1751,6 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 				dir := p.dir()
 				_, managed := worktreePaneName(dir)
 				name := checkoutName(dir)
-				if p.preview != nil {
-					name = ""
-				}
 				// A checkout whose folder carries its branch's name says the
 				// same thing twice. The branch pill then stands for both, and
 				// its hover names the path it folded in.
@@ -1793,10 +1785,6 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 						if p.sweet != nil {
 							if src := agentLogoSource(agentSweet, tk); src != nil && showMark {
 								ui.Image(c, src).Width(13).Height(13)
-							}
-						} else if p.preview != nil {
-							if src := iconSource("monitor", colorHex(tk.MutedForeground)); src != nil && showMark {
-								ui.Image(c, src).Width(16).Height(16)
 							}
 						} else if agent != nil {
 							if src := agentLogoSource(agent.Kind, tk); src != nil && showMark {
@@ -1906,7 +1894,7 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 						// The worktree button is the pane's checkout: a local
 						// one here, and a host's pressed through it, since
 						// the checkout and its pull request are the host's.
-						if showTags && p.preview == nil {
+						if showTags {
 							if p.remote == nil {
 								w.paneWorktreeButton(c, tk, p)
 							} else {
@@ -1958,8 +1946,6 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 			if p.sweet != nil {
 				p.dormant = false
 				p.wakeErr = nil
-			} else if p.preview != nil {
-				p.dormant = false
 			} else if p.dormant {
 				w.wakePane(p)
 			}
@@ -1968,10 +1954,6 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 				// A native Sweet App pane: its conversation and composer are
 				// drawn by Gexi's own views, not a terminal grid.
 				el = w.sweetAppView(c, tk, p)
-			} else if p.preview != nil {
-				// An Open Artifacts preview: the daemon's Shell page in a
-				// native web view inside this card.
-				el = w.previewView(c, tk, p)
 			} else if p.term == nil {
 				// A pane that has no terminal yet, or one whose program
 				// would not start: the card is there and says so, rather
@@ -2034,7 +2016,7 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 			}
 			// A running pull request or merge says its stages here, in
 			// the corner, rather than in a hint that needs a hover.
-			if p.remote == nil && p.preview == nil {
+			if p.remote == nil {
 				w.worktreeCheckpoints(c, tk, p)
 			}
 			if place != paneDropNone {

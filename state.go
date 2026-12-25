@@ -136,17 +136,12 @@ func (p *pane) saved() savedPane {
 	}
 }
 
-// saved turns the split tree into the form written to disk. A preview pane
-// is left out: its view ticket is one-time and the pane is opened again by
-// the Sweet App session, so a split holding one collapses to its sibling.
+// saved turns the split tree into the form written to disk.
 func (n *splitNode) saved() savedNode {
 	if n == nil {
 		return savedNode{Type: "none"}
 	}
 	if n.isLeaf() {
-		if n.pane.preview != nil {
-			return savedNode{Type: "none"}
-		}
 		pane := n.pane.saved()
 		return savedNode{
 			Type: "leaf",

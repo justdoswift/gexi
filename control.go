@@ -413,9 +413,6 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 		}
 		out := []any{}
 		for _, pane := range panes {
-			if pane.preview != nil {
-				continue
-			}
 			out = append(out, w.paneJSON(pane))
 		}
 		return out, nil
@@ -489,15 +486,6 @@ func (w *workspace) dispatch(req controlRequest) (any, error) {
 			out["snapshot"] = base64.StdEncoding.EncodeToString(snap)
 		}
 		return out, nil
-
-	case "preview.open":
-		return w.previewOpenFromParams(p)
-
-	case "preview.event":
-		return w.previewEventFromParams(p)
-
-	case "preview.origins":
-		return w.previewOriginsFromParams(p)
 
 	case "pane.send":
 		pane, err := w.resolvePane(str(p, "pane"))

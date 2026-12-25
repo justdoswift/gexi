@@ -12,11 +12,6 @@
     "signingIdentity": "Developer ID Application: Peng Ge (6SUWJ2JVNM)",
     "notarize": {
       "keychainProfile": "justwrite-notary"
-    },
-    "infoPlist": {
-      "NSAppTransportSecurity": {
-        "NSAllowsArbitraryLoadsInWebContent": true
-      }
     }
   },
   "updates": {

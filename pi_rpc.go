@@ -150,9 +150,6 @@ var sweetHarnessFiles = []string{
 	"computer-use.ts",
 	"deepseek-reasoning.ts",
 	"ego-browser.ts",
-	"fusion.ts",
-	"open-artifacts.ts",
-	"plan-f.ts",
 	"session-tree.ts",
 	"subagents.ts",
 	"sweet-checklist.ts",
@@ -161,7 +158,22 @@ var sweetHarnessFiles = []string{
 	"sweet-identity.ts",
 	"sweet-problem-solving.ts",
 	"sweet-progress.ts",
+	"sweet-reasoning.ts",
+	"sweet-stream-retry.ts",
 	"sweet-tools.ts",
+}
+
+// gexiPiEnv is the Gexi context handed to a Sweet App Pi child: its pane id
+// and the control socket.
+func gexiPiEnv(paneID string) []string {
+	var env []string
+	if sock := socketPath(); sock != "" {
+		env = append(env, "GEXI_SOCKET="+sock)
+	}
+	if paneID != "" {
+		env = append(env, "GEXI_PANE="+paneID)
+	}
+	return env
 }
 
 // sweetCuaDriverOnPath reports whether Pi will find cua-driver with the PATH
