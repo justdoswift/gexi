@@ -137,6 +137,7 @@ func main() {
 			BackgroundColor: w.mainBackground(),
 		})
 		w.win = win
+		w.syncDockBadge()
 		win.OnShow(func() {
 			// A window on screen no longer naps, so the hold is not needed.
 			w.releaseKeepRunning()
