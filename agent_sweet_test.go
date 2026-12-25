@@ -37,14 +37,17 @@ func TestSweetKind(t *testing.T) {
 	}
 }
 
-func TestAgentKindsOnlySweetAndSweetPig(t *testing.T) {
+func TestAgentKindsOnlySweetAgents(t *testing.T) {
 	got := agentKinds()
-	want := []agentKind{agentSweet, agentSweetPig}
+	want := []agentKind{agentSweet, agentSweetPig, agentSweetGo}
 	if !slices.Equal(got, want) {
 		t.Fatalf("agentKinds() = %v, want %v", got, want)
 	}
 	if agentSweetPig.name() != "sweet-pig" {
 		t.Fatalf("sweet-pig name = %q", agentSweetPig.name())
+	}
+	if agentSweetGo.name() != "sweet-go" {
+		t.Fatalf("sweet-go name = %q", agentSweetGo.name())
 	}
 }
 
@@ -88,6 +91,49 @@ func TestSweetPigKind(t *testing.T) {
 	}
 	if src := agentLogoSource(agentSweetPig, themeTokens(&ui.Theme{})); src == nil {
 		t.Fatal("sweet-pig has no logo for the pane header")
+	}
+}
+
+func TestSweetGoKind(t *testing.T) {
+	home := isolateSweet(t)
+	t.Setenv("SWEET_GO_BIN", "")
+	if k := agentNamed("sweet-go"); k != agentSweetGo {
+		t.Fatalf("agentNamed(sweet-go) = %q, want sweet-go", k)
+	}
+	wrapper := filepath.Join(home, ".local", "bin", "sweet-go")
+	writeExecutable(t, wrapper)
+	if got := sweetGoExecutable(); got != wrapper {
+		t.Fatalf("sweetGoExecutable() = %q, want %q", got, wrapper)
+	}
+	launch := agentSweetGo.launch()
+	if len(launch) < 3 || !strings.Contains(launch[2], "sweet-go") {
+		t.Fatalf("launch = %v, want sweet-go", launch)
+	}
+	if !paneRunsAgent(shellCommand("sweet-go")) || !paneRunsSweet(shellCommand("sweet-go")) {
+		t.Fatal("sweet-go is not treated as a Sweet agent")
+	}
+	fresh := resolveAgentCommand(shellCommand("sweet-go"))
+	if len(fresh.launch) < 3 || !strings.Contains(fresh.launch[2], "sweet-go") {
+		t.Fatalf("launch = %q, want sweet-go", fresh.launch)
+	}
+	if len(fresh.restore) < 3 || !strings.HasSuffix(fresh.restore[2], " --continue") {
+		t.Fatalf("restore = %q, want sweet-go --continue", fresh.restore)
+	}
+	if !strings.Contains(fresh.restore[2], "sweet-go") {
+		t.Fatalf("restore = %q, want sweet-go launcher", fresh.restore)
+	}
+	det := detectAgentInCandidates([]processSnapshot{
+		{pid: 2, path: "/usr/local/bin/pig", args: []string{"pig", "--mode", "rpc"}},
+		{pid: 1, path: "/usr/local/bin/sweet", args: []string{"sweet", "--pi", filepath.Join(home, ".local", "share", "sweet-go", "bin", "sweet-go"), "--no-harness"}},
+	}, "/tmp")
+	if det == nil || det.Kind != agentSweetGo {
+		t.Fatalf("detection = %+v, want sweet-go", det)
+	}
+	if agentMenuIcon(agentSweetGo) == nil {
+		t.Fatal("the new-session menu has no mark for sweet-go")
+	}
+	if src := agentLogoSource(agentSweetGo, themeTokens(&ui.Theme{})); src == nil {
+		t.Fatal("sweet-go has no logo for the pane header")
 	}
 }
 

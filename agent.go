@@ -29,6 +29,7 @@ const (
 	agentPi       agentKind = "pi"
 	agentSweet    agentKind = "sweet"
 	agentSweetPig agentKind = "sweet-pig"
+	agentSweetGo  agentKind = "sweet-go"
 	agentAmp      agentKind = "amp"
 	agentDim      agentKind = "dim"
 )
@@ -40,10 +41,10 @@ type agentDetection struct {
 }
 
 // agentKinds is the agents the new-session menu offers, in the order a new
-// worktree session starts them. Only Sweet and its isolated PiG runtime are
-// offered; the other kinds stay detectable for existing panes.
+// worktree session starts them. Sweet, its isolated PiG runtime and the Go
+// runtime are offered; the other kinds stay detectable for existing panes.
 func agentKinds() []agentKind {
-	return []agentKind{agentSweet, agentSweetPig}
+	return []agentKind{agentSweet, agentSweetPig, agentSweetGo}
 }
 
 // name is the agent's product name. Chrome shows it instead of the terminal
@@ -70,6 +71,8 @@ func (k agentKind) name() string {
 		return "Sweet"
 	case agentSweetPig:
 		return "sweet-pig"
+	case agentSweetGo:
+		return "sweet-go"
 	case agentAmp:
 		return "Amp"
 	case agentDim:
@@ -91,6 +94,8 @@ func (k agentKind) launch() []string {
 		return shellCommand(sweetLaunchRaw())
 	case agentSweetPig:
 		return shellCommand(sweetPigLaunchRaw())
+	case agentSweetGo:
+		return shellCommand(sweetGoLaunchRaw())
 	case agentClaude, agentCodex, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentAmp:
 		return shellCommand(string(k))
 	}
@@ -112,6 +117,8 @@ func (k agentKind) resume(session string) []string {
 		return shellCommand(sweetLaunchRaw() + " --session " + shellQuote(session))
 	case agentSweetPig:
 		return shellCommand(sweetPigLaunchRaw() + " --session " + shellQuote(session))
+	case agentSweetGo:
+		return shellCommand(sweetGoLaunchRaw() + " --session " + shellQuote(session))
 	case agentDim:
 		return shellCommand(dimResumeCommand(session))
 	}
@@ -143,6 +150,8 @@ func resolveAgentCommand(command []string) resolvedCommand {
 		return resolveSweet(raw, command)
 	case "sweet-pig":
 		return resolveSweetPig(raw, command)
+	case "sweet-go":
+		return resolveSweetGo(raw, command)
 	case "amp":
 		return resolveAmp(raw, command)
 	case "droid":
@@ -429,6 +438,57 @@ func resolveSweetPig(raw string, command []string) resolvedCommand {
 	return resolvedCommand{replaceRaw(raw, command), replaceRaw(restore, command)}
 }
 
+// sweetGoExecutable finds the Sweet TUI launcher for the sweet-go runtime:
+// SWEET_GO_BIN when set, ~/.local/bin/sweet-go, then the bare name on PATH.
+// The RPC runtime itself lives at ~/.local/share/sweet-go/bin/sweet-go.
+func sweetGoExecutable() string {
+	if path := strings.TrimSpace(os.Getenv("SWEET_GO_BIN")); path != "" {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err == nil && home != "" {
+		if path := sweetAt(filepath.Join(home, ".local", "bin", "sweet-go")); path != "" {
+			return path
+		}
+	}
+	return "sweet-go"
+}
+
+func sweetGoLaunchRaw() string {
+	if path := sweetGoExecutable(); path != "sweet-go" {
+		return shellQuote(path)
+	}
+	return "sweet-go"
+}
+
+func sweetGoRestoreCommand(raw string) string {
+	install := sweetGoExecutable()
+	if install == "sweet-go" {
+		return raw
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "sweet-go" {
+		return shellQuote(install)
+	}
+	if strings.HasPrefix(trimmed, "sweet-go ") || strings.HasPrefix(trimmed, "sweet-go\t") {
+		return shellQuote(install) + trimmed[len("sweet-go"):]
+	}
+	return raw
+}
+
+// resolveSweetGo starts Sweet on the sweet-go runtime and restores the newest
+// conversation in the pane's directory with --continue.
+func resolveSweetGo(raw string, command []string) resolvedCommand {
+	raw = sweetGoRestoreCommand(raw)
+	for _, token := range strings.Fields(raw) {
+		if token == "--continue" || token == "-c" || token == "--session" || strings.HasPrefix(token, "--session=") {
+			return resolvedCommand{replaceRaw(raw, command), replaceRaw(raw, command)}
+		}
+	}
+	restore := strings.TrimSpace(raw + " --continue")
+	return resolvedCommand{replaceRaw(raw, command), replaceRaw(restore, command)}
+}
+
 // resolveAmp starts Amp as the user typed it and restores the newest thread
 // in the pane's directory. Amp has no launch flag that names a new thread, so
 // the exact id arrives later from gexi's plugin and replaces this fallback.
@@ -467,10 +527,12 @@ func agentFromResume(command []string) *agentDetection {
 		return nil
 	}
 	name := agentCommandName(raw)
-	if name == "sweet" || name == "sweet-pig" {
+	if name == "sweet" || name == "sweet-pig" || name == "sweet-go" {
 		kind := agentSweet
 		if name == "sweet-pig" {
 			kind = agentSweetPig
+		} else if name == "sweet-go" {
+			kind = agentSweetGo
 		}
 		fields := strings.Fields(raw)
 		for i, field := range fields {
@@ -607,7 +669,7 @@ func paneRunsSweet(command []string) bool {
 		return false
 	}
 	name := agentCommandName(raw)
-	return name == "sweet" || name == "sweet-pig"
+	return name == "sweet" || name == "sweet-pig" || name == "sweet-go"
 }
 
 // stopAgentGroup ends the process group an agent runs in, so git can move
@@ -790,6 +852,8 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 			return &agentDetection{Kind: agentSweet, Resume: shellCommand(sweetLaunchRaw() + " --continue")}
 		case agentSweetPig:
 			return &agentDetection{Kind: agentSweetPig, Resume: shellCommand(sweetPigLaunchRaw() + " --continue")}
+		case agentSweetGo:
+			return &agentDetection{Kind: agentSweetGo, Resume: shellCommand(sweetGoLaunchRaw() + " --continue")}
 		}
 	}
 	for _, proc := range candidates {
@@ -826,7 +890,7 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 			// --continue so a restored conversation takes its first message
 			// with its input events intact (see piResumeCommand).
 			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand(fallbackCWD))}
-		case agentSweet:
+		case agentSweet, agentSweetPig, agentSweetGo:
 			// Already handled above, ahead of the Pi child it runs.
 			continue
 		case agentAmp:
@@ -856,6 +920,9 @@ func kindOf(proc processSnapshot) agentKind {
 		if kind == agentSweet && isSweetPigArgs(proc.args) {
 			return agentSweetPig
 		}
+		if kind == agentSweet && isSweetGoArgs(proc.args) {
+			return agentSweetGo
+		}
 		return kind
 	}
 	// A launcher or symlink may sit in front of the real binary (omp, for
@@ -864,6 +931,9 @@ func kindOf(proc processSnapshot) agentKind {
 		if kind := agentNamed(filepath.Base(proc.args[0])); kind != "" {
 			if kind == agentSweet && isSweetPigArgs(proc.args) {
 				return agentSweetPig
+			}
+			if kind == agentSweet && isSweetGoArgs(proc.args) {
+				return agentSweetGo
 			}
 			return kind
 		}
@@ -882,6 +952,9 @@ func kindOf(proc processSnapshot) agentKind {
 	if isSweetPigArgs(proc.args) {
 		return agentSweetPig
 	}
+	if isSweetGoArgs(proc.args) {
+		return agentSweetGo
+	}
 	return ""
 }
 
@@ -895,6 +968,17 @@ func isSweetPigArgs(args []string) bool {
 			return true
 		}
 		if strings.Contains(filepath.ToSlash(arg), "/sweet-pig/") {
+			return true
+		}
+	}
+	return false
+}
+
+// isSweetGoArgs reports whether a process is Sweet launched on the sweet-go
+// runtime (--pi .../sweet-go) or the sweet-go runtime binary itself.
+func isSweetGoArgs(args []string) bool {
+	for _, arg := range args {
+		if filepath.Base(arg) == "sweet-go" || strings.Contains(filepath.ToSlash(arg), "/sweet-go/") {
 			return true
 		}
 	}
@@ -964,6 +1048,8 @@ func agentNamed(name string) agentKind {
 		return agentPerch
 	case name == "pi":
 		return agentPi
+	case name == "sweet-go":
+		return agentSweetGo
 	case name == "sweet-pig":
 		return agentSweetPig
 	case name == "sweet":

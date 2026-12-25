@@ -90,7 +90,7 @@ const perchBrand = "#3f7a5a"
 // viewBoxes, so the mark is centred on its ink and scaled to one target: a
 // full-bleed square and a thin glyph then read as the same size in a row.
 func agentLogoSource(kind agentKind, tk tokens) ui.ImageSource {
-	if kind == agentSweet || kind == agentSweetPig {
+	if kind == agentSweet || kind == agentSweetPig || kind == agentSweetGo {
 		// Sweet's mark is its Prism Swirl Lollipop app icon, which carries
 		// its own obsidian tile and rainbow rim; keep it in full colour.
 		if v, ok := iconCache.Load("brand:sweet"); ok {
@@ -153,7 +153,7 @@ func agentMenuIcon(kind agentKind) *mygo.MenuIcon {
 	if v, ok := menuIconCache.Load(key); ok {
 		return v.(*mygo.MenuIcon)
 	}
-	if kind == agentSweet || kind == agentSweetPig {
+	if kind == agentSweet || kind == agentSweetPig || kind == agentSweetGo {
 		raw, err := iconFiles.ReadFile("icons/sweet.png")
 		if err != nil {
 			return nil

@@ -216,7 +216,7 @@ func foregroundAgentKind(pgid int) agentKind {
 	var found agentKind
 	for _, proc := range snapshotsInGroup(pgid) {
 		kind := kindOf(proc)
-		if kind == agentSweet || kind == agentSweetPig {
+		if kind == agentSweet || kind == agentSweetPig || kind == agentSweetGo {
 			return kind
 		}
 		if kind != "" && found == "" {
