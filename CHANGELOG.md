@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.266
+- 资源占用面板新增“内核”和“Agent”列：显示会话使用的 pi/pig 内核与 Sweet、Claude Code 等 Agent 类型。
+- Sweet App 可选择 PiG 运行时（GEXI_SWEET_RUNTIME=pig），会话与现有 pi 独立隔离；默认仍使用 pi。
+- 移除 Open Artifacts 预览，不再依赖 WebKit。
+
 ## 0.0.265
 - 恢复 0.0.263 的终端与运行时：不再使用 Blood 重写引擎，也不再随包携带 sweet-go。
 
