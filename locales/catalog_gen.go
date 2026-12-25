@@ -6136,6 +6136,26 @@ func (msgs Messages) ResourceSampling() string {
 	return Catalog.Format(msgs.locale, "resourceSampling", nil)
 }
 
+// ResourceAgent says "Agent"
+// in the language the app shows.
+func ResourceAgent() string { return In(i18n.Locale()).ResourceAgent() }
+
+// ResourceAgent says "Agent"
+// in the language of msgs.
+func (msgs Messages) ResourceAgent() string {
+	return Catalog.Format(msgs.locale, "resourceAgent", nil)
+}
+
+// ResourceKernel says "Kernel"
+// in the language the app shows.
+func ResourceKernel() string { return In(i18n.Locale()).ResourceKernel() }
+
+// ResourceKernel says "Kernel"
+// in the language of msgs.
+func (msgs Messages) ResourceKernel() string {
+	return Catalog.Format(msgs.locale, "resourceKernel", nil)
+}
+
 // ResourceProcess says "Process"
 // in the language the app shows.
 func ResourceProcess() string { return In(i18n.Locale()).ResourceProcess() }
