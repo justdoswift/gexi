@@ -37,6 +37,60 @@ func TestSweetKind(t *testing.T) {
 	}
 }
 
+func TestAgentKindsOnlySweetAndSweetPig(t *testing.T) {
+	got := agentKinds()
+	want := []agentKind{agentSweet, agentSweetPig}
+	if !slices.Equal(got, want) {
+		t.Fatalf("agentKinds() = %v, want %v", got, want)
+	}
+	if agentSweetPig.name() != "sweet-pig" {
+		t.Fatalf("sweet-pig name = %q", agentSweetPig.name())
+	}
+}
+
+func TestSweetPigKind(t *testing.T) {
+	home := isolateSweet(t)
+	t.Setenv("SWEET_PIG_BIN", "")
+	if k := agentNamed("sweet-pig"); k != agentSweetPig {
+		t.Fatalf("agentNamed(sweet-pig) = %q, want sweet-pig", k)
+	}
+	wrapper := filepath.Join(home, ".local", "share", "sweet-pig", "bin", "sweet-pig")
+	writeExecutable(t, wrapper)
+	if got := sweetPigExecutable(); got != wrapper {
+		t.Fatalf("sweetPigExecutable() = %q, want %q", got, wrapper)
+	}
+	launch := agentSweetPig.launch()
+	if len(launch) < 3 || !strings.Contains(launch[2], "sweet-pig") {
+		t.Fatalf("launch = %v, want sweet-pig", launch)
+	}
+	if !paneRunsAgent(shellCommand("sweet-pig")) || !paneRunsSweet(shellCommand("sweet-pig")) {
+		t.Fatal("sweet-pig is not treated as a Sweet agent")
+	}
+	fresh := resolveAgentCommand(shellCommand("sweet-pig"))
+	if len(fresh.launch) < 3 || !strings.Contains(fresh.launch[2], "sweet-pig") {
+		t.Fatalf("launch = %q, want sweet-pig", fresh.launch)
+	}
+	if len(fresh.restore) < 3 || !strings.HasSuffix(fresh.restore[2], " --continue") {
+		t.Fatalf("restore = %q, want sweet-pig --continue", fresh.restore)
+	}
+	if !strings.Contains(fresh.restore[2], "sweet-pig") {
+		t.Fatalf("restore = %q, want sweet-pig launcher", fresh.restore)
+	}
+	det := detectAgentInCandidates([]processSnapshot{
+		{pid: 2, path: "/usr/local/bin/pig", args: []string{"pig", "--mode", "rpc"}},
+		{pid: 1, path: "/usr/local/bin/sweet", args: []string{"sweet", "--pi", filepath.Join(home, ".local", "share", "sweet-pig", "bin", "pig-sweet"), "--no-harness"}},
+	}, "/tmp")
+	if det == nil || det.Kind != agentSweetPig {
+		t.Fatalf("detection = %+v, want sweet-pig", det)
+	}
+	if agentMenuIcon(agentSweetPig) == nil {
+		t.Fatal("the new-session menu has no mark for sweet-pig")
+	}
+	if src := agentLogoSource(agentSweetPig, themeTokens(&ui.Theme{})); src == nil {
+		t.Fatal("sweet-pig has no logo for the pane header")
+	}
+}
+
 func TestSweetMarkIsBrandIcon(t *testing.T) {
 	raw, err := iconFiles.ReadFile("icons/sweet.png")
 	if err != nil {
