@@ -979,6 +979,9 @@ func (p *pane) applyAgentScan(det *agentDetection, launch uint64) bool {
 // its thread id through gexi's plugin, so the pane can come back to that
 // exact thread rather than the newest one in the directory.
 func (p *pane) adoptSession(kind agentKind, session string) {
+	if owner := sweetSessionOwner(kind, session); owner != "" {
+		kind = owner
+	}
 	resume := kind.resume(session)
 	if len(resume) == 0 {
 		return

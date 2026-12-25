@@ -155,19 +155,156 @@ func resolveAgentCommand(command []string) resolvedCommand {
 	case "pi":
 		return resolvePi(raw, command)
 	case "sweet":
-		return resolveSweet(raw, command)
+		return resolveSweetSessionOwner(resolveSweet(raw, command))
 	case "sweet-pig":
-		return resolveSweetPig(raw, command)
+		return resolveSweetSessionOwner(resolveSweetPig(raw, command))
 	case "sweet-go":
-		return resolveSweetGo(raw, command)
+		return resolveSweetSessionOwner(resolveSweetGo(raw, command))
 	case "sweet-bolt":
-		return resolveSweetBolt(raw, command)
+		return resolveSweetSessionOwner(resolveSweetBolt(raw, command))
 	case "amp":
 		return resolveAmp(raw, command)
 	case "droid":
 		return resolveDroid(raw, command)
 	}
 	return resolvedCommand{command, command}
+}
+
+// sweetPigAgentDir is where the isolated sweet-pig runtime keeps its Pi
+// agent state (settings, auth and sessions).
+func sweetPigAgentDir() string {
+	if home := strings.TrimSpace(os.Getenv("SWEET_PIG_HOME")); home != "" {
+		return filepath.Join(home, "home", "agent")
+	}
+	return filepath.Join(homeDir(), ".local", "share", "sweet-pig", "home", "agent")
+}
+
+// sessionIDInStore reports whether a session with this id exists under the
+// agent directory's sessions tree.
+func sessionIDInStore(id, agentDir string) bool {
+	if id == "" || agentDir == "" {
+		return false
+	}
+	found := false
+	_ = filepath.WalkDir(filepath.Join(agentDir, "sessions"), func(p string, d os.DirEntry, err error) error {
+		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if name == id+".jsonl" || strings.HasSuffix(name, "_"+id+".jsonl") {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
+// sweetSessionOwner picks the runtime whose session store actually holds the
+// conversation. sweet-pig has its own store; sweet, sweet-go and sweet-bolt
+// share Pi's. It returns "" when the pane's current runtime already owns the
+// session or when no store knows it.
+func sweetSessionOwner(kind agentKind, id string) agentKind {
+	id = strings.TrimSpace(id)
+	if id == "" || !sweetFamily(kind) {
+		return ""
+	}
+	if kind == agentSweetPig {
+		if sessionIDInStore(id, sweetPigAgentDir()) {
+			return ""
+		}
+		if sessionIDInStore(id, piAgentDir()) {
+			return agentSweet
+		}
+		return ""
+	}
+	if sessionIDInStore(id, piAgentDir()) {
+		return ""
+	}
+	if sessionIDInStore(id, sweetPigAgentDir()) {
+		return agentSweetPig
+	}
+	return ""
+}
+
+func sweetLauncherFor(kind agentKind) string {
+	switch kind {
+	case agentSweetPig:
+		return sweetPigLaunchRaw()
+	case agentSweetGo:
+		return sweetGoLaunchRaw()
+	case agentSweetBolt:
+		return sweetBoltLaunchRaw()
+	}
+	return sweetLaunchRaw()
+}
+
+// replaceFirstWord swaps the launcher word of a raw shell command, keeping
+// the rest of the line (session id, model flags) intact.
+func replaceFirstWord(raw, word string) string {
+	s := strings.TrimSpace(raw)
+	i := 0
+	switch {
+	case strings.HasPrefix(s, "'"):
+		i = 1
+		for i < len(s) {
+			if s[i] == '\'' {
+				if strings.HasPrefix(s[i:], `'\''`) {
+					i += 4
+					continue
+				}
+				i++
+				break
+			}
+			i++
+		}
+	case strings.HasPrefix(s, `"`):
+		i = 1
+		for i < len(s) {
+			if s[i] == '\\' && i+1 < len(s) {
+				i += 2
+				continue
+			}
+			if s[i] == '"' {
+				i++
+				break
+			}
+			i++
+		}
+	default:
+		for i < len(s) && s[i] != ' ' && s[i] != '\t' {
+			i++
+		}
+	}
+	rest := strings.TrimLeft(s[i:], " \t")
+	if rest == "" {
+		return word
+	}
+	return word + " " + rest
+}
+
+// resolveSweetSessionOwner corrects a saved Sweet-family restore command whose
+// session id lives in another runtime's store, so a pane saved as plain sweet
+// with a sweet-pig conversation reopens on sweet-pig instead of failing.
+func resolveSweetSessionOwner(res resolvedCommand) resolvedCommand {
+	fix := func(cmd []string) []string {
+		raw, ok := rawCommand(cmd)
+		if !ok {
+			return cmd
+		}
+		det := agentFromResume([]string{raw})
+		if det == nil || det.SessionID == "" || !sweetFamily(det.Kind) {
+			return cmd
+		}
+		owner := sweetSessionOwner(det.Kind, det.SessionID)
+		if owner == "" {
+			return cmd
+		}
+		return replaceRaw(replaceFirstWord(raw, sweetLauncherFor(owner)), cmd)
+	}
+	res.launch = fix(res.launch)
+	res.restore = fix(res.restore)
+	return res
 }
 
 // withShellFallback keeps a pane alive after the agent it runs exits: the raw
