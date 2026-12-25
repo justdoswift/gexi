@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.273
+- 恢复窗格时按会话实际所属的 sweet / sweet-pig / sweet-go / sweet-bolt 自动选择启动器。
+- 修复 sweet-pig 会话被保存成普通 sweet 后恢复失败的问题。
+
 ## 0.0.272
 - 修复自动检查更新可能被旧状态关闭、长时间检测不到新版本的问题。
 
