@@ -327,6 +327,24 @@ func parseResourceProcs(out string) ([]resourceProc, error) {
 	return procs, nil
 }
 
+// resourceAgentDisplay folds the Sweet runtime into the agent label shown in
+// the resource panel: pi Sweet is sweet, pig Sweet is sweet-pig, and sweet-go
+// stays sweet-go. Other agent names are left as they are.
+func resourceAgentDisplay(agent, kernel string) string {
+	switch agent {
+	case agentSweet.name():
+		if kernel == "pig" {
+			return agentSweetPig.name()
+		}
+		return "sweet"
+	case agentSweetPig.name():
+		return agentSweetPig.name()
+	case agentSweetGo.name():
+		return agentSweetGo.name()
+	}
+	return agent
+}
+
 // resourceKernelOf names the agent kernel a process command line runs: "pig"
 // for a PiG executable (or a Piglet binary), "pi" for Pi, "" otherwise. A
 // process tree containing both prefers pig, the outer agent kernel: a pi

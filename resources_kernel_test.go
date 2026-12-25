@@ -41,6 +41,25 @@ func TestParseResourceProcsKeepsArgs(t *testing.T) {
 	}
 }
 
+func TestResourceAgentDisplay(t *testing.T) {
+	cases := []struct {
+		agent, kernel, want string
+	}{
+		{"Sweet", "pi", "sweet"},
+		{"Sweet", "pig", "sweet-pig"},
+		{"Sweet", "", "sweet"},
+		{"sweet-pig", "pig", "sweet-pig"},
+		{"sweet-go", "", "sweet-go"},
+		{"Claude Code", "pi", "Claude Code"},
+		{"", "", ""},
+	}
+	for _, c := range cases {
+		if got := resourceAgentDisplay(c.agent, c.kernel); got != c.want {
+			t.Errorf("resourceAgentDisplay(%q, %q) = %q, want %q", c.agent, c.kernel, got, c.want)
+		}
+	}
+}
+
 func TestResourceMeterKernelColumn(t *testing.T) {
 	procs := []resourceProc{
 		{pid: 10, ppid: 1, memoryBytes: 1 << 20, cmdline: "/Applications/Gexi.app/Contents/MacOS/gexi"},

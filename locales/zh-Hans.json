@@ -593,7 +593,6 @@
   "resourceLive": "每秒",
   "resourceSampling": "正在采样…",
   "resourceAgent": "Agent",
-  "resourceKernel": "内核",
   "resourceProcess": "进程",
   "resourceMemory": "内存",
   "resourceCPU": "CPU",

@@ -602,7 +602,6 @@
   "resourceLive": "Every second",
   "resourceSampling": "Sampling…",
   "resourceAgent": "Agent",
-  "resourceKernel": "Kernel",
   "resourceProcess": "Process",
   "resourceMemory": "Memory",
   "resourceCPU": "CPU",
