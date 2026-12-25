@@ -89,7 +89,6 @@
   "settingsSweetInstallFailed": "Could not install Sweet: {error}",
   "settingsSweetUpdateFailed": "Could not update Sweet: {error}",
   "settingsSweetNoticeInstalled": "Installed Sweet {version}.",
-  "settingsSweetNoticeUpdated": "Updated Sweet to {version}. Restart open Sweet panes to use it.",
   "settingsSweetDownloadingPercent": "Downloading {percent}%",
   "settingsSweetStats": "Sweet activity",
   "settingsSweetStatsReadFailed": "Could not read Sweet's statistics: {error}",

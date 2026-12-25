@@ -944,18 +944,6 @@ func (msgs Messages) SettingsSweetNoticeInstalled(version string) string {
 	return Catalog.Format(msgs.locale, "settingsSweetNoticeInstalled", map[string]any{"version": version})
 }
 
-// SettingsSweetNoticeUpdated says "Updated Sweet to {version}. Restart open Sweet panes to use it."
-// in the language the app shows.
-func SettingsSweetNoticeUpdated(version string) string {
-	return In(i18n.Locale()).SettingsSweetNoticeUpdated(version)
-}
-
-// SettingsSweetNoticeUpdated says "Updated Sweet to {version}. Restart open Sweet panes to use it."
-// in the language of msgs.
-func (msgs Messages) SettingsSweetNoticeUpdated(version string) string {
-	return Catalog.Format(msgs.locale, "settingsSweetNoticeUpdated", map[string]any{"version": version})
-}
-
 // SettingsSweetDownloadingPercent says "Downloading {percent}%"
 // in the language the app shows.
 func SettingsSweetDownloadingPercent(percent string) string {

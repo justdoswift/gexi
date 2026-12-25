@@ -1803,7 +1803,7 @@ func (w *workspace) settingProgressView(c *ui.Context, tk tokens, title, detail,
 // control while its action runs.
 func settingProgressSlot(c *ui.Context, tk tokens, id, progress string) {
 	settingControlSlot(c, id, "progress", func() {
-		ui.Row(c).Height(28).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(24).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
 			worktreeSpinner(c, tk, progress)
 			ui.Text(c, progress).FontSize(12).TextColor(tk.MutedForeground).
 				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})

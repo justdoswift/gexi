@@ -528,12 +528,8 @@ func (w *workspace) runSweetInstall() {
 		if latest != "" {
 			w.sweetLatest = latest
 		}
-		if updated {
-			if before != "" {
-				w.sweetNotice = locales.SettingsSweetNoticeUpdated(installed)
-			} else {
-				w.sweetNotice = locales.SettingsSweetNoticeInstalled(installed)
-			}
+		if updated && before == "" {
+			w.sweetNotice = locales.SettingsSweetNoticeInstalled(installed)
 		}
 		if err != nil {
 			if before != "" {
@@ -822,7 +818,7 @@ func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
 // names the operation for assistive technology.
 func settingLoadingSlot(c *ui.Context, tk tokens, id, label string) {
 	settingControlSlot(c, id, "progress", func() {
-		ui.Row(c).Height(28).Width(24).Shrink(0).Center().Children(func() {
+		ui.Row(c).Height(24).Width(24).Shrink(0).Center().Children(func() {
 			worktreeSpinner(c, tk, label)
 		})
 	})
@@ -833,7 +829,7 @@ func settingLoadingSlot(c *ui.Context, tk tokens, id, label string) {
 func settingPercentSlot(c *ui.Context, tk tokens, id string, percent int) {
 	percent = max(0, min(percent, 100))
 	settingControlSlot(c, id, "progress", func() {
-		ui.Row(c).Height(28).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(24).Shrink(0).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, strconv.Itoa(percent)+"%").FontSize(12).TextColor(tk.MutedForeground).
 				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
 		})

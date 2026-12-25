@@ -89,7 +89,6 @@
   "settingsSweetInstallFailed": "安装 Sweet 失败：{error}",
   "settingsSweetUpdateFailed": "更新 Sweet 失败：{error}",
   "settingsSweetNoticeInstalled": "已安装 Sweet {version}。",
-  "settingsSweetNoticeUpdated": "已更新到 Sweet {version}。重新打开正在运行的 Sweet 窗格后生效。",
   "settingsSweetDownloadingPercent": "下载中 {percent}%",
   "settingsSweetStats": "Sweet 统计",
   "settingsSweetStatsReadFailed": "读取 Sweet 统计失败：{error}",
