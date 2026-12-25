@@ -1014,6 +1014,10 @@ func (w *workspace) removePaneFromLayout(p *pane) {
 			s.Root = s.Root.removing(p.ID)
 			if s.Root == nil {
 				pr.Sessions = append(pr.Sessions[:si], pr.Sessions[si+1:]...)
+				if s.unread {
+					s.unread = false
+					w.syncDockBadge()
+				}
 			}
 			return
 		}
@@ -1175,7 +1179,10 @@ func (w *workspace) setSelectedSession(id string) {
 	}
 	w.SelectedSession = id
 	if s := w.sessionByID(id); s != nil {
-		s.unread = false
+		if s.unread {
+			s.unread = false
+			w.syncDockBadge()
+		}
 		s.lastActive = now
 	}
 	// Selecting another session is also when the app stops being what the
@@ -1217,14 +1224,22 @@ func (w *workspace) restoreVisibleColdHistory() {
 }
 
 // markFinished records that p's session finished a task while the user was
-// looking at another session, so its sidebar row shows the unread dot until
-// the session is selected.
+// looking at another session, or while the app was in the background, so its
+// sidebar row shows the unread dot until the session is selected and the
+// Dock icon counts it.
 func (w *workspace) markFinished(p *pane) {
 	s := w.sessionOf(p)
-	if s == nil || w.selected() == s {
+	if s == nil {
+		return
+	}
+	if w.selected() == s && w.appActive.Load() {
+		return
+	}
+	if s.unread {
 		return
 	}
 	s.unread = true
+	w.syncDockBadge()
 }
 
 func (w *workspace) selectSession(id string) {

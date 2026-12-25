@@ -85,6 +85,7 @@ func TestFinishedSessionShowsUnreadDotUntilSelected(t *testing.T) {
 		gitGen:          map[string]int{},
 		gitInfo:         map[string]gitSummary{},
 	}
+	w.appActive.Store(true)
 	view := func(c *ui.Context) {
 		tk := themeTokens(c.Theme())
 		ui.Column(c).Fill().Padding(12).Children(func() {

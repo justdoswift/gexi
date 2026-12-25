@@ -776,6 +776,12 @@ func (w *workspace) startGitMonitor() {
 // branch pill is right the moment the app is back in front.
 func (w *workspace) appBecameActive() {
 	w.appActive.Store(true)
+	// The selected session is now on screen: a completion from the background
+	// is read, so its unread dot and Dock badge go away.
+	if s := w.selected(); s != nil && s.unread {
+		s.unread = false
+		w.syncDockBadge()
+	}
 	if w.win == nil {
 		return
 	}
