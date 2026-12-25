@@ -105,6 +105,14 @@ func (w *workspace) handleEvent(ev agentEvent) (any, error) {
 		}
 		p = resolved
 	}
+	// Sweet's TUI reports itself as "sweet" whatever runtime it runs on. The
+	// pane knows better, and telling sweet-pig, sweet-go and plain Sweet
+	// apart is what keeps a restored pane on its own exact session.
+	if p != nil && agentKind(ev.Agent) == agentSweet {
+		if actual := p.sweetRuntimeKind(); actual != "" {
+			ev.Agent = string(actual)
+		}
+	}
 
 	// A subagent only changes the pane's set of running agents: the turn it
 	// belongs to keeps its own state, because a background subagent can still

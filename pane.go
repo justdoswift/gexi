@@ -848,6 +848,70 @@ func (p *pane) applyPerchTurn(busy bool, prompt string) bool {
 	return true
 }
 
+// sweetRuntimeKind is the Sweet runtime this pane actually runs: the one
+// named by its launch command or saved restore command, else the one already
+// detected. A plain shell pane that started an agent keeps the detected kind.
+// It returns "" when nothing marks the pane as one of the Sweet runtimes.
+func (p *pane) sweetRuntimeKind() agentKind {
+	if p == nil {
+		return ""
+	}
+	for _, command := range [][]string{p.command, p.baseRestore, p.restoreCommand, p.lastAgentRestore} {
+		if len(command) == 0 {
+			continue
+		}
+		// A pane launches its agent through `shell -lc "..."`, so the
+		// launcher's name is in the raw string, not in argv[0]. The managed
+		// sweet-go wrapper lives at ~/.local/bin/sweet-go, outside any
+		// "sweet-go" directory, so match the command word too.
+		if raw, ok := rawCommand(command); ok {
+			switch agentCommandName(raw) {
+			case "sweet-go":
+				return agentSweetGo
+			case "sweet-pig":
+				return agentSweetPig
+			}
+			if isSweetGoArgs([]string{raw}) {
+				return agentSweetGo
+			}
+			if isSweetPigArgs([]string{raw}) {
+				return agentSweetPig
+			}
+		}
+		if isSweetGoArgs(command) {
+			return agentSweetGo
+		}
+		if isSweetPigArgs(command) {
+			return agentSweetPig
+		}
+	}
+	if p.agent != nil && sweetFamily(p.agent.Kind) {
+		return p.agent.Kind
+	}
+	return ""
+}
+
+// sweetFamily reports whether a kind is Sweet on one of its runtimes: the
+// plain TUI, the isolated PiG runtime, or the sweet-go runtime.
+func sweetFamily(k agentKind) bool {
+	return k == agentSweet || k == agentSweetPig || k == agentSweetGo
+}
+
+// exactSweetDetection keeps an exact session id on a detection that carries
+// none, when the pane already knew it. An event may label a sweet-pig pane as
+// plain sweet; handing the id to the detected runtime's launcher keeps the
+// conversation instead of falling back to "the newest here" (--continue).
+func exactSweetDetection(det *agentDetection, previous *agentDetection) *agentDetection {
+	if previous == nil || previous.SessionID == "" || previous.Kind == det.Kind || !sweetFamily(previous.Kind) || !sweetFamily(det.Kind) {
+		return det
+	}
+	resume := det.Kind.resume(previous.SessionID)
+	if len(resume) == 0 {
+		return det
+	}
+	return &agentDetection{Kind: det.Kind, SessionID: previous.SessionID, Resume: resume}
+}
+
 // applyAgent records a detection on the main thread and reports whether the
 // restore command changed.
 func (p *pane) applyAgent(det *agentDetection) bool {
@@ -857,13 +921,21 @@ func (p *pane) applyAgent(det *agentDetection) bool {
 			// A detection without a thread id must not throw away the exact
 			// one the plugin reported, or the one the restored command
 			// already named.
-			if p.agent != nil && p.agent.Kind == det.Kind && p.agent.SessionID != "" {
-				return false
+			if p.agent != nil && p.agent.SessionID != "" {
+				if p.agent.Kind == det.Kind {
+					return false
+				}
+				det = exactSweetDetection(det, p.agent)
 			}
-			if exact := agentFromResume(p.lastAgentRestore); exact != nil && exact.Kind == det.Kind {
-				p.agent = exact
-				p.restoreCommand = exact.Resume
-				return false
+			if det.SessionID == "" {
+				if exact := agentFromResume(p.lastAgentRestore); exact != nil {
+					if exact.Kind == det.Kind && exact.SessionID != "" {
+						p.agent = exact
+						p.restoreCommand = exact.Resume
+						return false
+					}
+					det = exactSweetDetection(det, exact)
+				}
 			}
 		}
 		if p.agent != nil && p.agent.Kind == det.Kind && p.agent.SessionID == det.SessionID {
