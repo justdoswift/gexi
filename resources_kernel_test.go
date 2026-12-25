@@ -54,10 +54,10 @@ func TestResourceMeterKernelColumn(t *testing.T) {
 		{pid: 60, ppid: 10, memoryBytes: 6 << 20, cmdline: "/tmp/pig-eval/bin/pig --mode rpc"},
 	}
 	roots := []resourceRoot{
-		{id: "t1", title: "pi session", pid: 20},
-		{id: "t2", title: "pig session", pid: 30},
+		{id: "t1", title: "pi session", pid: 20, agent: "Sweet"},
+		{id: "t2", title: "pig session", pid: 30, agent: "Claude Code"},
 		{id: "t3", title: "shell", pid: 40},
-		{id: "s1", title: "sweet app pig", pid: 60, sweet: true},
+		{id: "s1", title: "sweet app pig", pid: 60, agent: "Sweet", sweet: true},
 	}
 	m := buildResourceMeter(procs, nil, time.Second, 10, roots)
 	if len(m.panes) != 3 {
@@ -66,8 +66,11 @@ func TestResourceMeterKernelColumn(t *testing.T) {
 	if m.panes[0].kernel != "pi" || m.panes[1].kernel != "pig" || m.panes[2].kernel != "" {
 		t.Errorf("terminal kernels = %q, %q, %q; want pi, pig, empty", m.panes[0].kernel, m.panes[1].kernel, m.panes[2].kernel)
 	}
-	if len(m.sweetPanes) != 1 || m.sweetPanes[0].kernel != "pig" {
-		t.Errorf("sweet pane kernel = %+v, want pig", m.sweetPanes)
+	if m.panes[0].agent != "Sweet" || m.panes[1].agent != "Claude Code" || m.panes[2].agent != "" {
+		t.Errorf("terminal agents = %q, %q, %q; want Sweet, Claude Code, empty", m.panes[0].agent, m.panes[1].agent, m.panes[2].agent)
+	}
+	if len(m.sweetPanes) != 1 || m.sweetPanes[0].kernel != "pig" || m.sweetPanes[0].agent != "Sweet" {
+		t.Errorf("sweet pane = %+v, want pig / Sweet", m.sweetPanes)
 	}
 	if m.gexi.kernel != "" {
 		t.Errorf("GEXI row kernel = %q, want empty", m.gexi.kernel)

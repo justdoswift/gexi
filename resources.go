@@ -38,6 +38,9 @@ type resourceRoot struct {
 	id    string
 	title string
 	pid   int
+	// agent is the pane's agent product name (Sweet, Claude Code, ...), or
+	// empty when the pane has not been recognized as an agent yet.
+	agent string
 	// sweet marks a Sweet App pane's Pi child rather than a terminal shell.
 	sweet bool
 }
@@ -52,6 +55,8 @@ type resourceRow struct {
 	// kernel is the agent kernel found in the row's process tree: "pi",
 	// "pig", or "" when the row runs neither.
 	kernel string
+	// agent is the pane's agent product name (Sweet, Claude Code, ...).
+	agent string
 }
 
 // resourceMeter is one reading of the popover: the app itself, every live
@@ -169,7 +174,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			if title == "" {
 				title = locales.NewSweetApp()
 			}
-			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel})
+			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel, agent: root.agent})
 			m.sweetMemory += memory
 			m.sweetCPU += cpu
 			continue
@@ -177,7 +182,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if title == "" {
 			title = "Terminal"
 		}
-		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel})
+		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel, agent: root.agent})
 		m.termMemory += memory
 		m.termCPU += cpu
 	}
@@ -435,7 +440,7 @@ func (w *workspace) resourceRoots() []resourceRoot {
 			if r := []rune(title); len(r) > 28 {
 				title = string(r[:28]) + "…"
 			}
-			roots = append(roots, resourceRoot{id: p.ID, title: title, pid: pid, sweet: true})
+			roots = append(roots, resourceRoot{id: p.ID, title: title, pid: pid, agent: agentSweet.name(), sweet: true})
 			continue
 		}
 		if p.cmd == nil || p.cmd.Process == nil {
@@ -445,7 +450,13 @@ func (w *workspace) resourceRoots() []resourceRoot {
 		if pid <= 0 {
 			continue
 		}
-		roots = append(roots, resourceRoot{id: p.ID, title: p.title(), pid: pid})
+		agent := ""
+		if p.agent != nil && p.agent.Kind != "" {
+			agent = p.agent.Kind.name()
+		} else if p.nameKind != "" {
+			agent = p.nameKind.name()
+		}
+		roots = append(roots, resourceRoot{id: p.ID, title: p.title(), pid: pid, agent: agent})
 	}
 	return roots
 }
