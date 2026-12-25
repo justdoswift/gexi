@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.268
+- 新建会话菜单新增 sweet-go，并支持从终端直接打开 sweet-go。
+
 ## 0.0.267
 - 新建会话菜单只保留新建终端、Sweet App、Sweet 和 sweet-pig，移除其他 Agent 入口。
 
