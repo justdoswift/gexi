@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.274
+- 修复会话休眠、恢复或设为闲置后，侧边栏图标退化成终端图标的问题。
+
 ## 0.0.273
 - 恢复窗格时按会话实际所属的 sweet / sweet-pig / sweet-go / sweet-bolt 自动选择启动器。
 - 修复 sweet-pig 会话被保存成普通 sweet 后恢复失败的问题。
