@@ -16,6 +16,7 @@ func TestPiClientRoundTrip(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
 	t.Setenv("SWEET_PI", "")
+	t.Setenv("GEXI_SWEET_RUNTIME", "pi")
 
 	script := filepath.Join(t.TempDir(), "fake-pi")
 	body := `#!/bin/sh
@@ -105,6 +106,7 @@ func TestStartPiClientSessionArgs(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
 	t.Setenv("SWEET_PI", "")
+	t.Setenv("GEXI_SWEET_RUNTIME", "pi")
 
 	script := filepath.Join(t.TempDir(), "fake-pi")
 	body := `#!/bin/sh

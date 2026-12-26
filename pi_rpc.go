@@ -229,15 +229,43 @@ func sweetHarnessArgs() []string {
 	return args
 }
 
-// sweetAppUsesPig reports whether the Sweet App should launch PiG instead of
-// Pi. It is opt-in so the default pi runtime is unchanged; set
-// GEXI_SWEET_RUNTIME=pig (or 1/true) to select pig.
-func sweetAppUsesPig() bool {
+// sweetAppRuntime selects the Sweet App runtime. The default is sweet-bolt
+// (the Pi-Bolt binary); GEXI_SWEET_RUNTIME can explicitly select pi or pig.
+func sweetAppRuntime() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEXI_SWEET_RUNTIME"))) {
 	case "pig", "1", "true":
-		return true
+		return "pig"
+	case "pi", "plain", "sweet":
+		return "pi"
+	case "bolt", "pi-bolt", "pi_bolt", "pibolt", "sweet-bolt", "sweet_bolt", "sweetbolt":
+		return "bolt"
+	default:
+		return "bolt"
 	}
-	return false
+}
+
+// sweetAppUsesPig reports whether the Sweet App should launch PiG.
+func sweetAppUsesPig() bool {
+	return sweetAppRuntime() == "pig"
+}
+
+// sweetBoltPiPath is the Pi-Bolt executable for the sweet-bolt runtime.
+// SWEET_BOLT_HOME matches the sweet-bolt launcher; SWEET_BOLT_PI is an
+// explicit executable override used by tests and custom installs.
+func sweetBoltPiPath() string {
+	if p := strings.TrimSpace(os.Getenv("SWEET_BOLT_PI")); p != "" {
+		return p
+	}
+	base := strings.TrimSpace(os.Getenv("SWEET_BOLT_HOME"))
+	if base == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			base = filepath.Join(home, ".local", "share", "sweet-bolt")
+		}
+	}
+	if base == "" {
+		return "pi-bolt"
+	}
+	return filepath.Join(base, "pi-bolt", "pi")
 }
 
 // defaultPigRoot is where the isolated PiG runtime lives, beside (not inside)
@@ -347,15 +375,20 @@ func sweetAppAgentDir() string {
 }
 
 // sweetAppLaunchSpec is the executable and argument list the Sweet App uses
-// for a session. The default runtime is Pi with Sweet's TS harness; the
-// GEXI_SWEET_RUNTIME=pig opt-in swaps in PiG and its Go extension directories.
+// for a session. The default runtime is sweet-bolt (Pi-Bolt) with Sweet's TS
+// harness; GEXI_SWEET_RUNTIME=pi selects the plain Pi runtime and
+// GEXI_SWEET_RUNTIME=pig swaps in PiG and its Go extension directories.
 func sweetAppLaunchSpec(sessionID, sessionFile string) (string, []string) {
-	path := sweetAppPiPath()
+	path := sweetBoltPiPath()
 	args := []string{"--mode", "rpc"}
-	if sweetAppUsesPig() {
+	switch sweetAppRuntime() {
+	case "pig":
 		path = sweetAppPigPath()
 		args = append(args, pigHarnessArgs()...)
-	} else {
+	case "pi":
+		path = sweetAppPiPath()
+		args = append(args, sweetHarnessArgs()...)
+	default:
 		args = append(args, sweetHarnessArgs()...)
 	}
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {

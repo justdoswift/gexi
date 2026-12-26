@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestSweetAppLaunchSpecDefaultsToPi(t *testing.T) {
+func TestSweetAppLaunchSpecDefaultsToBolt(t *testing.T) {
 	home := t.TempDir()
 	harness := filepath.Join(home, "extensions")
 	if err := os.MkdirAll(harness, 0o755); err != nil {
@@ -16,15 +16,24 @@ func TestSweetAppLaunchSpecDefaultsToPi(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(harness, "sweet-harness.ts"), []byte("// x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	boltHome := t.TempDir()
+	boltPi := filepath.Join(boltHome, "pi-bolt", "pi")
+	if err := os.MkdirAll(filepath.Dir(boltPi), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(boltPi, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("SWEET_HARNESS_DIR", home)
-	t.Setenv("SWEET_PI", "/tmp/fake-pi")
+	t.Setenv("SWEET_BOLT_HOME", boltHome)
+	t.Setenv("SWEET_PI", "/tmp/should-not-be-used")
 	t.Setenv("GEXI_SWEET_RUNTIME", "")
 	t.Setenv("GEXI_PIG_PATH", "/tmp/should-not-be-used")
 	t.Setenv("GEXI_PIG_EXTENSIONS", "/tmp/nope")
 
 	path, args := sweetAppLaunchSpec("sid-1", "")
-	if path != "/tmp/fake-pi" {
-		t.Fatalf("default path = %q, want pi", path)
+	if path != boltPi {
+		t.Fatalf("default path = %q, want %q", path, boltPi)
 	}
 	if len(args) < 2 || args[0] != "--mode" || args[1] != "rpc" {
 		t.Fatalf("default args = %q", args)
@@ -37,6 +46,21 @@ func TestSweetAppLaunchSpecDefaultsToPi(t *testing.T) {
 	}
 	if slices.Contains(args, "/tmp/nope") || slices.Contains(args, "-e") && slices.Contains(args, "/tmp/nope") {
 		t.Fatalf("default args leaked pig extensions: %q", args)
+	}
+}
+
+func TestSweetAppLaunchSpecExplicitPi(t *testing.T) {
+	harness := t.TempDir()
+	t.Setenv("SWEET_HARNESS_DIR", harness)
+	t.Setenv("SWEET_PI", "/tmp/fake-pi")
+	t.Setenv("GEXI_SWEET_RUNTIME", "pi")
+
+	path, args := sweetAppLaunchSpec("sid-pi", "")
+	if path != "/tmp/fake-pi" {
+		t.Fatalf("explicit pi path = %q, want /tmp/fake-pi", path)
+	}
+	if len(args) < 2 || args[0] != "--mode" || args[1] != "rpc" {
+		t.Fatalf("explicit pi args = %q", args)
 	}
 }
 

@@ -15,3 +15,5 @@ mygo-spike/
 .env.*.local
 resources/darwin-*/bin/
 resources/open-artifacts/
+.rpi/
+*.pid
