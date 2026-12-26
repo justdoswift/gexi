@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.275
+- Sweet App 默认使用 sweet-bolt（Pi-Bolt）运行时；需要时仍可通过 GEXI_SWEET_RUNTIME=pi 或 pig 切换。
+
 ## 0.0.274
 - 修复会话休眠、恢复或设为闲置后，侧边栏图标退化成终端图标的问题。
 
