@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.276
+- Sweet App 与 TUI 共用 sweet-bolt 统一 harness，并复用带版本和哈希校验的预编译产物；Pi-Bolt 或 harness 更新后自动重建，未命中时回退原版。
+- 未安装 Pi-Bolt 时，Sweet App 自动回退到 Sweet 自带的 Pi。
+
 ## 0.0.275
 - Sweet App 默认使用 sweet-bolt（Pi-Bolt）运行时；需要时仍可通过 GEXI_SWEET_RUNTIME=pi 或 pig 切换。
 
