@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -337,7 +338,11 @@ func (w *workspace) idleSessionRow(c *ui.Context, tk tokens, rec storedSession) 
 			w.archiveIdleSession(rec.Session.ID)
 		}
 	}).Children(func() {
-		if src := iconSource("terminal", colorHex(tk.MutedForeground)); src != nil {
+		if kind := storedSessionAgentKind(rec); kind != "" {
+			if src := agentLogoSource(kind, tk); src != nil {
+				ui.Image(c, src).Width(sidebarRowMark).Height(sidebarRowMark)
+			}
+		} else if src := iconSource("terminal", colorHex(tk.MutedForeground)); src != nil {
 			ui.Image(c, src).Width(sidebarRowMark).Height(sidebarRowMark)
 		}
 		ui.Text(c, storedSessionTitle(rec)).FontSize(sidebarRowFont).FontWeight(500).SingleLine().
@@ -455,6 +460,64 @@ func savedPaneIDs(n savedNode) []string {
 		ids = append(ids, savedPaneIDs(*n.Second)...)
 	}
 	return ids
+}
+
+// storedSessionAgentKind is the mark an idle or archived session's row
+// wears, recovered from its saved panes so it does not fall back to the
+// terminal glyph after the session was put away or asleep.
+func storedSessionAgentKind(rec storedSession) agentKind {
+	return savedNodeAgentKind(rec.Session.Root)
+}
+
+func savedNodeAgentKind(n savedNode) agentKind {
+	if n.Pane != nil {
+		if n.Pane.SweetApp {
+			return agentSweet
+		}
+		kind := agentKind(strings.TrimSpace(n.Pane.AgentKind))
+		if kind != "" && agentNamed(string(kind)) == kind {
+			return kind
+		}
+		if raw, ok := rawCommand(n.Pane.Command); ok {
+			if k := agentNamed(agentCommandName(raw)); k != "" {
+				if k == agentSweet {
+					if isSweetPigArgs([]string{raw}) {
+						return agentSweetPig
+					}
+					if isSweetGoArgs([]string{raw}) {
+						return agentSweetGo
+					}
+					if isSweetBoltArgs([]string{raw}) {
+						return agentSweetBolt
+					}
+				}
+				return k
+			}
+		}
+		for _, arg := range n.Pane.Command {
+			if isSweetPigArgs([]string{arg}) {
+				return agentSweetPig
+			}
+			if isSweetGoArgs([]string{arg}) {
+				return agentSweetGo
+			}
+			if isSweetBoltArgs([]string{arg}) {
+				return agentSweetBolt
+			}
+			if k := agentNamed(filepath.Base(arg)); k != "" {
+				return k
+			}
+		}
+	}
+	if n.First != nil {
+		if k := savedNodeAgentKind(*n.First); k != "" {
+			return k
+		}
+	}
+	if n.Second != nil {
+		return savedNodeAgentKind(*n.Second)
+	}
+	return ""
 }
 
 func findStoredSession(list []storedSession, id string) (storedSession, bool) {

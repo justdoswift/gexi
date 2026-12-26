@@ -105,6 +105,9 @@ type savedPane struct {
 	Label string `json:"label,omitempty"`
 	// Agent says an agent was running in the pane when the layout was saved.
 	Agent bool `json:"agent,omitempty"`
+	// AgentKind records which agent's mark the pane wore, so a dormant pane
+	// restored from the layout keeps its sidebar icon before its program starts.
+	AgentKind string `json:"agentKind,omitempty"`
 	// SweetApp marks a native Sweet App pane, which comes back as the same
 	// app view rather than as a terminal running a command.
 	SweetApp bool `json:"sweetApp,omitempty"`
@@ -132,6 +135,7 @@ func (p *pane) saved() savedPane {
 		Worktree:         p.Worktree,
 		Label:            p.Label,
 		Agent:            p.agent != nil,
+		AgentKind:        string(savedAgentKind(p)),
 		SweetApp:         p.sweet != nil,
 	}
 }
@@ -197,6 +201,90 @@ func (n *savedNode) dropMissingWorktrees(fallback string) {
 	}
 	n.First.dropMissingWorktrees(fallback)
 	n.Second.dropMissingWorktrees(fallback)
+}
+
+// savedAgentKind is the agent mark a pane carries, so a saved layout can
+// restore the icon before the pane's program starts again.
+func savedAgentKind(p *pane) agentKind {
+	if p == nil {
+		return ""
+	}
+	if p.agent != nil && p.agent.Kind != "" {
+		return p.agent.Kind
+	}
+	if p.sweet != nil {
+		return agentSweet
+	}
+	if k := p.sweetRuntimeKind(); k != "" {
+		return k
+	}
+	for _, command := range [][]string{p.command, p.restoreCommand, p.baseRestore, p.lastAgentRestore} {
+		if len(command) == 0 {
+			continue
+		}
+		if raw, ok := rawCommand(command); ok {
+			if k := agentNamed(agentCommandName(raw)); k != "" {
+				if k == agentSweet {
+					if isSweetPigArgs([]string{raw}) {
+						return agentSweetPig
+					}
+					if isSweetGoArgs([]string{raw}) {
+						return agentSweetGo
+					}
+					if isSweetBoltArgs([]string{raw}) {
+						return agentSweetBolt
+					}
+				}
+				return k
+			}
+		}
+		for _, arg := range command {
+			if isSweetPigArgs([]string{arg}) {
+				return agentSweetPig
+			}
+			if isSweetGoArgs([]string{arg}) {
+				return agentSweetGo
+			}
+			if isSweetBoltArgs([]string{arg}) {
+				return agentSweetBolt
+			}
+			if k := agentNamed(filepath.Base(arg)); k != "" {
+				return k
+			}
+		}
+	}
+	return ""
+}
+
+// restorePaneAgent puts the saved agent mark back on a restored pane. The
+// program has not started yet when the pane is dormant, so command detection
+// alone leaves the sidebar without an icon until the first scan.
+func restorePaneAgent(p *pane, sp *savedPane) {
+	if p == nil || sp == nil || p.sweet != nil {
+		return
+	}
+	kind := agentKind(strings.TrimSpace(sp.AgentKind))
+	if kind != "" && agentNamed(string(kind)) != kind {
+		kind = ""
+	}
+	if kind == "" && p.agent != nil {
+		kind = p.agent.Kind
+	}
+	if kind == "" && sp.Agent {
+		kind = savedAgentKind(p)
+	}
+	if kind == "" {
+		return
+	}
+	if p.agent == nil {
+		p.agent = &agentDetection{Kind: kind}
+	} else if p.agent.Kind == "" {
+		p.agent.Kind = kind
+	}
+	p.sawAgent = true
+	if len(p.lastAgentRestore) == 0 && resumesAgent(p.restoreCommand) {
+		p.lastAgentRestore = append([]string(nil), p.restoreCommand...)
+	}
 }
 
 func (w *workspace) savedState() workspaceState {
@@ -360,6 +448,7 @@ func (n *savedNode) restoreAs(w *workspace, dormant bool) (*splitNode, error) {
 		p.Worktree = n.Pane.Worktree
 		p.Label = n.Pane.Label
 		p.nameAsked = p.Label != ""
+		restorePaneAgent(p, n.Pane)
 		return leaf(p), nil
 	case "split":
 		if n.First == nil || n.Second == nil {
