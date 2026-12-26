@@ -601,6 +601,30 @@ func installLatestSweet(before string, progress func(stage sweetStage, percent i
 // real CLI once with a harmless Pi and closed stdin: HarnessArgs runs before
 // Pi starts, and the plain REPL exits immediately on EOF.
 func syncSweetHarness(sweetBin string) {
+	runSweetHarnessSync(sweetBin, "")
+	if dir := sweetBoltHarnessDir(); dir != "" {
+		if info, err := os.Stat(sweetBoltOriginalPiPath()); err == nil && !info.IsDir() {
+			runSweetHarnessSync(sweetBin, dir)
+		}
+	}
+}
+
+// syncSweetBoltHarness refreshes the canonical sweet-bolt harness dir used by
+// both the Sweet TUI wrapper and the native Sweet App.
+func syncSweetBoltHarness() {
+	bin := sweetExecutable()
+	if bin == "" {
+		return
+	}
+	if info, err := os.Stat(sweetBoltOriginalPiPath()); err != nil || info.IsDir() {
+		return
+	}
+	if dir := sweetBoltHarnessDir(); dir != "" {
+		runSweetHarnessSync(bin, dir)
+	}
+}
+
+func runSweetHarnessSync(sweetBin, harnessDir string) {
 	trueBin := "/usr/bin/true"
 	if _, err := os.Stat(trueBin); err != nil {
 		trueBin = "/bin/true"
@@ -611,7 +635,11 @@ func syncSweetHarness(sweetBin string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sweetBin, "--no-session", "--pi", trueBin)
-	cmd.Env = cleanEnvironment(os.Environ())
+	env := cleanEnvironment(os.Environ())
+	if harnessDir != "" {
+		env = envWithValue(env, "SWEET_HARNESS_DIR", harnessDir)
+	}
+	cmd.Env = env
 	cmd.Stdin = nil
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard

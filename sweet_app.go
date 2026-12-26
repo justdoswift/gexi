@@ -407,6 +407,10 @@ func (a *sweetApp) start() {
 			})
 			return
 		}
+		if sweetAppRuntime() == "bolt" {
+			syncSweetBoltHarness()
+			sweetBoltMaybeStartPrebuild()
+		}
 		rpc, err := startPiClient(dir, sessionID, sessionFile, paneID)
 		w.onMain(func() {
 			if a.gen != gen {

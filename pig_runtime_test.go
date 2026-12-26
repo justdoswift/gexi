@@ -8,14 +8,6 @@ import (
 )
 
 func TestSweetAppLaunchSpecDefaultsToBolt(t *testing.T) {
-	home := t.TempDir()
-	harness := filepath.Join(home, "extensions")
-	if err := os.MkdirAll(harness, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(harness, "sweet-harness.ts"), []byte("// x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	boltHome := t.TempDir()
 	boltPi := filepath.Join(boltHome, "pi-bolt", "pi")
 	if err := os.MkdirAll(filepath.Dir(boltPi), 0o755); err != nil {
@@ -24,7 +16,15 @@ func TestSweetAppLaunchSpecDefaultsToBolt(t *testing.T) {
 	if err := os.WriteFile(boltPi, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SWEET_HARNESS_DIR", home)
+	harness := filepath.Join(boltHome, "harness", "extensions")
+	if err := os.MkdirAll(harness, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(harness, "sweet-harness.ts"), []byte("// x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Sweet App uses the canonical sweet-bolt harness dir, not this override.
+	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
 	t.Setenv("SWEET_BOLT_HOME", boltHome)
 	t.Setenv("SWEET_PI", "/tmp/should-not-be-used")
 	t.Setenv("GEXI_SWEET_RUNTIME", "")
@@ -61,6 +61,23 @@ func TestSweetAppLaunchSpecExplicitPi(t *testing.T) {
 	}
 	if len(args) < 2 || args[0] != "--mode" || args[1] != "rpc" {
 		t.Fatalf("explicit pi args = %q", args)
+	}
+}
+
+func TestSweetAppLaunchSpecFallsBackToPiWithoutBolt(t *testing.T) {
+	harness := t.TempDir()
+	t.Setenv("SWEET_HARNESS_DIR", harness)
+	t.Setenv("SWEET_BOLT_HOME", t.TempDir())
+	t.Setenv("SWEET_BOLT_PI", "")
+	t.Setenv("SWEET_PI", "/tmp/bundled-pi")
+	t.Setenv("GEXI_SWEET_RUNTIME", "")
+
+	path, args := sweetAppLaunchSpec("sid-fallback", "")
+	if path != "/tmp/bundled-pi" {
+		t.Fatalf("fallback path = %q, want /tmp/bundled-pi", path)
+	}
+	if len(args) < 2 || args[0] != "--mode" || args[1] != "rpc" {
+		t.Fatalf("fallback args = %q", args)
 	}
 }
 

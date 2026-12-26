@@ -216,6 +216,18 @@ func sweetHarnessArgs() []string {
 		}
 		dir = filepath.Join(base, "sweet", "harness", "extensions")
 	}
+	return sweetHarnessArgsInDir(dir)
+}
+
+// sweetHarnessArgsAt loads the harness under a specific harness root.
+func sweetHarnessArgsAt(harnessRoot string) []string {
+	if strings.TrimSpace(harnessRoot) == "" {
+		return nil
+	}
+	return sweetHarnessArgsInDir(filepath.Join(harnessRoot, "extensions"))
+}
+
+func sweetHarnessArgsInDir(dir string) []string {
 	var args []string
 	for _, name := range sweetHarnessFiles {
 		path := filepath.Join(dir, name)
@@ -231,6 +243,7 @@ func sweetHarnessArgs() []string {
 
 // sweetAppRuntime selects the Sweet App runtime. The default is sweet-bolt
 // (the Pi-Bolt binary); GEXI_SWEET_RUNTIME can explicitly select pi or pig.
+// The default falls back to pi when Pi-Bolt is not installed on this Mac.
 func sweetAppRuntime() string {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEXI_SWEET_RUNTIME"))) {
 	case "pig", "1", "true":
@@ -240,8 +253,22 @@ func sweetAppRuntime() string {
 	case "bolt", "pi-bolt", "pi_bolt", "pibolt", "sweet-bolt", "sweet_bolt", "sweetbolt":
 		return "bolt"
 	default:
-		return "bolt"
+		if sweetBoltAvailable() {
+			return "bolt"
+		}
+		return "pi"
 	}
+}
+
+// sweetBoltAvailable reports whether the configured Pi-Bolt executable is usable.
+func sweetBoltAvailable() bool {
+	path := sweetBoltPiPath()
+	if path == "pi-bolt" {
+		_, err := exec.LookPath(path)
+		return err == nil
+	}
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
 }
 
 // sweetAppUsesPig reports whether the Sweet App should launch PiG.
@@ -249,23 +276,22 @@ func sweetAppUsesPig() bool {
 	return sweetAppRuntime() == "pig"
 }
 
-// sweetBoltPiPath is the Pi-Bolt executable for the sweet-bolt runtime.
-// SWEET_BOLT_HOME matches the sweet-bolt launcher; SWEET_BOLT_PI is an
-// explicit executable override used by tests and custom installs.
+// sweetBoltPiPath is the Pi-Bolt executable for the sweet-bolt runtime: the
+// valid precompiled binary for the current version + canonical harness, else
+// the original Pi-Bolt. SWEET_BOLT_PI is an explicit executable override.
 func sweetBoltPiPath() string {
 	if p := strings.TrimSpace(os.Getenv("SWEET_BOLT_PI")); p != "" {
 		return p
 	}
-	base := strings.TrimSpace(os.Getenv("SWEET_BOLT_HOME"))
+	base := sweetBoltBase()
+	orig := sweetBoltOriginalPiPath()
 	if base == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			base = filepath.Join(home, ".local", "share", "sweet-bolt")
-		}
+		return orig
 	}
-	if base == "" {
-		return "pi-bolt"
+	if p := sweetBoltPrebuiltPath(base, orig); p != "" {
+		return p
 	}
-	return filepath.Join(base, "pi-bolt", "pi")
+	return orig
 }
 
 // defaultPigRoot is where the isolated PiG runtime lives, beside (not inside)
@@ -389,7 +415,8 @@ func sweetAppLaunchSpec(sessionID, sessionFile string) (string, []string) {
 		path = sweetAppPiPath()
 		args = append(args, sweetHarnessArgs()...)
 	default:
-		args = append(args, sweetHarnessArgs()...)
+		path = sweetBoltPiPath()
+		args = append(args, sweetHarnessArgsAt(sweetBoltHarnessDir())...)
 	}
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
