@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.277
+- 移除用量功能：设置里不再有「用量」页，刘海和菜单栏也不再显示用量或提供用量账号配置。
+
 ## 0.0.276
 - Sweet App 与 TUI 共用 sweet-bolt 统一 harness，并复用带版本和哈希校验的预编译产物；Pi-Bolt 或 harness 更新后自动重建，未命中时回退原版。
 - 未安装 Pi-Bolt 时，Sweet App 自动回退到 Sweet 自带的 Pi。

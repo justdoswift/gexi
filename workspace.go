@@ -196,8 +196,6 @@ type workspace struct {
 
 	win         *mygo.Window
 	settingsWin *mygo.Window
-	island      *island
-	usageMenu   *usageMenu
 	// keepRunning holds off App Nap while the window is hidden and an agent
 	// is still working; releaseKeepRunning gives it back.
 	keepRunning func()
@@ -264,31 +262,9 @@ type workspace struct {
 	// same Seen pair.
 	idleSleepChoice string
 	idleSleepSeen   string
-	// usageStyleChoice is the settings page's display picker, with the same
-	// Seen pair.
-	usageStyleChoice string
-	usageStyleSeen   string
-	// islandUnitChoice is the notch's unit picker, with the same Seen pair.
-	islandUnitChoice string
-	islandUnitSeen   string
-	// The add-account dialog's fields.
-	usageAddOpen bool
-	usageAddName string
-	usageAddKind string
-	// usageKindChoice is the kind picker's chosen label, which the pop-up
-	// writes and the dialog reads back as usageAddKind.
-	usageKindChoice string
-	usageAddKey     string
-	usageAddURL     string
-	usageAddErr     string
-	// The custom provider's test button: whether a check is running, what it
-	// said, and whether it failed.
-	usageTestBusy bool
-	usageTestMsg  string
-	usageTestErr  bool
-	quitting      bool
-	saveTimer     *time.Timer
-	lastNotify    map[string]time.Time
+	quitting        bool
+	saveTimer       *time.Timer
+	lastNotify      map[string]time.Time
 
 	collapsed   map[string]bool
 	searchQuery string

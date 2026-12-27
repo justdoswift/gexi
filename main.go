@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.276"
+const Version = "0.0.277"
 
 func main() {
 	// Hooks call back into this same binary (`gexi event turn.start`), so it
@@ -163,9 +163,6 @@ func main() {
 		// but installing them does not have to delay building the window.
 		hooksReady()
 		w.restoreOrCreate()
-		if w.settings.Island {
-			w.startUsage()
-		}
 		w.revealPendingNotification()
 		w.refreshGit()
 		w.startHeapReclaimer()
@@ -178,7 +175,6 @@ func main() {
 		w.startRemoteClients()
 		stop := startControl(w)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-			w.stopUsage()
 			w.releaseKeepRunning()
 			w.quitting = true
 			w.stopRemoteServer()

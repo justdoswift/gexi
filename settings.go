@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,26 +31,6 @@ type appSettings struct {
 	// Off, the sidebar takes the canvas's colour, wrapping the panes in one
 	// surface.
 	SidebarMaterial bool `json:"sidebarMaterial"`
-	// Island shows plan usage in the black panel above the menu bar, in the
-	// notch of a MacBook.
-	Island bool `json:"island"`
-	// IslandProvider is the plan the resting island shows: a provider ID,
-	// or "" for the one closest to its limit.
-	IslandProvider string `json:"islandProvider"`
-	// UsageStyle is where usage shows: "notch" for the island, "menu" for a
-	// menu bar item. Empty follows the Mac: the island with a notch, the
-	// menu without one.
-	UsageStyle string `json:"usageStyle"`
-	// IslandUnit is what the notch reads: "" for the share of the allowance
-	// left, "money" for what is left of it in dollars. A plan that reports
-	// no dollars keeps its share.
-	IslandUnit string `json:"islandUnit"`
-	// UsageAccounts are the usage sources added in Settings › Usage, beside
-	// the ones the CLI and Magpie already hold.
-	UsageAccounts []usageAccount `json:"usageAccounts"`
-	// UsagePicks remembers, per account ID, which window the usage panel
-	// shows: a 5h, 7d or month label. Empty means the fullest window.
-	UsagePicks map[string]string `json:"usagePicks,omitempty"`
 	// AutoMergePR runs the pipeline in one pass: the pull request goes out
 	// with the message and description the pane's agent wrote, without the
 	// dialog, and merges as soon as GitHub allows it, with a conflict
@@ -147,7 +126,6 @@ func defaultSettings() appSettings {
 		PaneStyle:               paneComfortable,
 		Notifications:           true,
 		AutoMergePR:             true,
-		Island:                  true,
 		IdleSessionSleepMinutes: idleSessionSleepDefaultMinutes,
 	}
 }
@@ -197,33 +175,8 @@ func loadSettings() appSettings {
 		s.RemoteCode = newPairingCode()
 		s.RemoteCodeAt = time.Now().Format(time.RFC3339)
 	}
-	s.healIslandProvider()
 	sidebarMaterial = s.SidebarMaterial
 	return s
-}
-
-// healIslandProvider points a pin saved before accounts carried IDs of
-// their own at the first account of that kind. Those files name the kind
-// ("vercel"), while the accounts now carry "vercel-1796…", so the resting
-// band would silently fall back to the fullest plan instead of the one the
-// user picked. A pin whose account is gone goes back to automatic.
-func (s *appSettings) healIslandProvider() {
-	if s.IslandProvider == "" || len(s.UsageAccounts) == 0 {
-		s.IslandProvider = ""
-		return
-	}
-	for i, a := range s.UsageAccounts {
-		if accountID(a, i) == s.IslandProvider {
-			return
-		}
-	}
-	for i, a := range s.UsageAccounts {
-		if a.Kind == s.IslandProvider {
-			s.IslandProvider = accountID(a, i)
-			return
-		}
-	}
-	s.IslandProvider = ""
 }
 
 // appearanceSource turns the saved preference into what mygo wants: ""
@@ -249,33 +202,10 @@ func (s appSettings) save() {
 	_ = os.Chmod(settingsPath(), 0o600)
 }
 
-const (
-	usageStyleNotch = "notch"
-	usageStyleMenu  = "menu"
-	// islandUnitMoney makes the notch read what is left in dollars; the
-	// default empty value reads the share left.
-	islandUnitMoney = "money"
-)
-
-// usageStyle is where usage shows on this Mac: the island in a notch, or a
-// menu bar item. A Mac without a notch always gets the menu bar.
-func (w *workspace) usageStyle() string {
-	if !nativeNotch().Has || w.settings.UsageStyle == usageStyleMenu {
-		return usageStyleMenu
-	}
-	return usageStyleNotch
-}
-
-// islandMoney is whether the notch reads in dollars.
-func (s appSettings) islandMoney() bool {
-	return s.IslandUnit == islandUnitMoney
-}
-
 // The settings window is one page per tab: a symbol and a name in the sidebar,
 // a grouped form on the right, as macOS's own settings read.
 const (
 	settingsGeneral = iota
-	settingsUsage
 	settingsAgents
 	settingsThemes
 	settingsNotifications
@@ -292,7 +222,6 @@ var settingsTabs = []struct {
 	title func() string
 }{
 	{"setting", locales.SettingsGeneral},
-	{"chart", locales.SettingsUsage},
 	{"leaf", locales.SettingsAgent},
 	{"themes", locales.SettingsThemes},
 	{"bell", locales.SettingsNotifications},
@@ -405,9 +334,6 @@ func (w *workspace) settingsView(c *ui.Context) {
 			})
 		})
 	})
-	// The page's own alerts sit over it, in the same glass frame as the
-	// dialogs on the main window.
-	ui.Modal(c, &w.usageAddOpen, func() { w.usageAddDialog(c, tk) })
 }
 
 // settingsSidebar is the window's left rail: the pages above, the config
@@ -516,8 +442,6 @@ func (w *workspace) sidebarAction(c *ui.Context, tk tokens, label string, action
 
 func (w *workspace) settingsPage(c *ui.Context, tk tokens) {
 	switch w.settingsTab {
-	case settingsUsage:
-		w.usagePage(c, tk)
 	case settingsAgents:
 		w.agentsPage(c, tk)
 	case settingsThemes:
@@ -599,52 +523,6 @@ func (w *workspace) generalPage(c *ui.Context, tk tokens) {
 		w.terminalFontSizeRow(c, tk)
 		cardDivider(c, tk)
 		w.terminalScrollbackRow(c, tk)
-	})
-}
-
-func (w *workspace) usagePage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsUsageDisplay())
-	settingsCard(c, tk, func() {
-		w.settingRowView(c, tk, settingRow{
-			title:  locales.SettingsUsageIsland(),
-			detail: locales.SettingsUsageIslandDetail(),
-			on:     w.settings.Island,
-			toggle: func() {
-				w.settings.Island = !w.settings.Island
-				w.settings.save()
-				if w.settings.Island {
-					w.startUsage()
-				} else {
-					w.stopUsage()
-				}
-			},
-		})
-		if nativeNotch().Has {
-			cardDivider(c, tk)
-			w.usageStyleRow(c, tk)
-			if w.usageStyle() == usageStyleNotch {
-				cardDivider(c, tk)
-				w.islandUnitRow(c, tk)
-			}
-		}
-	})
-	// The accounts are their own group, apart from how the usage is shown.
-	sectionLabel(c, tk, locales.SettingsUsageProviders())
-	settingsCard(c, tk, func() {
-		for i, account := range w.settings.UsageAccounts {
-			if i > 0 {
-				cardDivider(c, tk)
-			}
-			w.usageAccountRow(c, tk, account)
-		}
-		if len(w.settings.UsageAccounts) > 0 {
-			cardDivider(c, tk)
-		}
-		ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.SettingsUsageAddRow()).FontSize(13).TextColor(tk.Foreground)
-			ui.Spacer(c)
-			outlineButton(c, tk, locales.SettingsUsageAddConfirm(), w.openUsageAdd)
-		})
 	})
 }
 
@@ -1078,82 +956,6 @@ func (w *workspace) languageRow(c *ui.Context, tk tokens) {
 	})
 }
 
-// usageStyleRow picks where usage shows: the notch island, or a menu bar
-// menu. Only a Mac with a notch offers the island.
-func (w *workspace) usageStyleRow(c *ui.Context, tk tokens) {
-	notch := locales.UsageStyleNotch()
-	menu := locales.UsageStyleMenu()
-	labels := []string{notch, menu}
-	ids := map[string]string{notch: usageStyleNotch, menu: usageStyleMenu}
-	if w.usageStyleSeen == "" {
-		w.usageStyleChoice = menu
-		if w.usageStyle() == usageStyleNotch {
-			w.usageStyleChoice = notch
-		}
-		w.usageStyleSeen = w.usageStyleChoice
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
-		Tooltip(locales.SettingsUsageStyleDetail()).Children(func() {
-		ui.Text(c, locales.SettingsUsageStyle()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		settingSelect(c, tk, &w.usageStyleChoice, labels)
-	})
-	if w.usageStyleChoice == w.usageStyleSeen {
-		return
-	}
-	w.usageStyleSeen = w.usageStyleChoice
-	w.settings.UsageStyle = ids[w.usageStyleChoice]
-	w.settings.save()
-	w.stopUsage()
-	if w.settings.Island {
-		w.startUsage()
-	}
-	w.invalidateSettings()
-}
-
-// islandUnitRow picks what the notch reads: the share of the allowance
-// left, or what is left of it in dollars. A plan that reports no dollars
-// keeps its share whichever way this is set.
-func (w *workspace) islandUnitRow(c *ui.Context, tk tokens) {
-	percent := locales.IslandUnitPercent()
-	dollars := locales.IslandUnitDollars()
-	labels := []string{percent, dollars}
-	if w.islandUnitSeen == "" {
-		w.islandUnitChoice = percent
-		if w.settings.islandMoney() {
-			w.islandUnitChoice = dollars
-		}
-		w.islandUnitSeen = w.islandUnitChoice
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
-		Tooltip(locales.SettingsIslandUnitDetail()).Children(func() {
-		ui.Text(c, locales.SettingsIslandUnit()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		settingSelect(c, tk, &w.islandUnitChoice, labels)
-	})
-	if w.islandUnitChoice == w.islandUnitSeen {
-		return
-	}
-	w.setIslandMoney(w.islandUnitChoice == dollars)
-}
-
-// setIslandMoney switches what the notch reads and keeps both places that
-// offer the choice — the settings row and the panel's own toggle — in step.
-func (w *workspace) setIslandMoney(money bool) {
-	w.settings.IslandUnit = ""
-	w.islandUnitChoice = locales.IslandUnitPercent()
-	if money {
-		w.settings.IslandUnit = islandUnitMoney
-		w.islandUnitChoice = locales.IslandUnitDollars()
-	}
-	w.islandUnitSeen = w.islandUnitChoice
-	w.settings.save()
-	if w.island != nil && w.island.win != nil {
-		w.island.win.Invalidate()
-	}
-	w.invalidateSettings()
-}
-
 // settingSelect is the pop-up button a settings row uses, as Rex and System
 // Settings draw one on macOS: the chosen value and a small round up/down
 // arrow at the row's end, with the app's own glass menu below it rather than
@@ -1447,219 +1249,6 @@ func (w *workspace) segmentButton(c *ui.Context, tk tokens, opt segment, selecte
 		ui.Text(c, opt.label).FontSize(12.5).FontWeight(weight).
 			TextColor(color)
 	})
-}
-
-// usageAccountRow is one extra usage source: its name, its kind and a remove
-// button.
-func (w *workspace) usageAccountRow(c *ui.Context, tk tokens, account usageAccount) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-		// The marks are drawn for the island's dark chip: OpenKodo's strokes
-		// are light and would vanish on a light one, so the chip stays dark.
-		ui.Row(c).Width(24).Height(24).Radius(6).Background(ui.RGBA(0x14, 0x14, 0x18, 1)).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			if src := logoSource(account.Kind, "#ffffff"); src != nil {
-				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
-			} else if src := iconSource("server", "#ffffff"); src != nil {
-				ui.Image(c, src).Width(14).Height(14).IgnoreInput(true)
-			}
-		})
-		name := account.Label
-		if name == "" {
-			name = accountKindName(account.Kind)
-		}
-		detail := accountKindName(account.Kind)
-		if account.URL != "" {
-			detail += " · " + account.URL
-		}
-		ui.Text(c, name).FontSize(13).TextColor(tk.Foreground).Tooltip(detail)
-		ui.Spacer(c)
-		id := account.ID
-		outlineButton(c, tk, locales.SettingsUsageRemove(), func() {
-			w.removeUsageAccount(id)
-		})
-	})
-}
-
-// openUsageAdd starts a new account at the dialog's defaults.
-func (w *workspace) openUsageAdd() {
-	w.usageAddOpen = true
-	w.usageAddName = ""
-	w.usageAddKind = "opencode"
-	w.usageKindChoice = "OpenCode"
-	w.usageAddKey = ""
-	w.usageAddURL = ""
-	w.usageAddErr = ""
-	w.usageTestBusy = false
-	w.usageTestMsg = ""
-	w.usageTestErr = false
-	w.invalidateSettings()
-}
-
-// usageAddDialog asks for an account: a kind and a key, plus an endpoint for
-// a custom one.
-func (w *workspace) usageAddDialog(c *ui.Context, tk tokens) {
-	dialogFrame(c, tk, &w.usageAddOpen, 470, func() {
-		dialogHeading(c, tk, locales.SettingsUsageAddTitle(), "")
-		dialogBody(c, func() {
-			dialogLabel(c, tk, locales.SettingsUsageName())
-			dialogInput(c, tk, &w.usageAddName, locales.SettingsUsageNamePlaceholder()).AutoFocus()
-			dialogLabel(c, tk, locales.SettingsUsageKind())
-			w.usageKindPicker(c, tk)
-			dialogLabel(c, tk, locales.SettingsUsageKey())
-			dialogInput(c, tk, &w.usageAddKey, locales.SettingsUsageKeyPlaceholder())
-			if w.usageAddKind == "custom" {
-				dialogLabel(c, tk, locales.SettingsUsageURL())
-				dialogInput(c, tk, &w.usageAddURL, locales.SettingsUsageURLPlaceholder())
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					label := locales.SettingsUsageTest()
-					if w.usageTestBusy {
-						label = locales.SettingsUsageTesting()
-					}
-					outlineButton(c, tk, label, w.testUsageAccount)
-					if w.usageTestMsg != "" {
-						color := tk.MutedForeground
-						if w.usageTestErr {
-							color = systemDanger(tk)
-						}
-						ui.Text(c, w.usageTestMsg).FontSize(11.5).TextColor(color).SingleLine()
-					}
-				})
-			}
-			dialogError(c, tk, w.usageAddErr)
-		})
-		dialogFooter(c, tk,
-			dialogAction{label: locales.Cancel(), kind: dialogQuiet, run: func() { w.usageAddOpen = false }},
-			dialogAction{label: locales.SettingsUsageAddConfirm(), kind: dialogPrimary, run: w.submitUsageAccount},
-		)
-	})
-}
-
-// usageKindPicker is the account's provider, as a pop-up of the kinds. It is
-// a dialog field, so it takes the form's field shape — the chosen kind and a
-// chevron — instead of the settings rows' compact pop-up.
-func (w *workspace) usageKindPicker(c *ui.Context, tk tokens) {
-	kinds := []struct{ id, label string }{
-		{"opencode", "OpenCode"},
-		{"openkodo", "OpenKodo"},
-		{"vercel", "Vercel"},
-		{"ollama", "Ollama"},
-		{"deepseek", "DeepSeek"},
-		{"commandcode", "Command Code"},
-		{"custom", locales.SettingsUsageCustom()},
-	}
-	labels := make([]string, len(kinds))
-	idOf := make(map[string]string, len(kinds))
-	for i, kind := range kinds {
-		labels[i] = kind.label
-		idOf[kind.label] = kind.id
-	}
-	sel := ui.SelectBase(c, &w.usageKindChoice)
-	trigger := sel.Trigger.Height(34).FillWidth().Padding(0, 10).Radius(chromeRadius).
-		Background(tk.Foreground.Alpha(0.06)).
-		Border(1, tk.Foreground.Alpha(0.12)).
-		Justify(ui.SpaceBetween).AlignItems(ui.Center)
-	trigger.Children(func() {
-		ui.Text(c, w.usageKindChoice).FontSize(13).TextColor(tk.Foreground).SingleLine()
-		if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-			ui.Image(c, src).Width(12).Height(12).IgnoreInput(true)
-		}
-	})
-	selectMenu(c, tk, sel, labels, &w.usageKindChoice)
-	if id, ok := idOf[w.usageKindChoice]; ok && id != w.usageAddKind {
-		w.usageAddKind = id
-		w.usageAddErr = ""
-		w.usageTestMsg = ""
-		w.usageTestErr = false
-		w.invalidateSettings()
-	}
-}
-
-// testUsageAccount reads the custom endpoint with the dialog's key, so a
-// wrong address or key is known before the account is kept.
-func (w *workspace) testUsageAccount() {
-	url := strings.TrimSpace(w.usageAddURL)
-	key := strings.TrimSpace(w.usageAddKey)
-	switch {
-	case url == "":
-		w.usageTestErr = true
-		w.usageTestMsg = locales.SettingsUsageURLRequired()
-		w.invalidateSettings()
-		return
-	case key == "":
-		w.usageTestErr = true
-		w.usageTestMsg = locales.SettingsUsageKeyRequired()
-		w.invalidateSettings()
-		return
-	}
-	w.usageTestBusy = true
-	w.usageTestMsg = ""
-	w.invalidateSettings()
-	go func() {
-		p := fetchCustomUsage(usageProvider{Name: "test"}, key, url)
-		w.onMain(func() {
-			w.usageTestBusy = false
-			if p.Err != "" {
-				w.usageTestErr = true
-				w.usageTestMsg = p.Err
-			} else {
-				w.usageTestErr = false
-				w.usageTestMsg = locales.SettingsUsageTestOK(strconv.Itoa(len(p.Windows)))
-			}
-			w.invalidateSettings()
-		})
-	}()
-}
-
-// submitUsageAccount validates the dialog and keeps the account.
-func (w *workspace) submitUsageAccount() {
-	key := strings.TrimSpace(w.usageAddKey)
-	url := strings.TrimSpace(w.usageAddURL)
-	switch {
-	case key == "":
-		w.usageAddErr = locales.SettingsUsageKeyRequired()
-		w.invalidateSettings()
-		return
-	case w.usageAddKind == "custom" && url == "":
-		w.usageAddErr = locales.SettingsUsageURLRequired()
-		w.invalidateSettings()
-		return
-	}
-	account := usageAccount{
-		ID:    fmt.Sprintf("%s-%d", w.usageAddKind, time.Now().UnixMilli()),
-		Kind:  w.usageAddKind,
-		Label: strings.TrimSpace(w.usageAddName),
-		Key:   key,
-		URL:   url,
-	}
-	w.settings.UsageAccounts = append(w.settings.UsageAccounts, account)
-	w.settings.save()
-	w.usageAddOpen = false
-	w.refreshUsage()
-	w.invalidateSettings()
-}
-
-// removeUsageAccount drops an account and reads the plans again.
-func (w *workspace) removeUsageAccount(id string) {
-	kept := w.settings.UsageAccounts[:0]
-	for _, account := range w.settings.UsageAccounts {
-		if account.ID != id {
-			kept = append(kept, account)
-		}
-	}
-	w.settings.UsageAccounts = kept
-	w.settings.save()
-	w.refreshUsage()
-	w.invalidateSettings()
-}
-
-// refreshUsage reads the plans again after the accounts change.
-func (w *workspace) refreshUsage() {
-	if w.island != nil {
-		w.island.usage.refresh()
-	}
-	if w.usageMenu != nil {
-		w.usageMenu.usage.refresh()
-	}
 }
 
 // settingsCardFill is a grouped card's surface: a step off the page, grey on
