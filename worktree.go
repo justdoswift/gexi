@@ -50,9 +50,22 @@ type paneWorktree struct {
 	// Archive keeps it so Restore brings the conversation back, not a shell.
 	Restore []string `json:"restore,omitempty"`
 	// MergedHead is the branch's commit when its pull request merged. A
-	// commit made afterwards is new work, and the header goes back to PR
-	// instead of offering to archive that work away.
+	// commit made afterwards is new work, and the publish button goes back to
+	// enabled instead of offering to archive that work away.
 	MergedHead string `json:"mergedHead,omitempty"`
+	// GitHub marks the checkouts the publish button belongs to: only
+	// repositories whose origin is github.com get one automatically.
+	GitHub bool `json:"github,omitempty"`
+
+	// ship fields are the publish button's live snapshot; they are refreshed
+	// off the UI thread and never persisted.
+	shipDirty         bool
+	shipAhead         int
+	shipHead          string
+	shipKnown         bool
+	shipChecked       time.Time
+	shipPRChecked     time.Time
+	shipGitHubChecked bool
 
 	// busy is the operation the header button waits on: "pr", "check", or
 	// "merge". busySteps is what that operation goes through, in order, and
@@ -722,6 +735,10 @@ type prInfo struct {
 	Review     string
 	MergeState string
 	Checks     string // passing, pending, failing, none
+	// HeadRefOid is the branch commit the pull request last pointed at;
+	// a merged page whose head is behind the checkout's HEAD belongs to an
+	// earlier publish and must not hide the new work.
+	HeadRefOid string
 }
 
 type prCheck struct {
@@ -3500,17 +3517,14 @@ func worktreeCarriedNote(wt *paneWorktree) string {
 // narrower form snapping in under the pointer.
 type worktreeSlot struct{ pane string }
 
-// paneWorktreeButton is the worktree control in the pane header. It makes a
-// worktree for the pane; once it has one, the same slot shows PR / Merge
-// instead.
+// paneWorktreeButton is the pane header's publish control. It replaces the
+// old WD / PR / Merge / Archive chips: a GitHub project's pane already has
+// its own branch and folder, and one press publishes it.
 func (w *workspace) paneWorktreeButton(c *ui.Context, tk tokens, p *pane) {
-	// The W button makes a checkout for the pull request that follows it. A
-	// repository gexi has no pull requests on keeps the button off. A pane
-	// already in a checkout keeps its chip, so it can still leave.
-	if p.Worktree == nil && !w.canPR(p.dir()) {
+	if p.Worktree == nil {
 		return
 	}
-	slot := ui.Row(c.Key("worktree-slot:" + p.ID + ":" + w.worktreeChipForm(p)))
+	slot := ui.Row(c.Key("ship-slot:" + p.ID + ":" + w.shipForm(p)))
 	slot.Transition(ui.ElementTransition{
 		Duration: chipMotion,
 		Ease:     ui.EaseOut,
@@ -3519,7 +3533,7 @@ func (w *workspace) paneWorktreeButton(c *ui.Context, tk tokens, p *pane) {
 		Match:    worktreeSlot{p.ID},
 	})
 	slot.Children(func() {
-		w.paneWorktreeForm(c, tk, p)
+		w.shipButton(c, tk, p)
 	})
 }
 

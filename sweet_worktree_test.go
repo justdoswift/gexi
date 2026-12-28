@@ -18,6 +18,7 @@ func TestSweetAppPaneHeaderShowsWorktreeControl(t *testing.T) {
 		prHosts:  map[string]bool{dir: true},
 	}
 	p := newSweetAppPane(w, "", dir)
+	p.Worktree = &paneWorktree{Path: dir, Branch: "kez", Base: "main", GitHub: true, shipHead: "abc"}
 	p.sweet.started = true
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func(c *ui.Context) {
@@ -27,8 +28,8 @@ func TestSweetAppPaneHeaderShowsWorktreeControl(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		tester.Frame()
 	}
-	if _, ok := tester.Find("WD"); !ok {
-		t.Fatalf("Sweet App pane header has no worktree control: %q", tester.Texts())
+	if _, ok := tester.Find(locales.ShipPublish()); !ok {
+		t.Fatalf("Sweet App pane header has no publish control: %q", tester.Texts())
 	}
 }
 

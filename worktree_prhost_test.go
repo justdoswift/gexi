@@ -131,7 +131,7 @@ func TestNonGitHubRepoHasNoWorktreeControls(t *testing.T) {
 		}
 	})
 
-	t.Run("checkout keeps its branch chip", func(t *testing.T) {
+	t.Run("checkout has no publish control", func(t *testing.T) {
 		p := &pane{Worktree: &paneWorktree{Path: dir, Branch: "b", Base: "main"}}
 		w := newWS()
 		view := func(c *ui.Context) {
@@ -145,8 +145,8 @@ func TestNonGitHubRepoHasNoWorktreeControls(t *testing.T) {
 		if _, ok := tester.Find(locales.WorktreePR()); ok {
 			t.Fatal("a repository without pull requests still offers PR")
 		}
-		if _, ok := tester.Find("b"); !ok {
-			t.Fatalf("the checkout's branch is not drawn, only %q", tester.Texts())
+		if _, ok := tester.Find(locales.ShipPublish()); ok {
+			t.Fatal("a non-GitHub checkout still offers publishing")
 		}
 	})
 }

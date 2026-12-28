@@ -3,7 +3,6 @@ package main
 import (
 	_ "embed"
 	"log"
-	"runtime/debug"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -20,21 +19,9 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.279"
+const Version = "0.0.280"
 
 func main() {
-	// The default GOGC=100 lets the heap grow to twice its live size before
-	// collecting, and idle spans then sit in the scavenger's queue instead of
-	// going back to the system — measured ~170 MB of unused-but-held heap on
-	// top of ~110 MB live. Half the growth target keeps RSS near the live
-	// heap; this app allocates in bursts (terminal output), so the extra
-	// scans cost little.
-	debug.SetGCPercent(50)
-	// A soft ceiling for the heap bursts of terminal output cause: below it
-	// the 50% growth target above still governs, above it the runtime
-	// collects more eagerly instead of letting a burst raise the peak.
-	debug.SetMemoryLimit(224 << 20)
-
 	// Archives of hidden panes belong to a run; start clean.
 	resetColdHistoryDir()
 
@@ -154,6 +141,7 @@ func main() {
 		w.startIdleSessionSleeper()
 		w.startAgentMonitor()
 		w.startWorktreeMonitor()
+		w.startShipMonitor()
 		w.startGitMonitor()
 		w.startRemoteServer()
 		w.startTailnet()

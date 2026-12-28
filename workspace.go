@@ -637,9 +637,22 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	if dir == "" {
 		dir = pr.Dir
 	}
+	// Opening a project in gexi (the app or the CLI) on a GitHub repository
+	// starts its own branch and folder automatically, the way Conductor's
+	// workspaces do. Restored sessions and splits keep what they already have.
+	wt := autoShipWorktreeFor(pr, dir)
+	if wt != nil {
+		dir = wt.Path
+	}
 	p, err := newPane(w, "", command, dir, "")
 	if err != nil {
+		if wt != nil {
+			go func() { _ = removeWorktree(wt) }()
+		}
 		return nil, err
+	}
+	if wt != nil {
+		p.Worktree = wt
 	}
 	s := &session{ID: newID(), Root: leaf(p), lastActive: time.Now()}
 	pr.Sessions = append(pr.Sessions, s)

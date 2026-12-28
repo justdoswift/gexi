@@ -341,7 +341,13 @@ func (w *workspace) newSweetAppSession(pr *project) {
 	if pr == nil || pr.remote != nil {
 		return
 	}
-	p := newSweetAppPane(w, "", pr.Dir)
+	dir := pr.Dir
+	wt := autoShipWorktreeFor(pr, dir)
+	if wt != nil {
+		dir = wt.Path
+	}
+	p := newSweetAppPane(w, "", dir)
+	p.Worktree = wt
 	s := &session{ID: newID(), Root: leaf(p), lastActive: time.Now()}
 	pr.Sessions = append(pr.Sessions, s)
 	w.SelectedSession = s.ID
