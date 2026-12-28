@@ -343,6 +343,8 @@ func resourceAgentDisplay(agent, kernel string) string {
 		return agentSweetGo.name()
 	case agentSweetBolt.name():
 		return agentSweetBolt.name()
+	case agentSweetBlood.name():
+		return agentSweetBlood.name()
 	}
 	return agent
 }

@@ -17,6 +17,7 @@ func isolateSweet(t *testing.T) string {
 	t.Setenv("HOME", home)
 	t.Setenv("SWEET_INSTALL_ROOT", "")
 	t.Setenv("SWEET_BIN", "")
+	t.Setenv("SWEET_BLOOD_BIN", "")
 	return home
 }
 
@@ -39,7 +40,7 @@ func TestSweetKind(t *testing.T) {
 
 func TestAgentKindsOnlySweetAgents(t *testing.T) {
 	got := agentKinds()
-	want := []agentKind{agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt}
+	want := []agentKind{agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt, agentSweetBlood}
 	if !slices.Equal(got, want) {
 		t.Fatalf("agentKinds() = %v, want %v", got, want)
 	}
@@ -51,6 +52,9 @@ func TestAgentKindsOnlySweetAgents(t *testing.T) {
 	}
 	if agentSweetBolt.name() != "sweet-bolt" {
 		t.Fatalf("sweet-bolt name = %q", agentSweetBolt.name())
+	}
+	if agentSweetBlood.name() != "sweet-blood" {
+		t.Fatalf("sweet-blood name = %q", agentSweetBlood.name())
 	}
 }
 
@@ -186,6 +190,54 @@ func TestSweetBoltKind(t *testing.T) {
 	}
 	if src := agentLogoSource(agentSweetBolt, themeTokens(&ui.Theme{})); src == nil {
 		t.Fatal("sweet-bolt has no logo for the pane header")
+	}
+}
+
+func TestSweetBloodKind(t *testing.T) {
+	home := isolateSweet(t)
+	if k := agentNamed("sweet-blood"); k != agentSweetBlood {
+		t.Fatalf("agentNamed(sweet-blood) = %q, want sweet-blood", k)
+	}
+	wrapper := filepath.Join(home, ".local", "bin", "sweet-blood")
+	writeExecutable(t, wrapper)
+	if got := sweetBloodExecutable(); got != wrapper {
+		t.Fatalf("sweetBloodExecutable() = %q, want %q", got, wrapper)
+	}
+	launch := agentSweetBlood.launch()
+	if len(launch) < 3 || !strings.Contains(launch[2], "sweet-blood") {
+		t.Fatalf("launch = %v, want sweet-blood", launch)
+	}
+	if !paneRunsAgent(shellCommand("sweet-blood")) || !paneRunsSweet(shellCommand("sweet-blood")) {
+		t.Fatal("sweet-blood is not treated as a Sweet agent")
+	}
+	fresh := resolveAgentCommand(shellCommand("sweet-blood"))
+	if len(fresh.launch) < 3 || !strings.Contains(fresh.launch[2], "sweet-blood") {
+		t.Fatalf("launch = %q, want sweet-blood", fresh.launch)
+	}
+	if len(fresh.restore) < 3 || !strings.HasSuffix(fresh.restore[2], " --continue") {
+		t.Fatalf("restore = %q, want sweet-blood --continue", fresh.restore)
+	}
+	if !strings.Contains(fresh.restore[2], "sweet-blood") {
+		t.Fatalf("restore = %q, want sweet-blood launcher", fresh.restore)
+	}
+	det := detectAgentInCandidates([]processSnapshot{
+		{pid: 2, path: "/usr/local/bin/pi-blood", args: []string{"pi-blood", "--mode", "rpc"}},
+		{pid: 1, path: "/usr/local/bin/sweet", args: []string{"sweet", "--pi", filepath.Join(home, ".local", "share", "sweet-blood", "bin", "pi-blood-harness"), "--no-harness"}},
+	}, "/tmp")
+	if det == nil || det.Kind != agentSweetBlood {
+		t.Fatalf("detection = %+v, want sweet-blood", det)
+	}
+	if got := kindOf(processSnapshot{path: "/usr/local/bin/sweet", args: []string{"sweet", "--pi", filepath.Join(home, ".local", "share", "sweet-blood", "bin", "pi-blood-harness"), "--no-harness"}}); got != agentSweetBlood {
+		t.Fatalf("kindOf(sweet-blood args) = %q, want sweet-blood", got)
+	}
+	if got := resourceAgentDisplay(agentSweetBlood.name(), "pi"); got != "sweet-blood" {
+		t.Fatalf("resourceAgentDisplay(sweet-blood) = %q", got)
+	}
+	if agentMenuIcon(agentSweetBlood) == nil {
+		t.Fatal("the new-session menu has no mark for sweet-blood")
+	}
+	if src := agentLogoSource(agentSweetBlood, themeTokens(&ui.Theme{})); src == nil {
+		t.Fatal("sweet-blood has no logo for the pane header")
 	}
 }
 

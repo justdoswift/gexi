@@ -31,6 +31,7 @@ const (
 	agentSweetPig  agentKind = "sweet-pig"
 	agentSweetGo   agentKind = "sweet-go"
 	agentSweetBolt agentKind = "sweet-bolt"
+	agentSweetBlood agentKind = "sweet-blood"
 	agentAmp       agentKind = "amp"
 	agentDim       agentKind = "dim"
 )
@@ -46,7 +47,7 @@ type agentDetection struct {
 // runtime and the Pi-Bolt runtime are offered; the other kinds stay
 // detectable for existing panes.
 func agentKinds() []agentKind {
-	return []agentKind{agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt}
+	return []agentKind{agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt, agentSweetBlood}
 }
 
 // name is the agent's product name. Chrome shows it instead of the terminal
@@ -77,6 +78,8 @@ func (k agentKind) name() string {
 		return "sweet-go"
 	case agentSweetBolt:
 		return "sweet-bolt"
+	case agentSweetBlood:
+		return "sweet-blood"
 	case agentAmp:
 		return "Amp"
 	case agentDim:
@@ -102,6 +105,8 @@ func (k agentKind) launch() []string {
 		return shellCommand(sweetGoLaunchRaw())
 	case agentSweetBolt:
 		return shellCommand(sweetBoltLaunchRaw())
+	case agentSweetBlood:
+		return shellCommand(sweetBloodLaunchRaw())
 	case agentClaude, agentCodex, agentOmp, agentDevin, agentGrok, agentDroid, agentPerch, agentAmp:
 		return shellCommand(string(k))
 	}
@@ -127,6 +132,8 @@ func (k agentKind) resume(session string) []string {
 		return shellCommand(sweetGoLaunchRaw() + " --session " + shellQuote(session))
 	case agentSweetBolt:
 		return shellCommand(sweetBoltLaunchRaw() + " --session " + shellQuote(session))
+	case agentSweetBlood:
+		return shellCommand(sweetBloodLaunchRaw() + " --session " + shellQuote(session))
 	case agentDim:
 		return shellCommand(dimResumeCommand(session))
 	}
@@ -162,6 +169,8 @@ func resolveAgentCommand(command []string) resolvedCommand {
 		return resolveSweetSessionOwner(resolveSweetGo(raw, command))
 	case "sweet-bolt":
 		return resolveSweetSessionOwner(resolveSweetBolt(raw, command))
+	case "sweet-blood":
+		return resolveSweetSessionOwner(resolveSweetBlood(raw, command))
 	case "amp":
 		return resolveAmp(raw, command)
 	case "droid":
@@ -235,6 +244,8 @@ func sweetLauncherFor(kind agentKind) string {
 		return sweetGoLaunchRaw()
 	case agentSweetBolt:
 		return sweetBoltLaunchRaw()
+	case agentSweetBlood:
+		return sweetBloodLaunchRaw()
 	}
 	return sweetLaunchRaw()
 }
@@ -693,6 +704,62 @@ func resolveSweetBolt(raw string, command []string) resolvedCommand {
 	return resolvedCommand{replaceRaw(raw, command), replaceRaw(restore, command)}
 }
 
+// sweetBloodExecutable finds the sweet-blood launcher: SWEET_BLOOD_BIN when
+// set, the managed ~/.local/share/sweet-blood wrapper, ~/.local/bin/sweet-blood,
+// then the bare name on PATH.
+func sweetBloodExecutable() string {
+	if path := strings.TrimSpace(os.Getenv("SWEET_BLOOD_BIN")); path != "" {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err == nil && home != "" {
+		for _, candidate := range []string{
+			filepath.Join(home, ".local", "share", "sweet-blood", "bin", "sweet-blood"),
+			filepath.Join(home, ".local", "bin", "sweet-blood"),
+		} {
+			if path := sweetAt(candidate); path != "" {
+				return path
+			}
+		}
+	}
+	return "sweet-blood"
+}
+
+func sweetBloodLaunchRaw() string {
+	if path := sweetBloodExecutable(); path != "sweet-blood" {
+		return shellQuote(path)
+	}
+	return "sweet-blood"
+}
+
+func sweetBloodRestoreCommand(raw string) string {
+	install := sweetBloodExecutable()
+	if install == "sweet-blood" {
+		return raw
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "sweet-blood" {
+		return shellQuote(install)
+	}
+	if strings.HasPrefix(trimmed, "sweet-blood ") || strings.HasPrefix(trimmed, "sweet-blood\t") {
+		return shellQuote(install) + trimmed[len("sweet-blood"):]
+	}
+	return raw
+}
+
+// resolveSweetBlood starts Sweet on the sweet-blood runtime and restores the
+// newest conversation in the pane's directory with --continue.
+func resolveSweetBlood(raw string, command []string) resolvedCommand {
+	raw = sweetBloodRestoreCommand(raw)
+	for _, token := range strings.Fields(raw) {
+		if token == "--continue" || token == "-c" || token == "--session" || strings.HasPrefix(token, "--session=") {
+			return resolvedCommand{replaceRaw(raw, command), replaceRaw(raw, command)}
+		}
+	}
+	restore := strings.TrimSpace(raw + " --continue")
+	return resolvedCommand{replaceRaw(raw, command), replaceRaw(restore, command)}
+}
+
 // resolveAmp starts Amp as the user typed it and restores the newest thread
 // in the pane's directory. Amp has no launch flag that names a new thread, so
 // the exact id arrives later from gexi's plugin and replaces this fallback.
@@ -731,7 +798,7 @@ func agentFromResume(command []string) *agentDetection {
 		return nil
 	}
 	name := agentCommandName(raw)
-	if name == "sweet" || name == "sweet-pig" || name == "sweet-go" || name == "sweet-bolt" {
+	if name == "sweet" || name == "sweet-pig" || name == "sweet-go" || name == "sweet-bolt" || name == "sweet-blood" {
 		kind := agentSweet
 		if name == "sweet-pig" {
 			kind = agentSweetPig
@@ -739,6 +806,8 @@ func agentFromResume(command []string) *agentDetection {
 			kind = agentSweetGo
 		} else if name == "sweet-bolt" {
 			kind = agentSweetBolt
+		} else if name == "sweet-blood" {
+			kind = agentSweetBlood
 		}
 		fields := strings.Fields(raw)
 		for i, field := range fields {
@@ -875,7 +944,7 @@ func paneRunsSweet(command []string) bool {
 		return false
 	}
 	name := agentCommandName(raw)
-	return name == "sweet" || name == "sweet-pig" || name == "sweet-go" || name == "sweet-bolt"
+	return name == "sweet" || name == "sweet-pig" || name == "sweet-go" || name == "sweet-bolt" || name == "sweet-blood"
 }
 
 // stopAgentGroup ends the process group an agent runs in, so git can move
@@ -1062,6 +1131,8 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 			return &agentDetection{Kind: agentSweetGo, Resume: shellCommand(sweetGoLaunchRaw() + " --continue")}
 		case agentSweetBolt:
 			return &agentDetection{Kind: agentSweetBolt, Resume: shellCommand(sweetBoltLaunchRaw() + " --continue")}
+		case agentSweetBlood:
+			return &agentDetection{Kind: agentSweetBlood, Resume: shellCommand(sweetBloodLaunchRaw() + " --continue")}
 		}
 	}
 	for _, proc := range candidates {
@@ -1098,7 +1169,7 @@ func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *
 			// --continue so a restored conversation takes its first message
 			// with its input events intact (see piResumeCommand).
 			return &agentDetection{Kind: agentPi, Resume: shellCommand(piResumeCommand(fallbackCWD))}
-		case agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt:
+		case agentSweet, agentSweetPig, agentSweetGo, agentSweetBolt, agentSweetBlood:
 			// Already handled above, ahead of the Pi child it runs.
 			continue
 		case agentAmp:
@@ -1134,6 +1205,9 @@ func kindOf(proc processSnapshot) agentKind {
 		if kind == agentSweet && isSweetBoltArgs(proc.args) {
 			return agentSweetBolt
 		}
+		if kind == agentSweet && isSweetBloodArgs(proc.args) {
+			return agentSweetBlood
+		}
 		return kind
 	}
 	// A launcher or symlink may sit in front of the real binary (omp, for
@@ -1148,6 +1222,9 @@ func kindOf(proc processSnapshot) agentKind {
 			}
 			if kind == agentSweet && isSweetBoltArgs(proc.args) {
 				return agentSweetBolt
+			}
+			if kind == agentSweet && isSweetBloodArgs(proc.args) {
+				return agentSweetBlood
 			}
 			return kind
 		}
@@ -1171,6 +1248,9 @@ func kindOf(proc processSnapshot) agentKind {
 	}
 	if isSweetBoltArgs(proc.args) {
 		return agentSweetBolt
+	}
+	if isSweetBloodArgs(proc.args) {
+		return agentSweetBlood
 	}
 	return ""
 }
@@ -1208,6 +1288,16 @@ func isSweetBoltArgs(args []string) bool {
 	for _, arg := range args {
 		base := filepath.Base(arg)
 		if base == "sweet-bolt" || strings.Contains(filepath.ToSlash(arg), "/sweet-bolt/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isSweetBloodArgs(args []string) bool {
+	for _, arg := range args {
+		base := filepath.Base(arg)
+		if base == "sweet-blood" || base == "pi-blood-harness" || base == "pi-blood" || strings.Contains(filepath.ToSlash(arg), "/sweet-blood/") {
 			return true
 		}
 	}
@@ -1281,6 +1371,8 @@ func agentNamed(name string) agentKind {
 		return agentSweetGo
 	case name == "sweet-bolt":
 		return agentSweetBolt
+	case name == "sweet-blood":
+		return agentSweetBlood
 	case name == "sweet-pig":
 		return agentSweetPig
 	case name == "sweet":

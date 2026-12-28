@@ -490,6 +490,9 @@ func savedNodeAgentKind(n savedNode) agentKind {
 					if isSweetBoltArgs([]string{raw}) {
 						return agentSweetBolt
 					}
+					if isSweetBloodArgs([]string{raw}) {
+						return agentSweetBlood
+					}
 				}
 				return k
 			}
@@ -503,6 +506,9 @@ func savedNodeAgentKind(n savedNode) agentKind {
 			}
 			if isSweetBoltArgs([]string{arg}) {
 				return agentSweetBolt
+			}
+			if isSweetBloodArgs([]string{arg}) {
+				return agentSweetBlood
 			}
 			if k := agentNamed(filepath.Base(arg)); k != "" {
 				return k
