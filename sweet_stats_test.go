@@ -114,68 +114,99 @@ func TestLoadSweetStatsAggregatesHistory(t *testing.T) {
 	}
 }
 
-// TestSweetStatsPageShowsReview checks Settings › Agent renders the summary:
-// three headline numbers, the daily task chart and the operations that need
-// attention; the old detail lists are gone.
-func TestSweetStatsPageShowsReview(t *testing.T) {
+// TestSweetStatsWindowShowsReview checks the Statistics window renders the
+// lifetime numbers: task totals, the activity chart, model and tool tables,
+// errors and performance. The old Settings page section is gone.
+func TestSweetStatsWindowShowsReview(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs,
 		`{"type":"session_summary","trace_file":"a.jsonl","started_at":"2026-12-18T10:00:00+08:00","task_calls":2,"task_failures":1,"task_time_ms":125000,"operations":{"tool/bash":{"kind":"tool","name":"bash","count":2,"failures":1,"total_ms":12000,"max_ms":10000},"request/model-x":{"kind":"request","name":"model-x","count":2,"failures":0,"total_ms":3000,"max_ms":2000},"tool/read":{"kind":"tool","name":"read","count":5,"failures":1,"total_ms":1000,"max_ms":400}},"tasks":[{"start_ms":1000,"duration_ms":120000,"success":true,"prompt":"fix the bug"},{"start_ms":200000,"duration_ms":5000,"success":false,"prompt":"quick one"}]}`,
 		`{"type":"session_summary","trace_file":"b.jsonl","started_at":"2026-12-18T11:00:00+08:00","task_calls":1,"task_failures":0,"task_time_ms":9000,"operations":{"tool/bash":{"kind":"tool","name":"bash","count":1,"failures":1,"total_ms":8000,"max_ms":8000},"tool/read":{"kind":"tool","name":"read","count":1,"failures":0,"total_ms":500,"max_ms":500}},"tasks":[{"start_ms":500,"duration_ms":9000,"success":true,"prompt":"second"}]}`,
 	)
 
-	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
-	tester := ui.NewTester(w.settingsView, 880, 900)
+	w := &workspace{settings: defaultSettings()}
+	tester := ui.NewTester(w.statsView, 1040, 1800)
 	tester.Frame()
 	tester.Frame()
 	joined := strings.Join(tester.Texts(), "\n")
 	for _, want := range []string{
-		locales.SettingsSweetStats(),
+		locales.StatsTitle(),
 		locales.SettingsSweetStatsTasks(),
-		locales.SettingsSweetStatsTaskTime(),
-		"2m14s",
+		locales.SettingsSweetStatsRequests(),
+		locales.StatsTools(),
+		locales.StatsErrors(),
+		"44.7s",
+		"2m00s",
 		locales.SettingsSweetStatsChartTitle(),
 		locales.SettingsSweetStatsLegendSucceeded(),
 		locales.SettingsSweetStatsLegendFailed(),
-		locales.SettingsSweetStatsAttention(),
+		locales.StatsModels(),
+		"model-x",
+		locales.StatsToolsTitle(),
+		"bash",
+		"read",
+		locales.StatsErrorsTitle(),
 		formatSweetRate(2, 3),
 		formatSweetRate(1, 6),
-		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindTool(), "2"),
+		locales.StatsPerformanceTitle(),
+		locales.SettingsSweetStatsSlowest(),
+		locales.StatsLogs(),
 	} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("Agent page does not show %q; it shows:\n%s", want, joined)
+			t.Fatalf("Statistics window does not show %q; it shows:\n%s", want, joined)
 		}
 	}
-	// No model usage was recorded, so the cost metric and old detail sections stay out.
 	for _, unwanted := range []string{
-		locales.SettingsSweetStatsCost(),
-		locales.SettingsSweetStatsTasksMeta("2", "1"),
-		locales.SettingsSweetStatsTaskAvg("44.7s"),
-		locales.SettingsSweetStatsChartRange(),
-		locales.SettingsSweetStatsSlowest(),
-		locales.SettingsSweetStatsFailures(),
-		locales.SettingsSweetStatsTrialOps(),
-		locales.SettingsSweetStatsTrialNote(),
-		locales.SettingsSweetStatsLongestTasks(),
-		locales.SettingsSweetStatsVersions(),
+		locales.StatsEmptyTitle(),
+		locales.SettingsSweetStatsNoSessions(),
 	} {
 		if strings.Contains(joined, unwanted) {
-			t.Fatalf("Agent page still shows %q; it shows:\n%s", unwanted, joined)
+			t.Fatalf("Statistics window should not show %q; it shows:\n%s", unwanted, joined)
 		}
 	}
 }
 
 func TestSweetStatsEmptyState(t *testing.T) {
 	isolateSweetStats(t)
-	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
-	tester := ui.NewTester(w.settingsView, 880, 700)
+	w := &workspace{settings: defaultSettings()}
+	tester := ui.NewTester(w.statsView, 1040, 760)
 	tester.Frame()
 	tester.Frame()
-	if !tester.HasText(locales.SettingsSweetStatsEmptyShort()) {
-		t.Fatalf("empty Agent page does not show the short empty label: %q", tester.Texts())
+	joined := strings.Join(tester.Texts(), "\n")
+	for _, want := range []string{locales.StatsTitle(), locales.StatsEmptyTitle(), locales.StatsEmptyBody(), locales.StatsLogs()} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("empty Statistics window does not show %q; it shows:\n%s", want, joined)
+		}
 	}
-	if tester.HasText(locales.SettingsSweetStatsNoSessions()) {
-		t.Fatalf("empty Agent page still shows the long empty copy: %q", tester.Texts())
+	if strings.Contains(joined, locales.SettingsSweetStatsTasks()) {
+		t.Fatalf("empty Statistics window should not draw KPI cards: %q", joined)
+	}
+	if strings.Contains(joined, locales.SettingsSweetStatsNoSessions()) {
+		t.Fatalf("Statistics window still shows the old long empty copy: %q", tester.Texts())
+	}
+}
+
+// TestSettingsAgentPageHasNoStats checks the old Settings › Agent statistics
+// section was removed; statistics live only in their own window.
+func TestSettingsAgentPageHasNoStats(t *testing.T) {
+	logs := isolateSweetStats(t)
+	writeSweetSummary(t, logs,
+		`{"type":"session_summary","trace_file":"a.jsonl","started_at":"2026-12-18T10:00:00+08:00","task_calls":1,"task_failures":0,"task_time_ms":1000,"operations":{"tool/bash":{"kind":"tool","name":"bash","count":1,"failures":0,"total_ms":100,"max_ms":100}},"tasks":[{"start_ms":0,"duration_ms":1000,"success":true,"prompt":"ok"}]}`,
+	)
+	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
+	tester := ui.NewTester(w.settingsView, 880, 1000)
+	tester.Frame()
+	tester.Frame()
+	joined := strings.Join(tester.Texts(), "\n")
+	for _, gone := range []string{
+		locales.StatsTitle(),
+		locales.SettingsSweetStatsChartTitle(),
+		locales.SettingsSweetStatsOpenLogs(),
+		locales.StatsErrorsTitle(),
+	} {
+		if strings.Contains(joined, gone) {
+			t.Fatalf("Settings › Agent still shows %q: %s", gone, joined)
+		}
 	}
 }
 

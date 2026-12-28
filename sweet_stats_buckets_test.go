@@ -51,28 +51,27 @@ func TestSweetStatsSeparatesAttentionFromTrial(t *testing.T) {
 		}
 	}
 
-	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
-	tester := ui.NewTester(w.settingsView, 880, 1300)
+	w := &workspace{settings: defaultSettings()}
+	tester := ui.NewTester(w.statsView, 1040, 1800)
 	tester.Frame()
 	tester.Frame()
 	joined := strings.Join(tester.Texts(), "\n")
 	for _, want := range []string{
+		locales.StatsErrorsTitle(),
+		locales.StatsFailureKinds(),
+		locales.StatsTopFailures(),
+		locales.SettingsSweetStatsKindProvider(),
+		locales.SettingsSweetStatsKindTimeout(),
+		locales.SettingsSweetStatsKindScriptError(),
+		locales.SettingsSweetStatsKindValidation(),
+		locales.SettingsSweetStatsTrial(),
 		locales.SettingsSweetStatsAttention(),
-		formatSweetRate(1, 3),
-		formatSweetRate(1, 10),
-		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindProvider(), "1"),
-		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindTimeout(), "1"),
 	} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("Agent page does not show %q; it shows:\n%s", want, joined)
+			t.Fatalf("Statistics window does not show %q; it shows:\n%s", want, joined)
 		}
 	}
-	if strings.Contains(joined, locales.SettingsSweetStatsKindScriptError()) {
-		t.Fatalf("trial-only script errors should not be shown in the attention UI: %s", joined)
-	}
-	for _, gone := range []string{locales.SettingsSweetStatsTrialOps(), locales.SettingsSweetStatsTrialNote(), locales.SettingsSweetStatsSlowest(), locales.SettingsSweetStatsLongestTasks()} {
-		if strings.Contains(joined, gone) {
-			t.Fatalf("trial-only detail %q should not be shown: %s", gone, joined)
-		}
+	if tester.HasText(locales.SettingsSweetStatsHealthy()) {
+		t.Fatalf("Statistics window claims healthy with failures recorded: %s", joined)
 	}
 }

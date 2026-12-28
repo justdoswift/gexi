@@ -190,6 +190,10 @@ type workspace struct {
 
 	win         *mygo.Window
 	settingsWin *mygo.Window
+	statsWin    *mygo.Window
+	// statsShown tells that the statistics window has drawn once, so the
+	// frame after can settle it in instead of showing it there at once.
+	statsShown bool
 	// keepRunning holds off App Nap while the window is hidden and an agent
 	// is still working; releaseKeepRunning gives it back.
 	keepRunning func()

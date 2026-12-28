@@ -61,20 +61,14 @@ func TestLoadSweetStatsParallelMatchesSerial(t *testing.T) {
 	if len(got.TaskList) != 120 {
 		t.Fatalf("TaskList len = %d, want 120", len(got.TaskList))
 	}
-	if len(got.Versions) != 4 {
-		t.Fatalf("Versions = %+v, want 4 versions", got.Versions)
+	if len(got.Tools) != 1 || got.Tools[0].Count < 8*99 {
+		t.Fatalf("newest duplicate snapshot did not win: tools = %+v", got.Tools)
 	}
-	foundNewer := false
-	for _, v := range got.Versions {
-		if v.Version == "9.9.9" {
-			foundNewer = true
-			if v.Sessions != 8 || v.Tasks != 792 || v.Calls != 792 {
-				t.Fatalf("newest duplicate snapshot did not win: %+v", v)
-			}
-		}
+	if got.TaskTimeMs < 8*999999 {
+		t.Fatalf("newest duplicate task time did not win: %d", got.TaskTimeMs)
 	}
-	if !foundNewer {
-		t.Fatalf("the newer duplicate snapshot is missing: %+v", got.Versions)
+	if got.ToolCalls != got.Tools[0].Count {
+		t.Fatalf("tool calls = %d, want %d", got.ToolCalls, got.Tools[0].Count)
 	}
 
 	// The multi-worker decode must produce exactly the session sequence the
