@@ -806,7 +806,6 @@ func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
 		cardDivider(c, tk)
 		w.sweetAutoCompactRow(c, tk)
 	})
-	w.sweetStatsSection(c, tk)
 }
 
 func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {

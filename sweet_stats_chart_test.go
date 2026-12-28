@@ -72,36 +72,32 @@ func TestFormatSweetCost(t *testing.T) {
 	}
 }
 
-// TestSweetStatsQuietWhenHealthy checks the calm state: no attention block
-// items, a quiet confirmation line, and trial retries left out.
-func TestSweetStatsQuietWhenHealthy(t *testing.T) {
+// TestSweetStatsShowsTrialRetries checks that the Statistics window shows
+// every error bucket, including tool retries that used to be hidden from the
+// Settings card, and keeps the healthy state quiet.
+func TestSweetStatsShowsTrialRetries(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs,
 		`{"type":"session_summary","trace_file":"ok.jsonl","started_at":"2026-12-20T15:00:00+08:00","task_calls":1,"task_failures":0,"task_time_ms":2000,"requests":4,"input_tokens":1200,"output_tokens":300,"cost_usd":0.0123,"operations":{"request/model":{"kind":"request","name":"model","count":4,"failures":0,"total_ms":800,"max_ms":300},"tool/codemode":{"kind":"tool","name":"codemode","count":5,"failures":3,"failure_kinds":{"script_error":3},"last_error":"Script failed","total_ms":500,"max_ms":200}},"tasks":[{"start_ms":0,"duration_ms":2000,"success":true,"prompt":"ok"}]}`,
 	)
-	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
-	tester := ui.NewTester(w.settingsView, 880, 900)
+	w := &workspace{settings: defaultSettings()}
+	tester := ui.NewTester(w.statsView, 1040, 1600)
 	tester.Frame()
 	tester.Frame()
 	joined := strings.Join(tester.Texts(), "\n")
 	for _, want := range []string{
 		locales.SettingsSweetStatsCost(),
 		"$0.0123",
-		locales.SettingsSweetStatsHealthy(),
+		locales.StatsErrorsTitle(),
+		locales.SettingsSweetStatsKindScriptError(),
+		formatSweetRate(3, 5),
+		locales.StatsCodemodeTitle(),
 	} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("calm Agent page does not show %q; it shows:\n%s", want, joined)
+			t.Fatalf("Statistics window does not show %q; it shows:\n%s", want, joined)
 		}
 	}
-	for _, unwanted := range []string{
-		locales.SettingsSweetStatsAttention(),
-		locales.SettingsSweetStatsCostMeta("4", "1.5K"),
-		locales.SettingsSweetStatsNoFailures(),
-		locales.SettingsSweetStatsKindScriptError(),
-		locales.SettingsSweetStatsKindCount(locales.SettingsSweetStatsKindScriptError(), "3"),
-	} {
-		if strings.Contains(joined, unwanted) {
-			t.Fatalf("calm Agent page shows %q; it shows:\n%s", unwanted, joined)
-		}
+	if tester.HasText(locales.SettingsSweetStatsHealthy()) {
+		t.Fatalf("Statistics window claims healthy with 3 script errors: %q", tester.Texts())
 	}
 }

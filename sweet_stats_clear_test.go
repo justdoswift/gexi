@@ -64,7 +64,7 @@ func TestClearSweetLogsRemovesOnlyJSONL(t *testing.T) {
 func TestSweetStatsClearRefreshesAndNotices(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs, `{"type":"session_summary","trace_file":"a.jsonl","started_at":"2026-12-18T10:00:00+08:00","task_calls":1,"task_failures":0,"task_time_ms":1000,"operations":{"tool/bash":{"kind":"tool","name":"bash","count":1,"failures":0,"total_ms":100,"max_ms":100}}}`)
-	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
+	w := &workspace{settings: defaultSettings()}
 	w.clearSweetStatsLogs(logs)
 	if w.sweetStatsNotice != locales.SettingsSweetStatsClearLogsDone() || w.sweetStatsError != "" {
 		t.Fatalf("clear result notice=%q err=%q", w.sweetStatsNotice, w.sweetStatsError)
@@ -72,7 +72,7 @@ func TestSweetStatsClearRefreshesAndNotices(t *testing.T) {
 	if w.sweetStats.Sessions != 0 || w.sweetStats.Calls != 0 {
 		t.Fatalf("stats were not refreshed after clearing: %+v", w.sweetStats)
 	}
-	tester := ui.NewTester(w.settingsView, 880, 900)
+	tester := ui.NewTester(w.statsView, 1040, 900)
 	tester.Frame()
 	tester.Frame()
 	if !tester.HasText(locales.SettingsSweetStatsClearLogsDone()) {
@@ -96,11 +96,11 @@ func TestSweetStatsClearAsksWithDestructiveAndCancelDefault(t *testing.T) {
 	logs := isolateSweetStats(t)
 	writeSweetSummary(t, logs, `{"type":"session_summary","trace_file":"a.jsonl","started_at":"2026-12-18T10:00:00+08:00","task_calls":1,"task_failures":0,"task_time_ms":1000,"operations":{"tool/bash":{"kind":"tool","name":"bash","count":1,"failures":0,"total_ms":100,"max_ms":100}}}`)
 	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
-	tester := ui.NewTester(w.settingsView, 880, 900)
+	tester := ui.NewTester(w.statsView, 1040, 900)
 	tester.Frame()
 	tester.Frame()
 	if !tester.HasText(locales.SettingsSweetStatsClear()) {
-		t.Fatalf("stats page does not show the short Clear label: %q", tester.Texts())
+		t.Fatalf("Statistics window does not show the short Clear label: %q", tester.Texts())
 	}
 
 	asked := make(chan mygo.MessageOptions, 1)

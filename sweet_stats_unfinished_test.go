@@ -60,14 +60,14 @@ func TestLoadSweetStatsDeduplicatesLayersAndSeparatesUnfinished(t *testing.T) {
 		t.Fatalf("today = %+v, want 12-22 total 4 (ok 1, failed 1, unfinished 2)", today)
 	}
 
-	w := &workspace{settings: defaultSettings(), settingsTab: settingsAgents}
-	tester := ui.NewTester(w.settingsView, 880, 1000)
+	w := &workspace{settings: defaultSettings()}
+	tester := ui.NewTester(w.statsView, 1040, 1600)
 	tester.Frame()
 	tester.Frame()
 	joined := strings.Join(tester.Texts(), "\n")
 	unfinishedMeta := locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskUnfinished))
 	if !strings.Contains(joined, unfinishedMeta) {
-		t.Fatalf("Agent page does not show %q; it shows:\n%s", unfinishedMeta, joined)
+		t.Fatalf("Statistics window does not show %q; it shows:\n%s", unfinishedMeta, joined)
 	}
 	hasLegend := false
 	for _, text := range tester.Texts() {

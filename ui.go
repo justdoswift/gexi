@@ -554,6 +554,7 @@ func (w *workspace) sidebar(c *ui.Context, tk tokens, width float32) {
 						locales.UpdateAvailableHint())
 				}
 				ui.Spacer(c)
+				iconButton(c, tk, "chart", func() { w.openStats() }, locales.StatsTitle())
 				iconButton(c, tk, "setting", func() { w.openSettings() },
 					locales.ShortcutSettings()+" (⌘,)")
 			})

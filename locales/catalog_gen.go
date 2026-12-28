@@ -5536,13 +5536,13 @@ func (msgs Messages) SettingsSweetStatsClearLogsTitle() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsTitle", nil)
 }
 
-// SettingsSweetStatsClearLogsBody says "This deletes every Sweet .jsonl trace log and summary. It cannot be undone. Running Sweet sessions may write new logs…"
+// SettingsSweetStatsClearLogsBody says "This deletes every Sweet .jsonl log — traces, summaries and codemode stats. It cannot be undone. Running Sweet sess…"
 // in the language the app shows.
 func SettingsSweetStatsClearLogsBody() string {
 	return In(i18n.Locale()).SettingsSweetStatsClearLogsBody()
 }
 
-// SettingsSweetStatsClearLogsBody says "This deletes every Sweet .jsonl trace log and summary. It cannot be undone. Running Sweet sessions may write new logs…"
+// SettingsSweetStatsClearLogsBody says "This deletes every Sweet .jsonl log — traces, summaries and codemode stats. It cannot be undone. Running Sweet sess…"
 // in the language of msgs.
 func (msgs Messages) SettingsSweetStatsClearLogsBody() string {
 	return Catalog.Format(msgs.locale, "settingsSweetStatsClearLogsBody", nil)
@@ -6672,4 +6672,442 @@ func SweetAppSlashHelpText() string { return In(i18n.Locale()).SweetAppSlashHelp
 // in the language of msgs.
 func (msgs Messages) SweetAppSlashHelpText() string {
 	return Catalog.Format(msgs.locale, "sweetAppSlashHelpText", nil)
+}
+
+// StatsTitle says "Statistics"
+// in the language the app shows.
+func StatsTitle() string { return In(i18n.Locale()).StatsTitle() }
+
+// StatsTitle says "Statistics"
+// in the language of msgs.
+func (msgs Messages) StatsTitle() string {
+	return Catalog.Format(msgs.locale, "statsTitle", nil)
+}
+
+// StatsSubtitle says "{sessions} sessions · {operations} operations"
+// in the language the app shows.
+func StatsSubtitle(sessions string, operations string) string {
+	return In(i18n.Locale()).StatsSubtitle(sessions, operations)
+}
+
+// StatsSubtitle says "{sessions} sessions · {operations} operations"
+// in the language of msgs.
+func (msgs Messages) StatsSubtitle(sessions string, operations string) string {
+	return Catalog.Format(msgs.locale, "statsSubtitle", map[string]any{"sessions": sessions, "operations": operations})
+}
+
+// StatsEmptyTitle says "No Sweet sessions yet"
+// in the language the app shows.
+func StatsEmptyTitle() string { return In(i18n.Locale()).StatsEmptyTitle() }
+
+// StatsEmptyTitle says "No Sweet sessions yet"
+// in the language of msgs.
+func (msgs Messages) StatsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "statsEmptyTitle", nil)
+}
+
+// StatsEmptyBody says "Run Sweet and its model calls, tool calls, codemode runs, errors and timings will be counted here."
+// in the language the app shows.
+func StatsEmptyBody() string { return In(i18n.Locale()).StatsEmptyBody() }
+
+// StatsEmptyBody says "Run Sweet and its model calls, tool calls, codemode runs, errors and timings will be counted here."
+// in the language of msgs.
+func (msgs Messages) StatsEmptyBody() string {
+	return Catalog.Format(msgs.locale, "statsEmptyBody", nil)
+}
+
+// StatsTools says "Tool calls"
+// in the language the app shows.
+func StatsTools() string { return In(i18n.Locale()).StatsTools() }
+
+// StatsTools says "Tool calls"
+// in the language of msgs.
+func (msgs Messages) StatsTools() string {
+	return Catalog.Format(msgs.locale, "statsTools", nil)
+}
+
+// StatsErrors says "Errors"
+// in the language the app shows.
+func StatsErrors() string { return In(i18n.Locale()).StatsErrors() }
+
+// StatsErrors says "Errors"
+// in the language of msgs.
+func (msgs Messages) StatsErrors() string {
+	return Catalog.Format(msgs.locale, "statsErrors", nil)
+}
+
+// StatsErrorsHint says "{attention} need attention · {trial} retries"
+// in the language the app shows.
+func StatsErrorsHint(attention string, trial string) string {
+	return In(i18n.Locale()).StatsErrorsHint(attention, trial)
+}
+
+// StatsErrorsHint says "{attention} need attention · {trial} retries"
+// in the language of msgs.
+func (msgs Messages) StatsErrorsHint(attention string, trial string) string {
+	return Catalog.Format(msgs.locale, "statsErrorsHint", map[string]any{"attention": attention, "trial": trial})
+}
+
+// StatsTokenTooltip says "Input {input} · Output {output} · Reasoning {reasoning} · Cache read {cache} · Cache write {write} · Cache hit {…"
+// in the language the app shows.
+func StatsTokenTooltip(input string, output string, reasoning string, cache string, write string, hit string) string {
+	return In(i18n.Locale()).StatsTokenTooltip(input, output, reasoning, cache, write, hit)
+}
+
+// StatsTokenTooltip says "Input {input} · Output {output} · Reasoning {reasoning} · Cache read {cache} · Cache write {write} · Cache hit {…"
+// in the language of msgs.
+func (msgs Messages) StatsTokenTooltip(input string, output string, reasoning string, cache string, write string, hit string) string {
+	return Catalog.Format(msgs.locale, "statsTokenTooltip", map[string]any{"input": input, "output": output, "reasoning": reasoning, "cache": cache, "write": write, "hit": hit})
+}
+
+// StatsTokensLine says "Input {input} · Output {output} · Reasoning {reasoning} · Cache hit {hit}"
+// in the language the app shows.
+func StatsTokensLine(input string, output string, reasoning string, hit string) string {
+	return In(i18n.Locale()).StatsTokensLine(input, output, reasoning, hit)
+}
+
+// StatsTokensLine says "Input {input} · Output {output} · Reasoning {reasoning} · Cache hit {hit}"
+// in the language of msgs.
+func (msgs Messages) StatsTokensLine(input string, output string, reasoning string, hit string) string {
+	return Catalog.Format(msgs.locale, "statsTokensLine", map[string]any{"input": input, "output": output, "reasoning": reasoning, "hit": hit})
+}
+
+// StatsModels says "Models"
+// in the language the app shows.
+func StatsModels() string { return In(i18n.Locale()).StatsModels() }
+
+// StatsModels says "Models"
+// in the language of msgs.
+func (msgs Messages) StatsModels() string {
+	return Catalog.Format(msgs.locale, "statsModels", nil)
+}
+
+// StatsModelCol says "Model"
+// in the language the app shows.
+func StatsModelCol() string { return In(i18n.Locale()).StatsModelCol() }
+
+// StatsModelCol says "Model"
+// in the language of msgs.
+func (msgs Messages) StatsModelCol() string {
+	return Catalog.Format(msgs.locale, "statsModelCol", nil)
+}
+
+// StatsShareCol says "Share"
+// in the language the app shows.
+func StatsShareCol() string { return In(i18n.Locale()).StatsShareCol() }
+
+// StatsShareCol says "Share"
+// in the language of msgs.
+func (msgs Messages) StatsShareCol() string {
+	return Catalog.Format(msgs.locale, "statsShareCol", nil)
+}
+
+// StatsCallsCol says "Calls"
+// in the language the app shows.
+func StatsCallsCol() string { return In(i18n.Locale()).StatsCallsCol() }
+
+// StatsCallsCol says "Calls"
+// in the language of msgs.
+func (msgs Messages) StatsCallsCol() string {
+	return Catalog.Format(msgs.locale, "statsCallsCol", nil)
+}
+
+// StatsFailCol says "Failures"
+// in the language the app shows.
+func StatsFailCol() string { return In(i18n.Locale()).StatsFailCol() }
+
+// StatsFailCol says "Failures"
+// in the language of msgs.
+func (msgs Messages) StatsFailCol() string {
+	return Catalog.Format(msgs.locale, "statsFailCol", nil)
+}
+
+// StatsAvgCol says "Avg"
+// in the language the app shows.
+func StatsAvgCol() string { return In(i18n.Locale()).StatsAvgCol() }
+
+// StatsAvgCol says "Avg"
+// in the language of msgs.
+func (msgs Messages) StatsAvgCol() string {
+	return Catalog.Format(msgs.locale, "statsAvgCol", nil)
+}
+
+// StatsMaxCol says "Max"
+// in the language the app shows.
+func StatsMaxCol() string { return In(i18n.Locale()).StatsMaxCol() }
+
+// StatsMaxCol says "Max"
+// in the language of msgs.
+func (msgs Messages) StatsMaxCol() string {
+	return Catalog.Format(msgs.locale, "statsMaxCol", nil)
+}
+
+// StatsToolsTitle says "Tools"
+// in the language the app shows.
+func StatsToolsTitle() string { return In(i18n.Locale()).StatsToolsTitle() }
+
+// StatsToolsTitle says "Tools"
+// in the language of msgs.
+func (msgs Messages) StatsToolsTitle() string {
+	return Catalog.Format(msgs.locale, "statsToolsTitle", nil)
+}
+
+// StatsCodemodeTitle says "Codemode"
+// in the language the app shows.
+func StatsCodemodeTitle() string { return In(i18n.Locale()).StatsCodemodeTitle() }
+
+// StatsCodemodeTitle says "Codemode"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeTitle() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeTitle", nil)
+}
+
+// StatsCodemodeRuns says "Runs"
+// in the language the app shows.
+func StatsCodemodeRuns() string { return In(i18n.Locale()).StatsCodemodeRuns() }
+
+// StatsCodemodeRuns says "Runs"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeRuns() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeRuns", nil)
+}
+
+// StatsCodemodeFailRate says "Failure rate"
+// in the language the app shows.
+func StatsCodemodeFailRate() string { return In(i18n.Locale()).StatsCodemodeFailRate() }
+
+// StatsCodemodeFailRate says "Failure rate"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeFailRate() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeFailRate", nil)
+}
+
+// StatsCodemodeAvg says "Avg"
+// in the language the app shows.
+func StatsCodemodeAvg() string { return In(i18n.Locale()).StatsCodemodeAvg() }
+
+// StatsCodemodeAvg says "Avg"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeAvg() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeAvg", nil)
+}
+
+// StatsCodemodeMax says "Max"
+// in the language the app shows.
+func StatsCodemodeMax() string { return In(i18n.Locale()).StatsCodemodeMax() }
+
+// StatsCodemodeMax says "Max"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeMax() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeMax", nil)
+}
+
+// StatsCodemodeNote says "Timing detail from {count} codemode script records"
+// in the language the app shows.
+func StatsCodemodeNote(count string) string { return In(i18n.Locale()).StatsCodemodeNote(count) }
+
+// StatsCodemodeNote says "Timing detail from {count} codemode script records"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeNote(count string) string {
+	return Catalog.Format(msgs.locale, "statsCodemodeNote", map[string]any{"count": count})
+}
+
+// StatsCodemodeBuild says "Compile"
+// in the language the app shows.
+func StatsCodemodeBuild() string { return In(i18n.Locale()).StatsCodemodeBuild() }
+
+// StatsCodemodeBuild says "Compile"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeBuild() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeBuild", nil)
+}
+
+// StatsCodemodeRun says "Run"
+// in the language the app shows.
+func StatsCodemodeRun() string { return In(i18n.Locale()).StatsCodemodeRun() }
+
+// StatsCodemodeRun says "Run"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeRun() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeRun", nil)
+}
+
+// StatsCodemodeWait says "Tool wait"
+// in the language the app shows.
+func StatsCodemodeWait() string { return In(i18n.Locale()).StatsCodemodeWait() }
+
+// StatsCodemodeWait says "Tool wait"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeWait() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeWait", nil)
+}
+
+// StatsCodemodeToolCalls says "Tool calls / run"
+// in the language the app shows.
+func StatsCodemodeToolCalls() string { return In(i18n.Locale()).StatsCodemodeToolCalls() }
+
+// StatsCodemodeToolCalls says "Tool calls / run"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeToolCalls() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeToolCalls", nil)
+}
+
+// StatsCodemodeScript says "Script size"
+// in the language the app shows.
+func StatsCodemodeScript() string { return In(i18n.Locale()).StatsCodemodeScript() }
+
+// StatsCodemodeScript says "Script size"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeScript() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeScript", nil)
+}
+
+// StatsCodemodeOutput says "Output size"
+// in the language the app shows.
+func StatsCodemodeOutput() string { return In(i18n.Locale()).StatsCodemodeOutput() }
+
+// StatsCodemodeOutput says "Output size"
+// in the language of msgs.
+func (msgs Messages) StatsCodemodeOutput() string {
+	return Catalog.Format(msgs.locale, "statsCodemodeOutput", nil)
+}
+
+// StatsErrorsTitle says "Errors & retries"
+// in the language the app shows.
+func StatsErrorsTitle() string { return In(i18n.Locale()).StatsErrorsTitle() }
+
+// StatsErrorsTitle says "Errors & retries"
+// in the language of msgs.
+func (msgs Messages) StatsErrorsTitle() string {
+	return Catalog.Format(msgs.locale, "statsErrorsTitle", nil)
+}
+
+// StatsFailureKinds says "Failure types"
+// in the language the app shows.
+func StatsFailureKinds() string { return In(i18n.Locale()).StatsFailureKinds() }
+
+// StatsFailureKinds says "Failure types"
+// in the language of msgs.
+func (msgs Messages) StatsFailureKinds() string {
+	return Catalog.Format(msgs.locale, "statsFailureKinds", nil)
+}
+
+// StatsTopFailures says "Most failed operations"
+// in the language the app shows.
+func StatsTopFailures() string { return In(i18n.Locale()).StatsTopFailures() }
+
+// StatsTopFailures says "Most failed operations"
+// in the language of msgs.
+func (msgs Messages) StatsTopFailures() string {
+	return Catalog.Format(msgs.locale, "statsTopFailures", nil)
+}
+
+// StatsPerformanceTitle says "Performance"
+// in the language the app shows.
+func StatsPerformanceTitle() string { return In(i18n.Locale()).StatsPerformanceTitle() }
+
+// StatsPerformanceTitle says "Performance"
+// in the language of msgs.
+func (msgs Messages) StatsPerformanceTitle() string {
+	return Catalog.Format(msgs.locale, "statsPerformanceTitle", nil)
+}
+
+// StatsModelLatency says "Model latency"
+// in the language the app shows.
+func StatsModelLatency() string { return In(i18n.Locale()).StatsModelLatency() }
+
+// StatsModelLatency says "Model latency"
+// in the language of msgs.
+func (msgs Messages) StatsModelLatency() string {
+	return Catalog.Format(msgs.locale, "statsModelLatency", nil)
+}
+
+// StatsSessionP95 says "Session P95"
+// in the language the app shows.
+func StatsSessionP95() string { return In(i18n.Locale()).StatsSessionP95() }
+
+// StatsSessionP95 says "Session P95"
+// in the language of msgs.
+func (msgs Messages) StatsSessionP95() string {
+	return Catalog.Format(msgs.locale, "statsSessionP95", nil)
+}
+
+// StatsTaskDuration says "Task duration"
+// in the language the app shows.
+func StatsTaskDuration() string { return In(i18n.Locale()).StatsTaskDuration() }
+
+// StatsTaskDuration says "Task duration"
+// in the language of msgs.
+func (msgs Messages) StatsTaskDuration() string {
+	return Catalog.Format(msgs.locale, "statsTaskDuration", nil)
+}
+
+// StatsActiveTime says "Active time"
+// in the language the app shows.
+func StatsActiveTime() string { return In(i18n.Locale()).StatsActiveTime() }
+
+// StatsActiveTime says "Active time"
+// in the language of msgs.
+func (msgs Messages) StatsActiveTime() string {
+	return Catalog.Format(msgs.locale, "statsActiveTime", nil)
+}
+
+// StatsMetricAvg says "avg {time}"
+// in the language the app shows.
+func StatsMetricAvg(time_ string) string { return In(i18n.Locale()).StatsMetricAvg(time_) }
+
+// StatsMetricAvg says "avg {time}"
+// in the language of msgs.
+func (msgs Messages) StatsMetricAvg(time_ string) string {
+	return Catalog.Format(msgs.locale, "statsMetricAvg", map[string]any{"time": time_})
+}
+
+// StatsMetricMax says "max {time}"
+// in the language the app shows.
+func StatsMetricMax(time_ string) string { return In(i18n.Locale()).StatsMetricMax(time_) }
+
+// StatsMetricMax says "max {time}"
+// in the language of msgs.
+func (msgs Messages) StatsMetricMax(time_ string) string {
+	return Catalog.Format(msgs.locale, "statsMetricMax", map[string]any{"time": time_})
+}
+
+// StatsNoData says "No data yet"
+// in the language the app shows.
+func StatsNoData() string { return In(i18n.Locale()).StatsNoData() }
+
+// StatsNoData says "No data yet"
+// in the language of msgs.
+func (msgs Messages) StatsNoData() string {
+	return Catalog.Format(msgs.locale, "statsNoData", nil)
+}
+
+// StatsLogs says "Logs"
+// in the language the app shows.
+func StatsLogs() string { return In(i18n.Locale()).StatsLogs() }
+
+// StatsLogs says "Logs"
+// in the language of msgs.
+func (msgs Messages) StatsLogs() string {
+	return Catalog.Format(msgs.locale, "statsLogs", nil)
+}
+
+// StatsLastUpdated says "Updated {time}"
+// in the language the app shows.
+func StatsLastUpdated(time_ string) string { return In(i18n.Locale()).StatsLastUpdated(time_) }
+
+// StatsLastUpdated says "Updated {time}"
+// in the language of msgs.
+func (msgs Messages) StatsLastUpdated(time_ string) string {
+	return Catalog.Format(msgs.locale, "statsLastUpdated", map[string]any{"time": time_})
+}
+
+// StatsToolCol says "Tool"
+// in the language the app shows.
+func StatsToolCol() string { return In(i18n.Locale()).StatsToolCol() }
+
+// StatsToolCol says "Tool"
+// in the language of msgs.
+func (msgs Messages) StatsToolCol() string {
+	return Catalog.Format(msgs.locale, "statsToolCol", nil)
 }

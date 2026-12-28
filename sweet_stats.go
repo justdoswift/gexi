@@ -16,17 +16,16 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
 )
 
-// Settings › Agent's Sweet activity view reads the compact session summaries
-// Sweet appends to summary.jsonl (written when a session closes). Each line
-// already aggregates the session's normalized operations — tool, request,
-// turn and task — and lists its tasks, so the whole history can be reviewed
-// without re-reading every raw trace file. The raw traces stay beside the
-// summaries for drilling into one request afterward.
+// Sweet writes one summary line per session (and periodic snapshots while a
+// session is open) to summary.jsonl under its log directory. Each line already
+// aggregates that session's operations — model requests, tool calls, turns and
+// tasks — with counts, failures, failure kinds and timings, so the statistics
+// window can fold the whole history without re-reading raw traces. The
+// Statistics window is the only consumer; the settings page no longer shows it.
 
 // sweetOpSummary is one operation group in a session summary.
 type sweetOpSummary struct {
@@ -36,6 +35,7 @@ type sweetOpSummary struct {
 	Failures       int                  `json:"failures"`
 	Interruptions  int                  `json:"interruptions,omitempty"`
 	Setup          int                  `json:"setup,omitempty"`
+	Recovered      int                  `json:"recovered,omitempty"`
 	TotalMs        int64                `json:"total_ms"`
 	MaxMs          int64                `json:"max_ms"`
 	LastError      string               `json:"last_error,omitempty"`
@@ -101,12 +101,126 @@ type sweetOpAggregate struct {
 	TrialFailures     int
 	Interruptions     int
 	Setup             int
+	Recovered         int
 	TotalMs           int64
 	MaxMs             int64
 	LastError         string
 	FailureKinds      map[string]int
 	RootTools         map[string]int
 	FailureSamples    []sweetFailureSample
+}
+
+func (op sweetOpAggregate) AvgMs() int64 {
+	if op.Count <= 0 {
+		return 0
+	}
+	return op.TotalMs / int64(op.Count)
+}
+
+// sweetModelAggregate is one model's lifetime slice of the statistics. Token
+// totals are attributed to a model when a session used only that model; mixed
+// sessions still count toward calls and latency here, while the global token
+// totals remain exact.
+type sweetModelAggregate struct {
+	Name            string
+	Provider        string
+	Requests        int
+	Failures        int
+	Interruptions   int
+	TotalMs         int64
+	MaxMs           int64
+	InputTokens     int
+	OutputTokens    int
+	CacheRead       int
+	CacheWrite      int
+	ReasoningTokens int
+	CostUSD         float64
+}
+
+func (m sweetModelAggregate) AvgMs() int64 {
+	if m.Requests <= 0 {
+		return 0
+	}
+	return m.TotalMs / int64(m.Requests)
+}
+
+// sweetCodemodeError is a failed codemode script recorded in codemode.jsonl.
+type sweetCodemodeError struct {
+	At    string
+	Kind  string
+	Error string
+}
+
+// sweetCodemodeStats folds codemode.jsonl, written by the sweet-go runtime
+// beside Sweet's other logs. It splits codemode's wall time into compile, run
+// and waiting on the tools the script called, which a single tool duration
+// cannot show.
+type sweetCodemodeStats struct {
+	Records     int
+	Failed      int
+	BuildMs     int64
+	RunMs       int64
+	ToolWaitMs  int64
+	TotalMs     int64
+	MaxMs       int64
+	MaxBuildMs  int64
+	MaxRunMs    int64
+	ToolCalls   int
+	ScriptBytes int
+	OutputBytes int
+	ErrorKinds  map[string]int
+	Toolchains  map[string]int
+	Errors      []sweetCodemodeError
+	Err         string
+}
+
+func (c sweetCodemodeStats) AvgBuildMs() int64 {
+	if c.Records <= 0 {
+		return 0
+	}
+	return c.BuildMs / int64(c.Records)
+}
+
+func (c sweetCodemodeStats) AvgRunMs() int64 {
+	if c.Records <= 0 {
+		return 0
+	}
+	return c.RunMs / int64(c.Records)
+}
+
+func (c sweetCodemodeStats) AvgToolWaitMs() int64 {
+	if c.Records <= 0 {
+		return 0
+	}
+	return c.ToolWaitMs / int64(c.Records)
+}
+
+func (c sweetCodemodeStats) AvgTotalMs() int64 {
+	if c.Records <= 0 {
+		return 0
+	}
+	return c.TotalMs / int64(c.Records)
+}
+
+func (c sweetCodemodeStats) AvgScriptBytes() int {
+	if c.Records <= 0 {
+		return 0
+	}
+	return c.ScriptBytes / c.Records
+}
+
+func (c sweetCodemodeStats) AvgOutputBytes() int {
+	if c.Records <= 0 {
+		return 0
+	}
+	return c.OutputBytes / c.Records
+}
+
+func (c sweetCodemodeStats) ToolCallsPerRun() float64 {
+	if c.Records <= 0 {
+		return 0
+	}
+	return float64(c.ToolCalls) / float64(c.Records)
 }
 
 func isInterruptionError(msg string) bool {
@@ -151,8 +265,8 @@ func isSweetTrialFailureKind(kind string) bool {
 	return false
 }
 
-// classifySweetSummaryFailure mirrors Sweet's failure buckets for older
-// summaries that counted failures without writing failure_kinds.
+// classifySweetSummaryFailure mirrors Sweet's failure buckets for summaries
+// that counted failures without writing failure_kinds.
 func classifySweetSummaryFailure(kind, name, msg string) string {
 	lower := strings.ToLower(msg)
 	switch {
@@ -259,34 +373,31 @@ type sweetTaskEntry struct {
 	Requests        int
 }
 
-// sweetStats is the Agent page's aggregated view of Sweet's history.
-type sweetVersionStats struct {
-	Version      string
-	Sessions     int
-	Calls        int
-	Failures     int
-	Tasks        int
-	TaskTimeMs   int64
-	Requests     int
-	InputTokens  int
-	OutputTokens int
-	CostUSD      float64
-}
-
+// sweetStats is the statistics window's aggregated view of Sweet's history.
 type sweetStats struct {
 	Sessions          int
+	OpenSessions      int
 	Calls             int
+	ToolCalls         int
+	ToolFailures      int
+	ToolTimeMs        int64
+	ToolMaxMs         int64
+	ModelCalls        int
+	ModelFailures     int
+	ModelTimeMs       int64
+	ModelMaxMs        int64
 	Failures          int
 	AttentionFailures int
 	TrialFailures     int
 	Interruptions     int
 	OpInterruptions   int
-	Versions          []sweetVersionStats
 	OpTimeMs          int64
+	ElapsedMs         int64
 	Tasks             int
 	TaskFailures      int
 	TaskUnfinished    int
 	TaskTimeMs        int64
+	TaskMaxMs         int64
 	Requests          int
 	InputTokens       int
 	OutputTokens      int
@@ -294,13 +405,21 @@ type sweetStats struct {
 	CacheWrite        int
 	ReasoningTokens   int
 	CostUSD           float64
+	RequestP95Ms      int64
+	RequestP95Max     int64
+	Models            []sweetModelAggregate
+	Tools             []sweetOpAggregate
 	Slowest           []sweetOpAggregate
 	FailureOps        []sweetOpAggregate
 	AttentionOps      []sweetOpAggregate
 	TrialOps          []sweetOpAggregate
+	FailureKinds      map[string]int
+	CodemodeOp        *sweetOpAggregate
+	Codemode          sweetCodemodeStats
 	TaskList          []sweetTaskEntry
 	TraceDir          string
 	Err               string
+	LoadedAt          time.Time
 }
 
 // sweetLogsDir is where Sweet writes its trace logs and summary.jsonl:
@@ -382,14 +501,125 @@ func parseSweetSummaries(lines [][]byte, workers int) [][]sweetSessionSummary {
 	return blocks
 }
 
-// loadSweetStats reads summary.jsonl from the Sweet logs directory and folds
-// all sessions into one view. A missing file is an empty history, not an
-// error; a malformed line is skipped so one bad write cannot hide the rest.
+func sweetOpKindName(key string, op sweetOpSummary) (string, string) {
+	kind, name := op.Kind, op.Name
+	if kind == "" || name == "" {
+		if i := strings.IndexByte(key, '/'); i >= 0 {
+			if kind == "" {
+				kind = key[:i]
+			}
+			if name == "" {
+				name = key[i+1:]
+			}
+		}
+	}
+	if kind == "" {
+		kind = "operation"
+	}
+	if name == "" {
+		name = key
+	}
+	return kind, name
+}
+
+// loadSweetCodemodeStats folds codemode.jsonl from dir. A missing file is an
+// empty set of records, not an error.
+func loadSweetCodemodeStats(dir string) sweetCodemodeStats {
+	st := sweetCodemodeStats{ErrorKinds: map[string]int{}, Toolchains: map[string]int{}}
+	if dir == "" {
+		return st
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "codemode.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return st
+	}
+	if err != nil {
+		st.Err = err.Error()
+		return st
+	}
+	for _, raw := range bytes.Split(data, []byte("\n")) {
+		line := bytes.TrimSpace(raw)
+		if len(line) == 0 {
+			continue
+		}
+		var rec struct {
+			At          string `json:"at"`
+			ScriptBytes int    `json:"script_bytes"`
+			Toolchain   string `json:"toolchain"`
+			BuildMs     int64  `json:"build_ms"`
+			RunMs       int64  `json:"run_ms"`
+			ToolCalls   int    `json:"tool_calls"`
+			ToolWaitMs  int64  `json:"tool_wait_ms"`
+			TotalMs     int64  `json:"total_ms"`
+			OutputBytes int    `json:"output_bytes"`
+			Failed      bool   `json:"failed"`
+			ErrorKind   string `json:"error_kind"`
+			Error       string `json:"error"`
+		}
+		if json.Unmarshal(line, &rec) != nil {
+			continue
+		}
+		st.Records++
+		st.BuildMs += rec.BuildMs
+		st.RunMs += rec.RunMs
+		st.ToolWaitMs += rec.ToolWaitMs
+		st.TotalMs += rec.TotalMs
+		st.ToolCalls += rec.ToolCalls
+		st.ScriptBytes += rec.ScriptBytes
+		st.OutputBytes += rec.OutputBytes
+		if rec.TotalMs > st.MaxMs {
+			st.MaxMs = rec.TotalMs
+		}
+		if rec.BuildMs > st.MaxBuildMs {
+			st.MaxBuildMs = rec.BuildMs
+		}
+		if rec.RunMs > st.MaxRunMs {
+			st.MaxRunMs = rec.RunMs
+		}
+		if rec.Toolchain != "" {
+			st.Toolchains[rec.Toolchain]++
+		}
+		if rec.Failed {
+			st.Failed++
+			kind := strings.TrimSpace(rec.ErrorKind)
+			if kind == "" {
+				kind = "unknown"
+			}
+			st.ErrorKinds[kind]++
+			st.Errors = append(st.Errors, sweetCodemodeError{
+				At: rec.At, Kind: kind, Error: truncateSweetText(rec.Error, 240),
+			})
+			if len(st.Errors) > 5 {
+				st.Errors = st.Errors[len(st.Errors)-5:]
+			}
+		}
+	}
+	return st
+}
+
+func truncateSweetText(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
+}
+
+// loadSweetStats reads summary.jsonl and codemode.jsonl from the Sweet logs
+// directory and folds all sessions into one view. A missing file is an empty
+// history, not an error; a malformed line is skipped so one bad write cannot
+// hide the rest.
 func loadSweetStats() sweetStats {
-	st := sweetStats{TraceDir: sweetLogsDir()}
+	st := sweetStats{
+		TraceDir:     sweetLogsDir(),
+		LoadedAt:     time.Now(),
+		FailureKinds: map[string]int{},
+	}
 	if st.TraceDir == "" {
 		return st
 	}
+	st.Codemode = loadSweetCodemodeStats(st.TraceDir)
 	data, err := os.ReadFile(filepath.Join(st.TraceDir, "summary.jsonl"))
 	if errors.Is(err, os.ErrNotExist) {
 		return st
@@ -400,8 +630,10 @@ func loadSweetStats() sweetStats {
 	}
 
 	ops := map[string]*sweetOpAggregate{}
-	versions := map[string]*sweetVersionStats{}
+	modelTokens := map[string]sweetModelAggregate{}
 	seen := map[string]bool{}
+	sessionRequests := 0
+	var p95Weighted, p95Weight int64
 	// Sweet appends updated snapshots while a task runs and again on close.
 	// Walk newest first so the latest valid snapshot wins for each trace file.
 	// Reading the file once and slicing its lines backwards avoids copying
@@ -412,53 +644,47 @@ func loadSweetStats() sweetStats {
 	for _, block := range blocks {
 		for i := range block {
 			session := &block[i]
-			// The same session can only have one summary; polish snapshots for a
-			// trace are appended over time and the latest one is authoritative.
 			if session.TraceFile != "" {
 				if seen[session.TraceFile] {
 					continue
 				}
 				seen[session.TraceFile] = true
 			}
-			// Old versions wrote a summary for even empty short-lived sessions;
-			// closed sessions without tasks would dilute the stats. Keep live
+			// Closed sessions without tasks would dilute the stats. Keep live
 			// snapshots even before their first task settles.
 			if !session.Open && session.TaskCalls == 0 && len(session.Tasks) == 0 {
 				continue
 			}
 			st.Sessions++
-
-			ver := session.Version
-			if ver == "" {
-				ver = "unknown"
+			if session.Open {
+				st.OpenSessions++
 			}
-			vs := versions[ver]
-			if vs == nil {
-				vs = &sweetVersionStats{Version: ver}
-				versions[ver] = vs
+			st.ElapsedMs += session.ElapsedMs
+			sessionRequests += session.Requests
+			if session.Requests > 0 && session.RequestP95Ms > 0 {
+				p95Weighted += int64(session.Requests) * session.RequestP95Ms
+				p95Weight += int64(session.Requests)
+				if session.RequestP95Ms > st.RequestP95Max {
+					st.RequestP95Max = session.RequestP95Ms
+				}
 			}
-			vs.Sessions++
+			st.InputTokens += session.InputTokens
+			st.OutputTokens += session.OutputTokens
+			st.CacheRead += session.CacheRead
+			st.CacheWrite += session.CacheWrite
+			st.ReasoningTokens += session.ReasoningTokens
+			st.CostUSD += session.CostUSD
 
+			requestModels := map[string]bool{}
+			sessionRequestOps := 0
 			for key, op := range session.Operations {
-				kind, name := op.Kind, op.Name
-				if kind == "" || name == "" {
-					if i := strings.IndexByte(key, '/'); i >= 0 {
-						if kind == "" {
-							kind = key[:i]
-						}
-						if name == "" {
-							name = key[i+1:]
-						}
-					}
-				}
-				if kind == "" {
-					kind = "operation"
-				}
-				if name == "" {
-					name = key
-				}
+				kind, name := sweetOpKindName(key, op)
 				if op.Count <= 0 {
 					continue
+				}
+				if kind == "request" {
+					requestModels[name] = true
+					sessionRequestOps += op.Count
 				}
 				if kind == "task" {
 					continue
@@ -480,6 +706,7 @@ func loadSweetStats() sweetStats {
 				agg.Failures += failures
 				agg.Interruptions += interruptions
 				agg.Setup += op.Setup
+				agg.Recovered += op.Recovered
 				mergeCountMaps(&agg.FailureKinds, op.FailureKinds)
 				mergeCountMaps(&agg.RootTools, op.RootTools)
 				agg.FailureSamples = append(agg.FailureSamples, op.FailureSamples...)
@@ -490,11 +717,34 @@ func loadSweetStats() sweetStats {
 				if op.MaxMs > agg.MaxMs {
 					agg.MaxMs = op.MaxMs
 				}
-				vs.Calls += op.Count
-				vs.Failures += failures
 				if op.LastError != "" {
 					agg.LastError = op.LastError
 				}
+			}
+			// Attribute session token and cost totals to its model when the
+			// session used exactly one. Mixed sessions still count calls.
+			if len(requestModels) == 1 {
+				for name := range requestModels {
+					m := modelTokens[name]
+					m.Name = name
+					m.InputTokens += session.InputTokens
+					m.OutputTokens += session.OutputTokens
+					m.CacheRead += session.CacheRead
+					m.CacheWrite += session.CacheWrite
+					m.ReasoningTokens += session.ReasoningTokens
+					m.CostUSD += session.CostUSD
+					modelTokens[name] = m
+				}
+			} else if len(requestModels) == 0 && session.Requests > 0 {
+				m := modelTokens["unknown"]
+				m.Name = "unknown"
+				m.InputTokens += session.InputTokens
+				m.OutputTokens += session.OutputTokens
+				m.CacheRead += session.CacheRead
+				m.CacheWrite += session.CacheWrite
+				m.ReasoningTokens += session.ReasoningTokens
+				m.CostUSD += session.CostUSD
+				modelTokens["unknown"] = m
 			}
 
 			taskCalls, taskFailures, taskTime := session.TaskCalls, session.TaskFailures, session.TaskTimeMs
@@ -508,12 +758,14 @@ func loadSweetStats() sweetStats {
 				}
 			}
 			// Aborted and unsettled tasks are unfinished, never failures or
-			// successes. Count them once from the task entries; old summaries
-			// had also folded them into task_failures.
+			// successes. Count them once from the task entries.
 			taskUnfinished := 0
 			for _, t := range session.Tasks {
 				if sweetTaskInterrupted(t.Success, t.FailureKind, t.Error) {
 					taskUnfinished++
+				}
+				if t.DurationMs > st.TaskMaxMs {
+					st.TaskMaxMs = t.DurationMs
 				}
 			}
 			if taskFailures > 0 && len(session.Tasks) > 0 {
@@ -526,27 +778,12 @@ func loadSweetStats() sweetStats {
 			st.Tasks += taskCalls
 			st.TaskUnfinished += taskUnfinished
 			if len(session.Tasks) > 0 {
-				// session.Interruptions sums the request, turn and task layers;
-				// the task entries already record each interruption once.
 				st.Interruptions += taskUnfinished
 			} else {
 				st.Interruptions += session.Interruptions
 			}
 			st.TaskFailures += taskFailures
 			st.TaskTimeMs += taskTime
-			st.Requests += session.Requests
-			st.InputTokens += session.InputTokens
-			st.OutputTokens += session.OutputTokens
-			st.CacheRead += session.CacheRead
-			st.CacheWrite += session.CacheWrite
-			st.ReasoningTokens += session.ReasoningTokens
-			st.CostUSD += session.CostUSD
-			vs.Tasks += taskCalls
-			vs.TaskTimeMs += taskTime
-			vs.Requests += session.Requests
-			vs.InputTokens += session.InputTokens
-			vs.OutputTokens += session.OutputTokens
-			vs.CostUSD += session.CostUSD
 
 			var startedAt time.Time
 			if len(session.Tasks) > 0 {
@@ -568,19 +805,49 @@ func loadSweetStats() sweetStats {
 			}
 		}
 	}
-	for _, v := range versions {
-		st.Versions = append(st.Versions, *v)
+	_ = sessionRequests
+	if p95Weight > 0 {
+		st.RequestP95Ms = p95Weighted / p95Weight
 	}
-	sort.Slice(st.Versions, func(i, j int) bool { return st.Versions[i].Version > st.Versions[j].Version })
 
 	all := make([]sweetOpAggregate, 0, len(ops))
+	modelsByName := map[string]*sweetModelAggregate{}
 	for _, op := range ops {
 		op.AttentionFailures, op.TrialFailures = sweetFailureBuckets(*op)
 		all = append(all, *op)
 		st.Calls += op.Count
-		// A turn spans its requests and tool calls. Its time, failures and
-		// interruptions mirror those children, so totals count the leaf
-		// (non-turn) operations only to avoid counting one event twice.
+		switch op.Kind {
+		case "tool":
+			st.ToolCalls += op.Count
+			st.ToolFailures += op.Failures
+			st.ToolTimeMs += op.TotalMs
+			if op.MaxMs > st.ToolMaxMs {
+				st.ToolMaxMs = op.MaxMs
+			}
+		case "request":
+			st.ModelCalls += op.Count
+			st.ModelFailures += op.Failures
+			st.ModelTimeMs += op.TotalMs
+			if op.MaxMs > st.ModelMaxMs {
+				st.ModelMaxMs = op.MaxMs
+			}
+			m := sweetModelAggregate{
+				Name: op.Name, Requests: op.Count, Failures: op.Failures,
+				Interruptions: op.Interruptions, TotalMs: op.TotalMs, MaxMs: op.MaxMs,
+			}
+			if i := strings.IndexByte(m.Name, '/'); i > 0 {
+				m.Provider = m.Name[:i]
+			}
+			if extra, ok := modelTokens[op.Name]; ok {
+				m.InputTokens = extra.InputTokens
+				m.OutputTokens = extra.OutputTokens
+				m.CacheRead = extra.CacheRead
+				m.CacheWrite = extra.CacheWrite
+				m.ReasoningTokens = extra.ReasoningTokens
+				m.CostUSD = extra.CostUSD
+			}
+			modelsByName[op.Name] = &m
+		}
 		if op.Kind == "turn" {
 			continue
 		}
@@ -589,7 +856,44 @@ func loadSweetStats() sweetStats {
 		st.TrialFailures += op.TrialFailures
 		st.OpInterruptions += op.Interruptions
 		st.OpTimeMs += op.TotalMs
+		attentionKinds, trialKinds := sweetFailureKindBreakdown(*op)
+		mergeCountMaps(&st.FailureKinds, attentionKinds)
+		mergeCountMaps(&st.FailureKinds, trialKinds)
 	}
+	if st.ModelCalls > 0 {
+		st.Requests = st.ModelCalls
+	} else if sessionRequests > 0 {
+		st.Requests = sessionRequests
+	}
+	for _, m := range modelsByName {
+		st.Models = append(st.Models, *m)
+	}
+	for i := range st.Models {
+		if slash := strings.IndexByte(st.Models[i].Name, '/'); slash > 0 && st.Models[i].Provider == "" {
+			st.Models[i].Provider = st.Models[i].Name[:slash]
+		}
+	}
+	// A request-model entry with no operations (only tokens attributed) still
+	// deserves a row when the summary had requests but no operations map.
+	for name, extra := range modelTokens {
+		if _, ok := modelsByName[name]; ok {
+			continue
+		}
+		m := sweetModelAggregate{Name: name, InputTokens: extra.InputTokens, OutputTokens: extra.OutputTokens,
+			CacheRead: extra.CacheRead, CacheWrite: extra.CacheWrite, ReasoningTokens: extra.ReasoningTokens, CostUSD: extra.CostUSD}
+		st.Models = append(st.Models, m)
+	}
+	sort.Slice(st.Models, func(i, j int) bool {
+		a, b := st.Models[i], st.Models[j]
+		if a.Requests != b.Requests {
+			return a.Requests > b.Requests
+		}
+		if a.TotalMs != b.TotalMs {
+			return a.TotalMs > b.TotalMs
+		}
+		return a.Name < b.Name
+	})
+
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i], all[j]
 		if a.MaxMs != b.MaxMs {
@@ -613,13 +917,38 @@ func loadSweetStats() sweetStats {
 	}
 	st.Slowest = all
 	for _, op := range all {
-		if op.Kind != "turn" && op.Failures > 0 {
+		if op.Kind == "turn" {
+			continue
+		}
+		if op.Failures > 0 {
 			st.FailureOps = append(st.FailureOps, op)
 		}
+		if op.Kind == "tool" {
+			st.Tools = append(st.Tools, op)
+			if op.Name == "codemode" {
+				cp := op
+				st.CodemodeOp = &cp
+			}
+		}
+		if op.AttentionFailures > 0 {
+			st.AttentionOps = append(st.AttentionOps, op)
+		}
+		if op.TrialFailures > 0 {
+			st.TrialOps = append(st.TrialOps, op)
+		}
 	}
+	sort.Slice(st.Tools, func(i, j int) bool {
+		a, b := st.Tools[i], st.Tools[j]
+		if a.Count != b.Count {
+			return a.Count > b.Count
+		}
+		if a.TotalMs != b.TotalMs {
+			return a.TotalMs > b.TotalMs
+		}
+		return a.Name < b.Name
+	})
 	sort.Slice(st.FailureOps, func(i, j int) bool {
 		a, b := st.FailureOps[i], st.FailureOps[j]
-		// Compare failure ratios without floating point rounding.
 		if a.Failures*b.Count != b.Failures*a.Count {
 			return a.Failures*b.Count > b.Failures*a.Count
 		}
@@ -634,17 +963,6 @@ func loadSweetStats() sweetStats {
 		}
 		return a.Name < b.Name
 	})
-	for _, op := range all {
-		if op.Kind == "turn" {
-			continue
-		}
-		if op.AttentionFailures > 0 {
-			st.AttentionOps = append(st.AttentionOps, op)
-		}
-		if op.TrialFailures > 0 {
-			st.TrialOps = append(st.TrialOps, op)
-		}
-	}
 	sortSweetFailureOps(st.AttentionOps, func(op sweetOpAggregate) int { return op.AttentionFailures })
 	sortSweetFailureOps(st.TrialOps, func(op sweetOpAggregate) int { return op.TrialFailures })
 	sort.Slice(st.TaskList, func(i, j int) bool {
@@ -657,13 +975,20 @@ func loadSweetStats() sweetStats {
 	return st
 }
 
-// refreshSweetStats re-reads Sweet's summaries for the Agent page.
+// refreshSweetStats re-reads Sweet's summaries and codemode stats.
 func (w *workspace) refreshSweetStats() {
 	w.sweetStats = loadSweetStats()
 	w.sweetStatsReady = true
 }
 
-// clearSweetLogs removes Sweet's JSONL trace logs and summary from dir. Only
+// invalidateStats repaints the statistics window when it is open.
+func (w *workspace) invalidateStats() {
+	if w.statsWin != nil {
+		w.statsWin.Invalidate()
+	}
+}
+
+// clearSweetLogs removes Sweet's JSONL logs and summaries from dir. Only
 // regular .jsonl files are removed; directories and unrelated files stay.
 func clearSweetLogs(dir string) (int, error) {
 	dir = strings.TrimSpace(dir)
@@ -701,17 +1026,17 @@ func (w *workspace) clearSweetStatsLogs(dir string) {
 	if _, err := clearSweetLogs(dir); err != nil {
 		w.sweetStatsError = locales.SettingsSweetStatsClearLogsFailed(err.Error())
 		w.sweetStatsNotice = ""
-		w.invalidateSettings()
+		w.invalidateStats()
 		return
 	}
 	w.refreshSweetStats()
 	w.sweetStatsError = ""
 	w.sweetStatsNotice = locales.SettingsSweetStatsClearLogsDone()
-	w.invalidateSettings()
+	w.invalidateStats()
 }
 
 // confirmClearSweetLogs asks before deleting Sweet's logs, then refreshes
-// the stats card so the cleared history is reflected immediately.
+// the statistics window so the cleared history is reflected immediately.
 func (w *workspace) confirmClearSweetLogs(dir string) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -736,18 +1061,8 @@ func (w *workspace) confirmClearSweetLogs(dir string) {
 
 const (
 	sweetChartDays      = 14
-	sweetAttentionLimit = 2
+	sweetAttentionLimit = 5
 )
-
-func sweetStatsHeading(c *ui.Context, tk tokens, title, meta string) {
-	ui.Row(c).FillWidth().Padding(2, 2, 0, 2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(12).FontWeight(500).TextColor(tk.MutedForeground)
-		ui.Spacer(c)
-		if meta != "" {
-			ui.Text(c, meta).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-		}
-	})
-}
 
 // sweetDayCount is one calendar day in the activity chart.
 type sweetDayCount struct {
@@ -821,279 +1136,6 @@ func sweetTaskDays(st sweetStats, now time.Time) []sweetDayCount {
 	return days
 }
 
-// sweetStatsSection draws Settings › Agent's summary of Sweet's history:
-// three headline numbers, a daily task chart, anything that needs attention
-// and the trace log controls.
-func (w *workspace) sweetStatsSection(c *ui.Context, tk tokens) {
-	if !w.sweetStatsReady {
-		w.refreshSweetStats()
-	}
-	st := w.sweetStats
-	meta := ""
-	if st.Sessions > 0 {
-		meta = locales.SettingsSweetStatsSessionsCount(strconv.Itoa(st.Sessions))
-	}
-	sweetStatsHeading(c, tk, locales.SettingsSweetStats(), meta)
-
-	settingsCard(c, tk, func() {
-		if st.Err != "" {
-			sweetStatsNote(c, tk, locales.SettingsSweetStatsReadFailed(st.Err), true)
-			cardDivider(c, tk)
-		}
-		if st.Sessions == 0 {
-			ui.Row(c).FillWidth().Padding(12, 18, 12, 18).AlignItems(ui.Center).
-				Tooltip(locales.SettingsSweetStatsNoSessions()).Children(func() {
-				ui.Text(c, locales.SettingsSweetStatsEmptyShort()).FontSize(12).TextColor(tk.MutedForeground).SingleLine()
-			})
-		} else {
-			okTasks := st.Tasks - st.TaskFailures - st.TaskUnfinished
-			if okTasks < 0 {
-				okTasks = 0
-			}
-			avgTask := int64(0)
-			if st.Tasks > 0 {
-				avgTask = st.TaskTimeMs / int64(st.Tasks)
-			}
-			showCost := st.Requests > 0 || st.InputTokens+st.OutputTokens > 0 || st.CostUSD > 0
-			taskHint := locales.SettingsSweetStatsTasksMeta(strconv.Itoa(okTasks), strconv.Itoa(st.TaskFailures))
-			if st.TaskUnfinished > 0 {
-				taskHint += " · " + locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskUnfinished))
-			}
-			ui.Row(c).FillWidth().Padding(14, 18, 14, 18).Gap(18).AlignItems(ui.Center).Children(func() {
-				sweetMetric(c, tk, locales.SettingsSweetStatsTasks(), strconv.Itoa(st.Tasks), taskHint)
-				sweetMetricDivider(c, tk)
-				timeHint := ""
-				if st.Tasks > 0 {
-					timeHint = locales.SettingsSweetStatsTaskAvg(formatSweetDuration(avgTask))
-				}
-				sweetMetric(c, tk, locales.SettingsSweetStatsTaskTime(), formatSweetDuration(st.TaskTimeMs), timeHint)
-				if showCost {
-					sweetMetricDivider(c, tk)
-					tokens := formatSweetTokenCount(st.InputTokens + st.OutputTokens)
-					sweetMetric(c, tk, locales.SettingsSweetStatsCost(), formatSweetCost(st.CostUSD),
-						locales.SettingsSweetStatsCostMeta(strconv.Itoa(st.Requests), tokens))
-				}
-			})
-
-			if st.TaskUnfinished > 0 {
-				ui.Row(c).FillWidth().Padding(0, 18, 4, 18).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Width(6).Height(6).Radius(3).Background(tk.Waiting)
-					ui.Text(c, locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(st.TaskUnfinished))).
-						FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-				})
-			}
-			sweetStatsChart(c, tk, sweetTaskDays(st, time.Now()))
-			sweetStatsAttention(c, tk, st)
-		}
-		cardDivider(c, tk)
-		sweetStatsLogsRow(c, tk, w, st)
-		if w.sweetStatsError != "" {
-			cardDivider(c, tk)
-			sweetStatsNote(c, tk, w.sweetStatsError, true)
-		} else if w.sweetStatsNotice != "" {
-			cardDivider(c, tk)
-			sweetStatsNote(c, tk, w.sweetStatsNotice, false)
-		}
-	})
-}
-
-func sweetMetric(c *ui.Context, tk tokens, label, value, hint string) {
-	col := ui.Column(c).Grow(1).Gap(4)
-	if hint != "" {
-		col = col.Tooltip(hint)
-	}
-	col.Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(tk.MutedForeground).SingleLine()
-		ui.Text(c, value).FontSize(25).FontWeight(600).TextColor(tk.Foreground).SingleLine().
-			FontFeatures("tnum").ContentTransition(ui.ContentTransition{Numeric: true})
-	})
-}
-
-func sweetMetricDivider(c *ui.Context, tk tokens) {
-	ui.Box(c).Width(1).Height(42).Shrink(0).Background(tk.Foreground.Alpha(0.08))
-}
-
-// sweetStatsChart is a small capsule chart of the last two weeks: one
-// rounded track per day, accent fill for succeeded tasks and the danger
-// tone for failed ones.
-func sweetStatsChart(c *ui.Context, tk tokens, days []sweetDayCount) {
-	if len(days) == 0 {
-		return
-	}
-	maxTotal := 0
-	for _, d := range days {
-		if d.Total > maxTotal {
-			maxTotal = d.Total
-		}
-	}
-	if maxTotal == 0 {
-		return
-	}
-	const plotH float32 = 88
-	const maxFill float32 = 82
-	okColor := tk.SystemAccent
-	failedColor := tk.Danger
-	unfinishedColor := tk.Waiting
-	hasUnfinished := false
-	for _, d := range days {
-		if d.Unfinished > 0 {
-			hasUnfinished = true
-			break
-		}
-	}
-	legend := func(color ui.Color, label string) {
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Width(8).Height(8).Radius(4).Background(color)
-			ui.Text(c, label).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-		})
-	}
-	ui.Column(c).FillWidth().Padding(0, 18, 14, 18).Gap(8).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.SettingsSweetStatsChartTitle()).FontSize(12).FontWeight(500).TextColor(tk.Foreground).SingleLine()
-			ui.Spacer(c)
-			legend(okColor, locales.SettingsSweetStatsLegendSucceeded())
-			ui.Row(c).Width(8)
-			legend(failedColor, locales.SettingsSweetStatsLegendFailed())
-			if hasUnfinished {
-				ui.Row(c).Width(8)
-				legend(unfinishedColor, locales.SettingsSweetStatsLegendUnfinished())
-			}
-		})
-		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.End).Children(func() {
-			for i, day := range days {
-				day := day
-				index := i
-				dcol := ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(5)
-				if day.Total > 0 {
-					dayLabel := day.Label
-					if day.Today {
-						dayLabel = locales.SettingsSweetStatsToday()
-					}
-					tip := locales.SettingsSweetStatsDayTooltip(dayLabel, strconv.Itoa(day.OK), strconv.Itoa(day.Failed))
-					if day.Unfinished > 0 {
-						tip += " · " + locales.SettingsSweetStatsTasksOpenMeta(strconv.Itoa(day.Unfinished))
-					}
-					dcol = dcol.Tooltip(tip)
-				}
-				dcol.Children(func() {
-					ui.Row(c).Height(14).AlignItems(ui.Center).Children(func() {
-						if day.Total > 0 {
-							ui.Text(c, strconv.Itoa(day.Total)).FontSize(10).FontWeight(500).TextColor(tk.MutedForeground).SingleLine().FontFeatures("tnum")
-						}
-					})
-					ui.Column(c).Width(20).Height(plotH).Padding(2, 2, 2, 2).Radius(10).
-						Background(tk.Foreground.Alpha(0.05)).Justify(ui.End).AlignItems(ui.Center).Gap(2).Children(func() {
-						segment := func(n int, color ui.Color) {
-							if n <= 0 {
-								return
-							}
-							h := maxFill * float32(n) / float32(maxTotal)
-							if h < 4 {
-								h = 4
-							}
-							ui.Box(c).Width(16).Height(h).Radius(8).Background(color)
-						}
-						segment(day.Unfinished, unfinishedColor)
-						segment(day.Failed, failedColor)
-						segment(day.OK, okColor)
-					})
-					ui.Row(c).Height(14).AlignItems(ui.Center).Children(func() {
-						label := ""
-						if (index%4 == 0 && index < len(days)-2) || index == len(days)-1 {
-							if day.Today {
-								label = locales.SettingsSweetStatsToday()
-							} else {
-								label = day.Label
-							}
-						}
-						if label != "" {
-							ui.Text(c, label).FontSize(11).TextColor(tk.MutedForeground).SingleLine().FontFeatures("tnum")
-						}
-					})
-				})
-			}
-		})
-	})
-}
-
-// sweetStatsAttention lists the few operations that failed for a reason
-// worth a look; tool retries are normal feedback and are not shown here.
-func sweetStatsAttention(c *ui.Context, tk tokens, st sweetStats) {
-	if len(st.AttentionOps) == 0 {
-		ui.Row(c).FillWidth().Padding(0, 18, 14, 18).Gap(7).AlignItems(ui.Center).
-			Tooltip(locales.SettingsSweetStatsNoFailures()).Children(func() {
-			ui.Row(c).Width(16).Height(16).Radius(8).Center().Background(tk.Working.Alpha(0.14)).Children(func() {
-				ui.Text(c, "✓").FontSize(9).FontWeight(600).TextColor(tk.Working).SingleLine()
-			})
-			ui.Text(c, locales.SettingsSweetStatsHealthy()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-		})
-		return
-	}
-	shown := st.AttentionOps
-	if len(shown) > sweetAttentionLimit {
-		shown = shown[:sweetAttentionLimit]
-	}
-	ui.Column(c).FillWidth().Padding(0, 18, 14, 18).Children(func() {
-		ui.Column(c).FillWidth().Padding(10, 12, 10, 12).Radius(8).Background(tk.Danger.Alpha(0.08)).Gap(8).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, locales.SettingsSweetStatsAttention()).FontSize(12).FontWeight(600).TextColor(tk.Danger).SingleLine()
-				ui.Spacer(c)
-				if extra := len(st.AttentionOps) - len(shown); extra > 0 {
-					ui.Text(c, locales.SettingsSweetStatsMoreAttention(strconv.Itoa(extra))).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-				}
-			})
-			for i, op := range shown {
-				op := op
-				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.07))
-				}
-				row := ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Tooltip(op.Kind + " · " +
-					locales.SettingsSweetStatsFailuresMeta(strconv.Itoa(op.AttentionFailures), strconv.Itoa(op.Count)))
-				row.Children(func() {
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, clipSweetText(op.Name, 30)).FontSize(13).FontWeight(500).TextColor(tk.Foreground).SingleLine()
-						detail := sweetFailureKindSummary(op, true)
-						if detail == "" && op.LastError != "" {
-							detail = clipSweetText(op.LastError, 80)
-						}
-						if detail != "" {
-							ui.Text(c, detail).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-						}
-					})
-					ui.Text(c, formatSweetRate(op.AttentionFailures, op.Count)).
-						FontSize(12).FontWeight(600).TextColor(tk.Danger).SingleLine().FontFeatures("tnum")
-				})
-			}
-		})
-	})
-}
-
-func sweetStatsLogsRow(c *ui.Context, tk tokens, w *workspace, st sweetStats) {
-	ui.Row(c).FillWidth().Padding(9, 16, 9, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).Gap(1).Children(func() {
-			ui.Text(c, locales.SettingsSweetStatsLogs()).FontSize(12).FontWeight(500).TextColor(tk.Foreground).SingleLine()
-			path := "—"
-			if st.TraceDir != "" {
-				path = abbreviate(st.TraceDir)
-			}
-			ui.Text(c, path).FontSize(11).TextColor(tk.MutedForeground).SingleLine().Selectable()
-		})
-		ui.Row(c).Shrink(0).Gap(6).Children(func() {
-			outlineButton(c, tk, locales.SettingsSweetStatsRefresh(), func() {
-				w.sweetStatsNotice = ""
-				w.sweetStatsError = ""
-				w.refreshSweetStats()
-				w.invalidateSettings()
-			})
-			if st.TraceDir != "" {
-				dir := st.TraceDir
-				outlineButtonHint(c, tk, locales.SettingsSweetStatsOpen(), locales.SettingsSweetStatsOpenLogs(), func() { openPath(dir) })
-				outlineButtonHint(c, tk, locales.SettingsSweetStatsClear(), locales.SettingsSweetStatsClearLogs(), func() { w.confirmClearSweetLogs(dir) })
-			}
-		})
-	})
-}
-
 func sweetFailureKindLabel(kind string) string {
 	switch kind {
 	case "script_error":
@@ -1146,16 +1188,6 @@ func sweetFailureKindSummary(op sweetOpAggregate, attention bool) string {
 	return strings.Join(parts, " · ")
 }
 
-func sweetStatsNote(c *ui.Context, tk tokens, msg string, warn bool) {
-	color := tk.MutedForeground
-	if warn {
-		color = tk.Waiting
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-		ui.Text(c, msg).FontSize(11).TextColor(color).Selectable()
-	})
-}
-
 func formatSweetTokenCount(n int) string {
 	if n >= 1_000_000 {
 		return strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64) + "M"
@@ -1164,6 +1196,50 @@ func formatSweetTokenCount(n int) string {
 		return strconv.FormatFloat(float64(n)/1_000, 'f', 1, 64) + "K"
 	}
 	return strconv.Itoa(n)
+}
+
+func formatSweetNumber(n int) string {
+	// Thousands separators keep large counts readable without losing digits.
+	s := strconv.Itoa(n)
+	neg := strings.HasPrefix(s, "-")
+	if neg {
+		s = s[1:]
+	}
+	if len(s) <= 3 {
+		if neg {
+			return "-" + s
+		}
+		return s
+	}
+	var b strings.Builder
+	if neg {
+		b.WriteByte('-')
+	}
+	pre := len(s) % 3
+	if pre > 0 {
+		b.WriteString(s[:pre])
+		if len(s) > pre {
+			b.WriteByte(',')
+		}
+	}
+	for i := pre; i < len(s); i += 3 {
+		b.WriteString(s[i : i+3])
+		if i+3 < len(s) {
+			b.WriteByte(',')
+		}
+	}
+	return b.String()
+}
+
+func formatSweetBytes(n int) string {
+	switch {
+	case n >= 1<<20:
+		return strconv.FormatFloat(float64(n)/(1<<20), 'f', 1, 64) + " MB"
+	case n >= 1<<10:
+		return strconv.FormatFloat(float64(n)/(1<<10), 'f', 1, 64) + " KB"
+	default:
+		return strconv.Itoa(n) + " B"
+	}
 }
 
 func clipSweetText(s string, max int) string {
@@ -1217,4 +1293,11 @@ func formatSweetRate(failures, count int) string {
 		return fmt.Sprintf("%.0f%%", math.Round(pct))
 	}
 	return fmt.Sprintf("%.1f%%", pct)
+}
+
+func formatSweetShare(count, total int) float64 {
+	if total <= 0 || count <= 0 {
+		return 0
+	}
+	return float64(count) / float64(total)
 }
