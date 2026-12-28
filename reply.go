@@ -456,7 +456,7 @@ var replyMarkdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
 // the prompt the user sent and the answer the turn ended with. The others
 // report no words at all, and there is nothing to show for them.
 func agentTalks(k agentKind) bool {
-	return k == agentClaude || k == agentAmp
+	return k == agentSweetBolt
 }
 
 // addUserMessage keeps what the user said to start a turn.
@@ -478,13 +478,11 @@ func (p *pane) addMessage(m paneMessage) {
 		return
 	}
 	if m.FromUser && len(p.conversation) > 0 {
-		// Two sources can report one prompt: Amp names a turn from the
-		// thread's last message while its start hook reports the same
-		// words, a hook installed twice runs twice, and a reloaded plugin
-		// leaves its old copy reporting beside the new one. The reports
-		// can land minutes apart and need not space their words the same
-		// way. The user said it once: a prompt repeating the last one,
-		// with no answer since, is that second report.
+		// Two sources can report one prompt: an event may name a turn from
+		// the session's last message while its start event reports the same
+		// words. The reports can land minutes apart and need not space
+		// their words the same way. The user said it once: a prompt
+		// repeating the last one, with no answer since, is that second report.
 		if last := p.conversation[len(p.conversation)-1]; last.FromUser &&
 			last.Agent == m.Agent &&
 			(last.Session == "" || m.Session == "" || last.Session == m.Session) &&

@@ -14,8 +14,7 @@ func TestResourcePanelRendersAgentColumn(t *testing.T) {
 			gexi: resourceRow{title: "GEXI", memoryBytes: 86 << 20, cpu: 1.2, procs: 1},
 			panes: []resourceRow{
 				{title: "pi session", memoryBytes: 200 << 20, cpu: 5, procs: 2, kernel: "pi", agent: "Sweet"},
-				{title: "pig session", memoryBytes: 60 << 20, cpu: 1, procs: 2, kernel: "pig", agent: "Sweet"},
-				{title: "go session", memoryBytes: 40 << 20, cpu: 1, procs: 2, agent: "sweet-go"},
+				{title: "bolt session", memoryBytes: 60 << 20, cpu: 1, procs: 2, kernel: "pi", agent: "sweet-bolt"},
 				{title: "shell", memoryBytes: 4 << 20, cpu: 0, procs: 1},
 			},
 			termMemory:  264 << 20,
@@ -34,7 +33,7 @@ func TestResourcePanelRendersAgentColumn(t *testing.T) {
 		locales.ResourceProcess(),
 		locales.ResourceMemory(),
 		locales.ResourceCPU(),
-		"sweet", "sweet-pig", "sweet-go", "—",
+		"sweet", "sweet-bolt", "—",
 	} {
 		if !tester.HasText(want) {
 			t.Fatalf("resource panel does not show %q; it shows %q", want, tester.Texts())

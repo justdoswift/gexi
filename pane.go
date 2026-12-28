@@ -429,7 +429,7 @@ type paneSubagent struct {
 	Since time.Time
 }
 
-// subagentKey pairs a start with its stop. Claude Code always sends the id;
+// subagentKey pairs a start with its stop.
 // the type stands in when an event arrives without one.
 func subagentKey(id, typ string) string {
 	if id != "" {
@@ -503,10 +503,6 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 		dir, _ = os.UserHomeDir()
 	}
 	resolved := resolveAgentCommand(command)
-	// A Pi conversation restored by --continue drops the first message's
-	// input event (see piResumeCommand); the folder is known only now, so
-	// the restore command is renamed after the conversation's file here.
-	resolved = renamePiRestore(resolved, dir)
 	// A pane whose own program is an agent keeps a shell behind it: when the
 	// agent exits, the shell takes the pane over instead of the pane closing
 	// with the process. p.command stays the agent's, so agent detection,
@@ -534,8 +530,8 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 	if resumesAgent(resolved.restore) {
 		p.lastAgentRestore = append([]string(nil), resolved.restore...)
 	}
-	// Amp's saved command names the exact thread. Knowing its mark now keeps
-	// a session-less detection from replacing the thread with --last.
+	// A saved command that names an exact session keeps its mark now, so a
+	// session-less detection cannot replace it.
 	if det := agentFromResume(resolved.restore); det != nil {
 		p.agent = det
 		p.sawAgent = true
@@ -679,21 +675,20 @@ func (p *pane) foregroundGroup() int {
 }
 
 // titleSpinners are the marks an agent puts in front of the terminal title:
-// Claude Code cycles through the quarter circles while it works and rests on
-// a star between turns; Codex, Amp and OpenCode use stars and braille
-// frames. Chrome already says an agent is working with the spinner in the
-// session's mark, so the mark is noise beside the agent's logo and is dropped.
+// working agents cycle through these frames while they work. Chrome already
+// says an agent is working with the spinner in the session's mark, so the
+// mark is noise beside the agent's logo and is dropped.
 const titleSpinners = "◐◑◒◓✳✻✶✢✦✧✱✲✽·"
 
 // isTitleSpinner reports whether r is one of those marks: a listed glyph, or
-// a braille pattern, which Amp and Codex spin through.
+// a braille pattern.
 func isTitleSpinner(r rune) bool {
 	return strings.ContainsRune(titleSpinners, r) || (r >= 0x2800 && r <= 0x28FF)
 }
 
 // titleShowsWork reports whether a terminal title opens with the animated
-// part of an agent's spinner. A star is where Claude Code and Amp rest
-// between turns, so it is not work; the frames they cycle through are.
+// part of an agent's spinner. The rest glyph is not work; the frames it
+// cycles through are.
 // Hooks are the primary source of the sidebar state, but a pane opened
 // mid-turn can miss agent.start; its title still moves.
 func titleShowsWork(title string) bool {
@@ -814,40 +809,6 @@ func (p *pane) noteFirstPrompt(prompt string) bool {
 	return true
 }
 
-// applyPerchTurn records whether a Perch turn is running in this pane. Perch
-// has no hooks, so this is the only source of its working state; the prompt
-// is kept so the sidebar can say what it is working on. It reports whether
-// anything changed.
-func (p *pane) applyPerchTurn(busy bool, prompt string) bool {
-	if busy && p.noteFirstPrompt(prompt) && p.ws != nil {
-		if p.nameKind == "" {
-			p.nameKind = agentPerch
-		}
-		p.ws.namePaneWithAgent(p, agentPerch)
-	}
-	state := activityIdle
-	if busy {
-		state = activityWorking
-	}
-	if p.activity != nil && p.activity.State == state && p.activity.Agent == agentPerch.name() {
-		return false
-	}
-	prevWorking := p.activity != nil && p.activity.State == activityWorking
-	p.activity = &agentActivity{
-		State: state,
-		Agent: agentPerch.name(),
-		Kind:  "turn.start",
-		Since: time.Now().Format(time.RFC3339),
-	}
-	if !busy {
-		p.activity.Kind = "turn.end"
-		if prevWorking && p.ws != nil {
-			p.ws.markFinished(p)
-		}
-	}
-	return true
-}
-
 // sweetRuntimeKind is the Sweet runtime this pane actually runs: the one
 // named by its launch command or saved restore command, else the one already
 // detected. A plain shell pane that started an agent keeps the detected kind.
@@ -861,44 +822,14 @@ func (p *pane) sweetRuntimeKind() agentKind {
 			continue
 		}
 		// A pane launches its agent through `shell -lc "..."`, so the
-		// launcher's name is in the raw string, not in argv[0]. The managed
-		// sweet-go wrapper lives at ~/.local/bin/sweet-go, outside any
-		// "sweet-go" directory, so match the command word too.
+		// launcher's name is in the raw string, not in argv[0].
 		if raw, ok := rawCommand(command); ok {
-			switch agentCommandName(raw) {
-			case "sweet-bolt":
+			if agentCommandName(raw) == "sweet-bolt" || isSweetBoltArgs([]string{raw}) {
 				return agentSweetBolt
-			case "sweet-blood":
-				return agentSweetBlood
-			case "sweet-go":
-				return agentSweetGo
-			case "sweet-pig":
-				return agentSweetPig
-			}
-			if isSweetBoltArgs([]string{raw}) {
-				return agentSweetBolt
-			}
-			if isSweetBloodArgs([]string{raw}) {
-				return agentSweetBlood
-			}
-			if isSweetGoArgs([]string{raw}) {
-				return agentSweetGo
-			}
-			if isSweetPigArgs([]string{raw}) {
-				return agentSweetPig
 			}
 		}
 		if isSweetBoltArgs(command) {
 			return agentSweetBolt
-		}
-		if isSweetBloodArgs(command) {
-			return agentSweetBlood
-		}
-		if isSweetGoArgs(command) {
-			return agentSweetGo
-		}
-		if isSweetPigArgs(command) {
-			return agentSweetPig
 		}
 	}
 	if p.agent != nil && sweetFamily(p.agent.Kind) {
@@ -907,17 +838,14 @@ func (p *pane) sweetRuntimeKind() agentKind {
 	return ""
 }
 
-// sweetFamily reports whether a kind is Sweet on one of its runtimes: the
-// plain TUI, the isolated PiG runtime, the sweet-go runtime, or the Pi-Bolt
-// runtime.
+// sweetFamily reports whether a kind is the Pi-Bolt runtime. Sweet App is
+// native (p.sweet) and the other Sweet runtimes were removed from Gexi.
 func sweetFamily(k agentKind) bool {
-	return k == agentSweet || k == agentSweetPig || k == agentSweetGo || k == agentSweetBolt || k == agentSweetBlood
+	return k == agentSweetBolt
 }
 
 // exactSweetDetection keeps an exact session id on a detection that carries
-// none, when the pane already knew it. An event may label a sweet-pig pane as
-// plain sweet; handing the id to the detected runtime's launcher keeps the
-// conversation instead of falling back to "the newest here" (--continue).
+// none, when the pane already knew it.
 func exactSweetDetection(det *agentDetection, previous *agentDetection) *agentDetection {
 	if previous == nil || previous.SessionID == "" || previous.Kind == det.Kind || !sweetFamily(previous.Kind) || !sweetFamily(det.Kind) {
 		return det
@@ -983,13 +911,10 @@ func (p *pane) applyAgentScan(det *agentDetection, launch uint64) bool {
 	return p.applyAgent(det)
 }
 
-// adoptSession records the conversation an agent says it is in. Amp reports
-// its thread id through gexi's plugin, so the pane can come back to that
-// exact thread rather than the newest one in the directory.
+// adoptSession records the conversation an agent says it is in, so the pane
+// can come back to that exact session rather than the newest one in the
+// directory.
 func (p *pane) adoptSession(kind agentKind, session string) {
-	if owner := sweetSessionOwner(kind, session); owner != "" {
-		kind = owner
-	}
 	resume := kind.resume(session)
 	if len(resume) == 0 {
 		return
@@ -1045,7 +970,7 @@ func (p *pane) close() {
 	}
 }
 
-// cleanEnvironment drops the markers of a Claude Code host when the app was
+// cleanEnvironment drops stale host markers when the app was
 // started from inside one. Without this every pane inherits them, and a
 // `claude` started there believes it is a child session: it keeps the host's
 // provider variables instead of loading ~/.claude/settings.json.
@@ -1247,7 +1172,6 @@ func (w *workspace) wakePane(p *pane) {
 		p.command = append([]string(nil), command...)
 	}
 	resolved := resolveAgentCommand(command)
-	resolved = renamePiRestore(resolved, p.initialDir)
 	launch := resolved.launch
 	if paneRunsAgent(resolved.launch) {
 		launch = withShellFallback(resolved.launch)

@@ -14,7 +14,7 @@ const (
 	// wide enough for a monospace terminal name, the agent label and two
 	// inline ratios.
 	resourcePanelWidth float32 = 498
-	// resourceAgentCol names the agent (sweet, sweet-go, sweet-pig, ...); the
+	// resourceAgentCol names the agent (sweet, sweet-bolt, ...); the
 	// metric columns are right-aligned; the name column takes what is left.
 	resourceAgentCol  float32 = 86
 	resourceMemoryCol float32 = 88

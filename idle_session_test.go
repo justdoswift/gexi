@@ -17,9 +17,9 @@ func TestHiddenIdleSessionSleepsAndKeepsResumeCommand(t *testing.T) {
 		command:          []string{"/bin/zsh", "-l"},
 		restoreCommand:   []string{"/bin/zsh", "-l"},
 		baseRestore:      []string{"/bin/zsh", "-l"},
-		lastAgentRestore: []string{"claude", "--resume", "abc"},
+		lastAgentRestore: []string{"sweet-bolt", "--session", "abc"},
 		sawAgent:         true,
-		agent:            &agentDetection{Kind: agentClaude, SessionID: "abc"},
+		agent:            &agentDetection{Kind: agentSweetBolt, SessionID: "abc"},
 		initialDir:       t.TempDir(),
 		conn:             newPTYConn(),
 		ws:               w,
@@ -34,10 +34,10 @@ func TestHiddenIdleSessionSleepsAndKeepsResumeCommand(t *testing.T) {
 	if !hidden.dormant || hidden.term != nil || hidden.cmd != nil || hidden.ptmx != nil {
 		t.Fatalf("hidden idle session did not sleep: %+v", hidden)
 	}
-	if got := strings.Join(hidden.command, " "); got != "claude --resume abc" {
+	if got := strings.Join(hidden.command, " "); got != "sweet-bolt --session abc" {
 		t.Fatalf("sleeping pane command = %q, want the resume command", got)
 	}
-	if got := strings.Join(hidden.lastAgentRestore, " "); got != "claude --resume abc" {
+	if got := strings.Join(hidden.lastAgentRestore, " "); got != "sweet-bolt --session abc" {
 		t.Fatalf("resume command was lost: %q", got)
 	}
 	if hidden.initialDir == "" {
@@ -46,7 +46,7 @@ func TestHiddenIdleSessionSleepsAndKeepsResumeCommand(t *testing.T) {
 	if shown.dormant {
 		t.Fatal("the selected session was put to sleep")
 	}
-	if got := hiddenSession.agent(); got == nil || got.Kind != agentClaude {
+	if got := hiddenSession.agent(); got == nil || got.Kind != agentSweetBolt {
 		t.Fatalf("sleeping session lost its agent icon: %+v", got)
 	}
 }
@@ -58,7 +58,7 @@ func TestWorkingOrBusySessionDoesNotSleep(t *testing.T) {
 	p := &pane{
 		ID: "p", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"},
 		initialDir: t.TempDir(), conn: newPTYConn(), ws: w,
-		agent:    &agentDetection{Kind: agentClaude},
+		agent:    &agentDetection{Kind: agentSweetBolt},
 		activity: &agentActivity{State: activityWorking},
 	}
 	s := &session{ID: "s", Root: leaf(p), lastActive: base}
@@ -184,7 +184,7 @@ func TestReclaimIdleMemorySleepsHiddenIdleImmediatelyAndSkipsBusy(t *testing.T) 
 	busyPane := &pane{
 		ID: "busy", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"},
 		initialDir: t.TempDir(), conn: newPTYConn(), ws: w,
-		agent: &agentDetection{Kind: agentClaude}, activity: &agentActivity{State: activityWorking},
+		agent: &agentDetection{Kind: agentSweetBolt}, activity: &agentActivity{State: activityWorking},
 	}
 	shown := &pane{ID: "shown", command: []string{"/bin/zsh"}, restoreCommand: []string{"/bin/zsh"}, initialDir: t.TempDir(), conn: newPTYConn(), ws: w}
 	hiddenSession := &session{ID: "hidden", Root: leaf(hidden), lastActive: base}

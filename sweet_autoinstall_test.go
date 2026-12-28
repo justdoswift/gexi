@@ -70,7 +70,7 @@ func waitForSweetAutoInstall(t *testing.T, w *workspace) {
 func TestSweetAutoInstallForNewSweetPane(t *testing.T) {
 	_, binDir := isolatedSweetFeed(t, "0.0.4")
 	w := &workspace{settings: defaultSettings()}
-	p, err := newPane(w, "auto-sweet", shellCommand("sweet --continue"), t.TempDir(), "")
+	p, err := newPane(w, "auto-sweet", shellCommand("sweet-bolt --continue"), t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +87,12 @@ func TestSweetAutoInstallForNewSweetPane(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(binDir, "sweet")); err != nil {
 		t.Fatalf("Sweet launcher was not installed: %v", err)
 	}
-	resolved := resolveAgentCommand(shellCommand("sweet --continue"))
-	wantPrefix := shellQuote(sweetExecutable())
-	if !strings.HasPrefix(resolved.launch[2], wantPrefix) {
-		t.Fatalf("restored Sweet command = %q, want installed path %q", resolved.launch[2], wantPrefix)
+	if got := sweetExecutable(); got == "sweet" || !strings.Contains(got, ".local/share/sweet/current/bin/sweet") {
+		t.Fatalf("sweetExecutable() = %q, want installed path", got)
 	}
-	if !strings.HasSuffix(resolved.launch[2], "--continue") {
-		t.Fatalf("restored Sweet command lost --continue: %q", resolved.launch[2])
+	resolved := resolveAgentCommand(shellCommand("sweet-bolt --continue"))
+	if got := resolved.launch[2]; got != "sweet-bolt --continue" {
+		t.Fatalf("restored sweet-bolt command = %q", got)
 	}
 }
 
@@ -105,23 +104,6 @@ func TestSweetAutoInstallWaitForApp(t *testing.T) {
 	}
 	if got := sweetInstalledVersion(); got != "0.0.4" {
 		t.Fatalf("sweetInstalledVersion = %q, want 0.0.4", got)
-	}
-}
-
-func TestSweetRestoreCommandUsesInstalledPath(t *testing.T) {
-	home := isolateSweet(t)
-	root := filepath.Join(home, ".local", "share", "sweet")
-	bin := filepath.Join(root, "versions", "0.1.0", "bin", "sweet")
-	writeExecutable(t, bin)
-	if err := os.Symlink(filepath.Join("versions", "0.1.0"), filepath.Join(root, "current")); err != nil {
-		t.Fatal(err)
-	}
-	path := sweetExecutable()
-	for _, raw := range []string{"sweet", "sweet --continue", "sweet --session abc123"} {
-		resolved := resolveAgentCommand(shellCommand(raw))
-		if !strings.HasPrefix(resolved.launch[2], shellQuote(path)) {
-			t.Fatalf("%q resolved to %q, want installed path %q", raw, resolved.launch[2], path)
-		}
 	}
 }
 

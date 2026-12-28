@@ -479,39 +479,13 @@ func savedNodeAgentKind(n savedNode) agentKind {
 			return kind
 		}
 		if raw, ok := rawCommand(n.Pane.Command); ok {
-			if k := agentNamed(agentCommandName(raw)); k != "" {
-				if k == agentSweet {
-					if isSweetPigArgs([]string{raw}) {
-						return agentSweetPig
-					}
-					if isSweetGoArgs([]string{raw}) {
-						return agentSweetGo
-					}
-					if isSweetBoltArgs([]string{raw}) {
-						return agentSweetBolt
-					}
-					if isSweetBloodArgs([]string{raw}) {
-						return agentSweetBlood
-					}
-				}
-				return k
+			if agentCommandName(raw) == "sweet-bolt" || isSweetBoltArgs(strings.Fields(raw)) {
+				return agentSweetBolt
 			}
 		}
 		for _, arg := range n.Pane.Command {
-			if isSweetPigArgs([]string{arg}) {
-				return agentSweetPig
-			}
-			if isSweetGoArgs([]string{arg}) {
-				return agentSweetGo
-			}
 			if isSweetBoltArgs([]string{arg}) {
 				return agentSweetBolt
-			}
-			if isSweetBloodArgs([]string{arg}) {
-				return agentSweetBlood
-			}
-			if k := agentNamed(filepath.Base(arg)); k != "" {
-				return k
 			}
 		}
 	}

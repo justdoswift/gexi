@@ -258,13 +258,9 @@ func TestWorktreeHasIgnored(t *testing.T) {
 }
 
 func TestAgentResumeCommand(t *testing.T) {
-	amp := &pane{agent: &agentDetection{Kind: agentAmp, SessionID: "T-123"}}
-	if got, want := strings.Join(agentResumeCommand(amp), "\x00"), strings.Join(agentAmp.resume("T-123"), "\x00"); got != want {
-		t.Fatalf("amp resume = %q, want %q", got, want)
-	}
-	claude := &pane{agent: &agentDetection{Kind: agentClaude, SessionID: "abc"}}
-	if got := agentResumeCommand(claude); got != nil {
-		t.Fatalf("claude resume = %v, want nil: its sessions are per folder", got)
+	bolt := &pane{agent: &agentDetection{Kind: agentSweetBolt, SessionID: "s1"}}
+	if got, want := strings.Join(agentResumeCommand(bolt), "\x00"), strings.Join(agentSweetBolt.resume("s1"), "\x00"); got != want {
+		t.Fatalf("sweet-bolt resume = %q, want %q", got, want)
 	}
 	if got := agentResumeCommand(&pane{}); got != nil {
 		t.Fatalf("plain pane resume = %v, want nil", got)
@@ -880,30 +876,23 @@ func TestWorktreePaneName(t *testing.T) {
 	}
 }
 
-// TestAgentHeadless maps the agents that can print a commit message to their
-// command; the rest keep the manual dialog.
+// TestAgentHeadless: the remaining agents have no one-shot print mode, so
+// worktree prompts keep the manual dialog.
 func TestAgentHeadless(t *testing.T) {
-	for _, kind := range []agentKind{agentClaude, agentCodex, agentPi, agentAmp} {
-		if _, ok := agentHeadless(kind); !ok {
-			t.Errorf("%s has no headless command", kind)
+	for _, kind := range []agentKind{agentSweetBolt, agentSweet} {
+		if _, ok := agentHeadless(kind); ok {
+			t.Errorf("%s should not claim a headless command", kind)
 		}
-	}
-	if _, ok := agentHeadless(agentOmp); ok {
-		t.Error("omp should not claim a headless command")
 	}
 }
 
-// TestAgentResolveCommand covers every agent a pane can run and that has a
-// headless mode: each one has to be able to edit the files git left in
-// conflict, or the conflict branch offers no way out.
+// TestAgentResolveCommand: the remaining agents cannot settle conflicts on
+// their own.
 func TestAgentResolveCommand(t *testing.T) {
-	for _, kind := range []agentKind{agentClaude, agentCodex, agentPerch, agentPi, agentAmp} {
-		if _, ok := agentResolveCommand(kind); !ok {
-			t.Errorf("%s cannot resolve conflicts", kind)
+	for _, kind := range []agentKind{agentSweetBolt, agentSweet} {
+		if _, ok := agentResolveCommand(kind); ok {
+			t.Errorf("%s should not claim to resolve conflicts", kind)
 		}
-	}
-	if _, ok := agentResolveCommand(agentOmp); ok {
-		t.Error("omp should not claim to resolve conflicts")
 	}
 }
 
@@ -950,7 +939,7 @@ func TestStageResolutionAfterAgent(t *testing.T) {
 
 	// What the agent does: write the combined result, no git commands.
 	write("one\nBOTH\n")
-	if err := stageResolution(dir, agentClaude, files); err != nil {
+	if err := stageResolution(dir, agentSweetBolt, files); err != nil {
 		t.Fatalf("staging the agent's edit: %v", err)
 	}
 	if left, err := conflictedFiles(dir); err != nil || len(left) != 0 {
@@ -969,7 +958,7 @@ func TestStageResolutionRefusesMarkers(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte(marked), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := stageResolution(dir, agentClaude, []string{"f.txt"}); err == nil {
+	if err := stageResolution(dir, agentSweetBolt, []string{"f.txt"}); err == nil {
 		t.Fatal("a file with conflict markers was staged")
 	}
 }

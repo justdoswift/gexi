@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.279
+- 只保留 Sweet App 与 Sweet CLI（Pi-Bolt）两种新会话，移除其他 Agent 入口及相关设置，并去掉设置里的 0.1.0 安装入口。
+- 新建会话菜单改名为「终端」「Sweet App」「Sweet CLI」。
+
 ## 0.0.278
 - 新增 sweet-blood 运行时支持：识别 sweet-blood 会话并恢复，按 Ctrl+C 退出后窗格会正常收起。
 

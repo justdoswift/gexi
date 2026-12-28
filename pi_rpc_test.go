@@ -15,8 +15,8 @@ import (
 func TestPiClientRoundTrip(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
-	t.Setenv("SWEET_PI", "")
-	t.Setenv("GEXI_SWEET_RUNTIME", "pi")
+	t.Setenv("SWEET_BOLT_PI", "")
+	t.Setenv("HOME", t.TempDir())
 
 	script := filepath.Join(t.TempDir(), "fake-pi")
 	body := `#!/bin/sh
@@ -37,7 +37,7 @@ done
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SWEET_PI", script)
+	t.Setenv("SWEET_BOLT_PI", script)
 
 	client, err := startPiClient(t.TempDir(), "sweet-roundtrip", "", "")
 	if err != nil {
@@ -105,8 +105,8 @@ func TestPiClientHandleDropsMessageUpdateSnapshot(t *testing.T) {
 func TestStartPiClientSessionArgs(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
 	t.Setenv("SWEET_HARNESS_DIR", t.TempDir())
-	t.Setenv("SWEET_PI", "")
-	t.Setenv("GEXI_SWEET_RUNTIME", "pi")
+	t.Setenv("SWEET_BOLT_PI", "")
+	t.Setenv("HOME", t.TempDir())
 
 	script := filepath.Join(t.TempDir(), "fake-pi")
 	body := `#!/bin/sh
@@ -116,7 +116,7 @@ cat >/dev/null
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SWEET_PI", script)
+	t.Setenv("SWEET_BOLT_PI", script)
 
 	argsFile := filepath.Join(t.TempDir(), "args-id")
 	t.Setenv("SWEET_PI_ARGS_FILE", argsFile)

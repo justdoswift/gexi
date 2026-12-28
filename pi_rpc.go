@@ -128,21 +128,6 @@ func (b *boundedBuffer) String() string {
 	return strings.TrimSpace(b.buf.String())
 }
 
-// sweetAppPiPath is the Pi executable beside the installed Sweet, the one an
-// installed Sweet launches, or pi on PATH.
-func sweetAppPiPath() string {
-	if p := strings.TrimSpace(os.Getenv("SWEET_PI")); p != "" {
-		return p
-	}
-	if sweet := sweetExecutable(); sweet != "sweet" {
-		candidate := filepath.Join(filepath.Dir(sweet), "pi")
-		if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return candidate
-		}
-	}
-	return "pi"
-}
-
 // sweetHarnessFiles are the extensions Sweet embeds and passes to Pi. Only
 // files the installed harness wrote are loaded; anything else in the folder
 // is someone's experiment and stays out of a fresh session.
@@ -204,21 +189,6 @@ func sweetCuaDriverOnPath() bool {
 	return cuaDriverOnPath(path)
 }
 
-// sweetHarnessArgs loads the Sweet harness extensions Pi can find on disk.
-func sweetHarnessArgs() []string {
-	dir := strings.TrimSpace(os.Getenv("SWEET_HARNESS_DIR"))
-	if dir != "" {
-		dir = filepath.Join(dir, "extensions")
-	} else {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return nil
-		}
-		dir = filepath.Join(base, "sweet", "harness", "extensions")
-	}
-	return sweetHarnessArgsInDir(dir)
-}
-
 // sweetHarnessArgsAt loads the harness under a specific harness root.
 func sweetHarnessArgsAt(harnessRoot string) []string {
 	if strings.TrimSpace(harnessRoot) == "" {
@@ -241,41 +211,6 @@ func sweetHarnessArgsInDir(dir string) []string {
 	return args
 }
 
-// sweetAppRuntime selects the Sweet App runtime. The default is sweet-bolt
-// (the Pi-Bolt binary); GEXI_SWEET_RUNTIME can explicitly select pi or pig.
-// The default falls back to pi when Pi-Bolt is not installed on this Mac.
-func sweetAppRuntime() string {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEXI_SWEET_RUNTIME"))) {
-	case "pig", "1", "true":
-		return "pig"
-	case "pi", "plain", "sweet":
-		return "pi"
-	case "bolt", "pi-bolt", "pi_bolt", "pibolt", "sweet-bolt", "sweet_bolt", "sweetbolt":
-		return "bolt"
-	default:
-		if sweetBoltAvailable() {
-			return "bolt"
-		}
-		return "pi"
-	}
-}
-
-// sweetBoltAvailable reports whether the configured Pi-Bolt executable is usable.
-func sweetBoltAvailable() bool {
-	path := sweetBoltPiPath()
-	if path == "pi-bolt" {
-		_, err := exec.LookPath(path)
-		return err == nil
-	}
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
-}
-
-// sweetAppUsesPig reports whether the Sweet App should launch PiG.
-func sweetAppUsesPig() bool {
-	return sweetAppRuntime() == "pig"
-}
-
 // sweetBoltPiPath is the Pi-Bolt executable for the sweet-bolt runtime: the
 // valid precompiled binary for the current version + canonical harness, else
 // the original Pi-Bolt. SWEET_BOLT_PI is an explicit executable override.
@@ -294,130 +229,17 @@ func sweetBoltPiPath() string {
 	return orig
 }
 
-// defaultPigRoot is where the isolated PiG runtime lives, beside (not inside)
-// the existing Sweet install and ~/.pi.
-func defaultPigRoot() string {
-	return filepath.Join(homeDir(), ".local", "share", "sweet-pig")
-}
-
-// defaultPigHome is PiG's PIG_HOME for the isolated runtime.
-func defaultPigHome() string {
-	return filepath.Join(defaultPigRoot(), "home")
-}
-
-// sweetAppPigPath is the PiG executable used when the pig runtime is selected:
-// GEXI_PIG_PATH, the isolated ~/.local/share/sweet-pig/bin/pig when present,
-// else pig on PATH.
-func sweetAppPigPath() string {
-	if p := strings.TrimSpace(os.Getenv("GEXI_PIG_PATH")); p != "" {
-		return p
-	}
-	candidate := filepath.Join(defaultPigRoot(), "bin", "pig")
-	if info, err := os.Stat(candidate); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-		return candidate
-	}
-	return "pig"
-}
-
-// pigHarnessArgs loads the Go extensions named by GEXI_PIG_EXTENSIONS (a
-// filepath.ListSeparator-separated list of extension directories). When unset
-// or empty it defaults to the isolated extensions installed under
-// ~/.local/share/sweet-pig/extensions. Missing directories are skipped.
-func pigHarnessArgs() []string {
-	var dirs []string
-	if raw := strings.TrimSpace(os.Getenv("GEXI_PIG_EXTENSIONS")); raw != "" {
-		dirs = filepath.SplitList(raw)
-	} else {
-		dirs = []string{
-			filepath.Join(defaultPigRoot(), "extensions", "sweet-harness"),
-			filepath.Join(defaultPigRoot(), "extensions", "pi-subagents"),
-		}
-	}
-	var args []string
-	for _, dir := range dirs {
-		dir = strings.TrimSpace(dir)
-		if dir == "" {
-			continue
-		}
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
-			args = append(args, "-e", dir)
-		}
-	}
-	return args
-}
-
-// envListValue returns the value of key in a KEY=VALUE environment list.
-func envListValue(env []string, key string) string {
-	prefix := key + "="
-	for _, kv := range env {
-		if strings.HasPrefix(kv, prefix) {
-			return kv[len(prefix):]
-		}
-	}
-	return ""
-}
-
-// withEnvDefault appends key=value only when env has no non-empty key.
-func withEnvDefault(env []string, key, value string) []string {
-	if strings.TrimSpace(envListValue(env, key)) != "" {
-		return env
-	}
-	return append(env, key+"="+value)
-}
-
-// withPigEnvDefaults fills PIG_HOME, PIG_CODING_AGENT_DIR and
-// PI_CODING_AGENT_DIR for the isolated pig runtime when the caller left them
-// unset; explicit values win. PI_CODING_AGENT_DIR mirrors the pig agent dir so
-// the Go pi-subagents port finds the sweet-* agents there.
-func withPigEnvDefaults(env []string) []string {
-	pigHome := strings.TrimSpace(envListValue(env, "PIG_HOME"))
-	if pigHome == "" {
-		pigHome = defaultPigHome()
-		env = append(env, "PIG_HOME="+pigHome)
-	}
-	agentDir := strings.TrimSpace(envListValue(env, "PIG_CODING_AGENT_DIR"))
-	if agentDir == "" {
-		agentDir = filepath.Join(pigHome, "agent")
-		env = append(env, "PIG_CODING_AGENT_DIR="+agentDir)
-	}
-	return withEnvDefault(env, "PI_CODING_AGENT_DIR", agentDir)
-}
-
-// sweetAppAgentDir is Pi's agent directory for the Sweet App's sessions and
-// extensions: piAgentDir for the default pi runtime, or the isolated pig agent
-// directory when GEXI_SWEET_RUNTIME selects pig.
+// sweetAppAgentDir is Pi's agent directory for the Sweet App's sessions.
 func sweetAppAgentDir() string {
-	if !sweetAppUsesPig() {
-		return piAgentDir()
-	}
-	if dir := strings.TrimSpace(os.Getenv("PIG_CODING_AGENT_DIR")); dir != "" {
-		return dir
-	}
-	pigHome := strings.TrimSpace(os.Getenv("PIG_HOME"))
-	if pigHome == "" {
-		pigHome = defaultPigHome()
-	}
-	return filepath.Join(pigHome, "agent")
+	return piAgentDir()
 }
 
 // sweetAppLaunchSpec is the executable and argument list the Sweet App uses
-// for a session. The default runtime is sweet-bolt (Pi-Bolt) with Sweet's TS
-// harness; GEXI_SWEET_RUNTIME=pi selects the plain Pi runtime and
-// GEXI_SWEET_RUNTIME=pig swaps in PiG and its Go extension directories.
+// for a session: the Pi-Bolt runtime with Sweet's TS harness.
 func sweetAppLaunchSpec(sessionID, sessionFile string) (string, []string) {
 	path := sweetBoltPiPath()
 	args := []string{"--mode", "rpc"}
-	switch sweetAppRuntime() {
-	case "pig":
-		path = sweetAppPigPath()
-		args = append(args, pigHarnessArgs()...)
-	case "pi":
-		path = sweetAppPiPath()
-		args = append(args, sweetHarnessArgs()...)
-	default:
-		path = sweetBoltPiPath()
-		args = append(args, sweetHarnessArgsAt(sweetBoltHarnessDir())...)
-	}
+	args = append(args, sweetHarnessArgsAt(sweetBoltHarnessDir())...)
 	if sessionFile = strings.TrimSpace(sessionFile); sessionFile != "" {
 		if info, err := os.Stat(sessionFile); err == nil && !info.IsDir() {
 			args = append(args, "--session", sessionFile)
@@ -440,9 +262,6 @@ func startPiClient(dir, sessionID, sessionFile, paneID string) (*piClient, error
 		"TERM=xterm-256color",
 		"COLORTERM=truecolor",
 	)
-	if sweetAppUsesPig() {
-		env = withPigEnvDefaults(env)
-	}
 	env = append(env, gexiPiEnv(paneID)...)
 	cmd.Env = env
 	stdin, err := cmd.StdinPipe()

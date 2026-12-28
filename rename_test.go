@@ -20,7 +20,7 @@ func TestSessionLabelKeepsTheManualName(t *testing.T) {
 		Label: "Fix login redirect",
 		Root: leaf(&pane{
 			ID:       "p",
-			agent:    &agentDetection{Kind: agentClaude},
+			agent:    &agentDetection{Kind: agentSweetBolt},
 			Worktree: &paneWorktree{Branch: "fix-login-redirect"},
 		}),
 	}
@@ -186,7 +186,7 @@ func TestProjectRowMenuRenamesTheProject(t *testing.T) {
 // A pane's name, typed by hand or made from its first message, outranks the
 // agent and the terminal title, and the sidebar row under it shows it too.
 func TestPaneLabelNamesThePaneAndItsSession(t *testing.T) {
-	p := &pane{ID: "p", Label: "20261111|需求|登录页扫码", agent: &agentDetection{Kind: agentClaude}}
+	p := &pane{ID: "p", Label: "20261111|需求|登录页扫码", agent: &agentDetection{Kind: agentSweetBolt}}
 	if got := p.title(); got != "20261111|需求|登录页扫码" {
 		t.Fatalf("title = %q, want the pane's own name", got)
 	}
@@ -268,38 +268,35 @@ func TestPaneLabelIsSaved(t *testing.T) {
 // The pane header's right-click menu renames the pane; a name set by hand
 // then stays, whatever the first message would have made of it.
 func TestPaneHeaderMenuRenamesThePane(t *testing.T) {
-	p := &pane{ID: "p", firstPrompt: "修复登录失败", agent: &agentDetection{Kind: agentClaude}}
+	p := &pane{ID: "p", firstPrompt: "修复登录失败", agent: &agentDetection{Kind: agentSweetBolt}}
 	s := &session{ID: "s", Root: leaf(p)}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
 	view := func(c *ui.Context) {
 		tk := themeTokens(c.Theme())
 		ui.Column(c).Fill().Padding(12).Children(func() {
-			title := ui.Text(c, "Claude Code")
+			title := ui.Text(c, "sweet-bolt")
 			title.ContextMenu(func(m *ui.Menu) { w.paneHeaderMenu(m, p) })
 			ui.Modal(c, &w.paneRenameOpen, func() { w.paneRenameDialog(c, tk) })
 		})
 	}
 	tester := ui.NewTester(view, 420, 260)
 	tester.Frame()
-	title, ok := tester.Find("Claude Code")
+	title, ok := tester.Find("sweet-bolt")
 	if !ok {
 		t.Fatal("the pane title is not drawn")
 	}
 	tester.RightClickAt(title.X+title.W/2, title.Y+title.H/2)
 	tester.Frame()
 	items := tester.Menu()
-	hasRename, hasGenerate := false, false
+	hasRename := false
 	for _, item := range items {
-		switch item {
-		case locales.RenamePane():
+		if item == locales.RenamePane() {
 			hasRename = true
-		case locales.PaneNameFromFirstMessage():
-			hasGenerate = true
 		}
 	}
-	if !hasRename || !hasGenerate {
-		t.Fatalf("the pane menu = %q, want rename and name from first message", items)
+	if !hasRename {
+		t.Fatalf("the pane menu = %q, want rename", items)
 	}
 	if err := tester.ChooseMenuItem(locales.RenamePane()); err != nil {
 		t.Fatalf("the pane has no rename item: %v", err)

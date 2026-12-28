@@ -124,7 +124,7 @@ Options:
   --scrollback        Capture scrollback history as well
   --lines N           With --scrollback, how many lines to read
   --cwd DIR           Working directory for a new tab, split, or run
-  --agent NAME        Agent name attached to an event (claude, codex, …)
+  --agent NAME        Agent name attached to an event (sweet-bolt)
   -h, --help          Show this help
 `)
 	os.Exit(0)

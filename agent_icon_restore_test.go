@@ -13,30 +13,21 @@ func isolateIconTestEnv(t *testing.T) string {
 	home := t.TempDir()
 	t.Setenv("GEXI_HOME", home)
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("SWEET_PIG_HOME", "")
-	t.Setenv("SWEET_GO_HOME", "")
 	t.Setenv("SWEET_BOLT_HOME", "")
-	t.Setenv("SWEET_PIG_BIN", "")
-	t.Setenv("SWEET_GO_BIN", "")
 	t.Setenv("SWEET_BOLT_BIN", "")
 	t.Setenv("SWEET_BIN", "")
 	return home
 }
 
-func TestRestoredDormantPanesKeepSweetAgentKind(t *testing.T) {
+func TestRestoredDormantPanesKeepPiBoltAgentKind(t *testing.T) {
 	home := isolateIconTestEnv(t)
 	dir := t.TempDir()
-	cmd := func(word string) []string {
-		return []string{"/bin/zsh", "-lc", "'/Users/me/.local/share/" + word + "' --continue"}
-	}
+	boltCmd := []string{"/bin/zsh", "-lc", "'/Users/me/.local/share/sweet-bolt/bin/sweet-bolt' --continue"}
 	state := workspaceState{
 		SelectedSession: "shown",
 		Projects: []savedProject{{ID: "p1", Dir: dir, Sessions: []savedSession{
 			{ID: "shown", Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "shown-pane", Command: []string{"/bin/sh"}, WorkingDirectory: dir}}},
-			{ID: "pig", Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "pig-pane", Command: cmd("sweet-pig/bin/sweet-pig"), WorkingDirectory: dir, Agent: true}}},
-			{ID: "go", Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "go-pane", Command: cmd("sweet-go/bin/sweet-go"), WorkingDirectory: dir, Agent: true}}},
-			{ID: "bolt", Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "bolt-pane", Command: cmd("sweet-bolt/bin/sweet-bolt"), WorkingDirectory: dir, Agent: true}}},
-			{ID: "sweet", Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "sweet-pane", Command: cmd("sweet/current/bin/sweet"), WorkingDirectory: dir, Agent: true}}},
+			{ID: "bolt", Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "bolt-pane", Command: boltCmd, WorkingDirectory: dir, Agent: true}}},
 		}}},
 	}
 	data, err := json.MarshalIndent(state, "", "  ")
@@ -48,66 +39,55 @@ func TestRestoredDormantPanesKeepSweetAgentKind(t *testing.T) {
 	}
 	w := &workspace{InstanceID: "test", settings: defaultSettings()}
 	w.restoreOrCreate()
-
-	want := map[string]agentKind{
-		"pig-pane":   agentSweetPig,
-		"go-pane":    agentSweetGo,
-		"bolt-pane":  agentSweetBolt,
-		"sweet-pane": agentSweet,
-	}
-	seen := map[string]bool{}
+	seen := false
 	for _, pr := range w.Projects {
 		for _, s := range pr.Sessions {
 			for _, p := range s.Root.panes() {
-				kind, ok := want[p.ID]
-				if !ok {
+				if p.ID != "bolt-pane" {
 					continue
 				}
-				seen[p.ID] = true
+				seen = true
 				if !p.dormant {
-					t.Errorf("%s started even though its session is hidden", p.ID)
+					t.Errorf("bolt pane started even though its session is hidden")
 				}
-				if p.agent == nil || p.agent.Kind != kind {
-					t.Errorf("%s restored agent = %+v, want %q", p.ID, p.agent, kind)
+				if p.agent == nil || p.agent.Kind != agentSweetBolt {
+					t.Errorf("bolt restored agent = %+v, want sweet-bolt", p.agent)
 				}
-				if sp := p.saved(); !sp.Agent || sp.AgentKind != string(kind) {
-					t.Errorf("%s saved agent = %v/%q, want true/%q", p.ID, sp.Agent, sp.AgentKind, kind)
+				if sp := p.saved(); !sp.Agent || sp.AgentKind != string(agentSweetBolt) {
+					t.Errorf("bolt saved agent = %v/%q, want true/%q", sp.Agent, sp.AgentKind, agentSweetBolt)
 				}
 			}
 		}
 	}
-	for id := range want {
-		if !seen[id] {
-			t.Errorf("restored pane %s not found", id)
-		}
+	if !seen {
+		t.Error("restored bolt pane not found")
 	}
 }
 
-func TestSleepingSweetPigPaneKeepsSidebarIconKind(t *testing.T) {
-	home := isolateIconTestEnv(t)
+func TestSleepingPiBoltPaneKeepsSidebarIconKind(t *testing.T) {
+	isolateIconTestEnv(t)
 	w := &workspace{InstanceID: "test", settings: defaultSettings()}
-	resume := []string{"/bin/zsh", "-lc", "'/Users/me/.local/share/sweet-pig/bin/sweet-pig' --session 's1'"}
+	resume := []string{"/bin/zsh", "-lc", "'/Users/me/.local/share/sweet-bolt/bin/sweet-bolt' --session 's1'"}
 	p := &pane{
 		ID: "p", initialDir: t.TempDir(), conn: newPTYConn(), ws: w,
 		command: resume, restoreCommand: resume, baseRestore: resume, lastAgentRestore: resume,
-		agent: &agentDetection{Kind: agentSweetPig, SessionID: "s1", Resume: resume}, sawAgent: true,
+		agent: &agentDetection{Kind: agentSweetBolt, SessionID: "s1", Resume: resume}, sawAgent: true,
 	}
 	s := &session{ID: "s", Root: leaf(p), lastActive: time.Now()}
 	w.Projects = []*project{{ID: "pr", Dir: p.initialDir, Sessions: []*session{s}}}
 	w.SelectedSession = "shown"
 	if !w.reclaimIdleMemory() {
-		t.Fatal("reclaim did not sleep the hidden Sweet pig pane")
+		t.Fatal("reclaim did not sleep the hidden Pi-Bolt pane")
 	}
 	if !p.dormant {
 		t.Fatal("pane stayed awake after reclaim")
 	}
-	if got := s.agent(); got == nil || got.Kind != agentSweetPig {
-		t.Fatalf("session icon agent after reclaim = %+v, want sweet-pig", got)
+	if got := s.agent(); got == nil || got.Kind != agentSweetBolt {
+		t.Fatalf("session icon agent after reclaim = %+v, want sweet-bolt", got)
 	}
-	if sp := p.saved(); !sp.Agent || sp.AgentKind != string(agentSweetPig) {
-		t.Fatalf("saved pane after reclaim = agent %v kind %q, want true/sweet-pig", sp.Agent, sp.AgentKind)
+	if sp := p.saved(); !sp.Agent || sp.AgentKind != string(agentSweetBolt) {
+		t.Fatalf("saved pane after reclaim = agent %v kind %q, want true/sweet-bolt", sp.Agent, sp.AgentKind)
 	}
-	_ = home
 }
 
 func TestStoredSessionAgentKindForIdleRows(t *testing.T) {
@@ -118,15 +98,15 @@ func TestStoredSessionAgentKindForIdleRows(t *testing.T) {
 	}{
 		{
 			name: "saved kind",
-			rec:  storedSession{Session: savedSession{Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "p", AgentKind: "sweet-go"}}}},
-			want: agentSweetGo,
+			rec:  storedSession{Session: savedSession{Root: savedNode{Type: "leaf", Pane: &savedPane{ID: "p", AgentKind: "sweet-bolt"}}}},
+			want: agentSweetBolt,
 		},
 		{
 			name: "command fallback",
 			rec: storedSession{Session: savedSession{Root: savedNode{Type: "leaf", Pane: &savedPane{
-				ID: "p", Command: []string{"/bin/zsh", "-lc", "'/Users/me/.local/share/sweet-pig/bin/sweet-pig' --continue"},
+				ID: "p", Command: []string{"/bin/zsh", "-lc", "'/Users/me/.local/share/sweet-bolt/bin/sweet-bolt' --continue"},
 			}}}},
-			want: agentSweetPig,
+			want: agentSweetBolt,
 		},
 		{
 			name: "sweet app",

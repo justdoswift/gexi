@@ -207,7 +207,7 @@ func TestReplyTakesTheColumnFromADirtyDrawer(t *testing.T) {
 	writeDrawerFile(t, dir, "note.txt", []byte("one\n"))
 	w := drawerWorkspace(t, dir)
 	p := w.Projects[0].Sessions[0].Root.pane
-	p.conversation = []paneMessage{{FromUser: true, Agent: agentClaude, Text: "hi"}}
+	p.conversation = []paneMessage{{FromUser: true, Agent: agentSweetBolt, Text: "hi"}}
 	f := loadDrawerFile(dir, "note.txt")
 	w.drawer.addTab(f)
 	f.Editing = true

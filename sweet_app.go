@@ -407,10 +407,8 @@ func (a *sweetApp) start() {
 			})
 			return
 		}
-		if sweetAppRuntime() == "bolt" {
-			syncSweetBoltHarness()
-			sweetBoltMaybeStartPrebuild()
-		}
+		syncSweetBoltHarness()
+		sweetBoltMaybeStartPrebuild()
 		rpc, err := startPiClient(dir, sessionID, sessionFile, paneID)
 		w.onMain(func() {
 			if a.gen != gen {
@@ -1278,10 +1276,6 @@ func sweetProviderLogo(provider string, tk tokens) ui.ImageSource {
 	}
 	ink := colorHex(tk.Foreground)
 	switch {
-	case strings.Contains(p, "anthropic"), strings.Contains(p, "claude"):
-		return logoSource("claude", claudeBrand)
-	case strings.Contains(p, "openai"), strings.Contains(p, "codex"):
-		return logoSource("codex", ink)
 	case strings.Contains(p, "deepseek"):
 		return logoSource("deepseek", "#4D6BFE")
 	case strings.Contains(p, "ollama"):
@@ -1302,18 +1296,6 @@ func sweetProviderLogo(provider string, tk tokens) ui.ImageSource {
 			stroke = ink
 		}
 		return sweetRecoloredLogo("commandcode", stroke)
-	case strings.Contains(p, "grok"), strings.Contains(p, "xai"):
-		return logoSource("grok", ink)
-	case strings.Contains(p, "devin"):
-		return logoSource("devin", ink)
-	case strings.Contains(p, "droid"):
-		return logoSource("droid", ink)
-	case strings.Contains(p, "perch"):
-		return logoSource("perch", perchBrand)
-	case strings.Contains(p, "amp"):
-		return logoSource("amp", ink)
-	case p == "pi" || strings.HasPrefix(p, "pi-") || strings.HasPrefix(p, "pi/"):
-		return logoSource("pi", ink)
 	}
 	return nil
 }

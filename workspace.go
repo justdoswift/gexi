@@ -125,17 +125,11 @@ func (p *project) name() string {
 // workspace mirrors gexi's model: projects, the session each holds, focus,
 // and the control server that drives it all from outside the process.
 type workspace struct {
-	InstanceID string
-	// installingNewLine is set while the entry to the new line downloads and
-	// stages its release. The download runs off the UI thread and clears it
-	// itself, so it is atomic; newLineProgress is the step it is on, which
-	// only the UI thread writes.
-	installingNewLine atomic.Bool
-	newLineProgress   string
-	Projects          []*project
-	SelectedSession   string
-	FocusedPane       string
-	focusReq          string
+	InstanceID      string
+	Projects        []*project
+	SelectedSession string
+	FocusedPane     string
+	focusReq        string
 	// zoomSettling asks the next frame to grow the layout in after a zoom
 	// changes, and zoomGen keys that motion so each zoom starts afresh. The
 	// zoom itself lives on the session, so each one keeps the pane it was
@@ -1723,17 +1717,6 @@ func (w *workspace) startAgentMonitor() {
 			for i, j := range jobs {
 				detections[i] = detectAgent(j.group, j.p.initialDir)
 			}
-			// Perch reports no events, so its busy state is read from the
-			// thread file its directory names. This runs off the UI thread
-			// with the process scans above, since it touches the disk.
-			perchBusy := make([]bool, len(jobs))
-			perchPrompts := make([]string, len(jobs))
-			for i, j := range jobs {
-				if detections[i] == nil || detections[i].Kind != agentPerch {
-					continue
-				}
-				perchBusy[i], perchPrompts[i] = perchTurnState(j.p.dir())
-			}
 			w.onMainQuiet(func() {
 				if w.quitting {
 					return
@@ -1748,11 +1731,6 @@ func (w *workspace) startAgentMonitor() {
 					}
 					if j.p.applyAgent(detections[i]) {
 						changed = true
-					}
-					if detections[i] != nil && detections[i].Kind == agentPerch {
-						if j.p.applyPerchTurn(perchBusy[i], perchPrompts[i]) {
-							changed = true
-						}
 					}
 				}
 				if changed {

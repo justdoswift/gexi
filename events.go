@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -13,10 +12,9 @@ import (
 	"github.com/justdoswift/gexi/locales"
 )
 
-// Agent lifecycle events arrive from CLI hooks and plugins (Claude Code's
-// hooks, Amp's plugin), not from scraping the PTY. They run inside the pane,
-// so they already have GEXI_PANE and GEXI_HOME; all they do is hand one line
-// of JSON to the socket.
+// Agent lifecycle events arrive from Sweet's TUI over the control socket, not
+// from scraping the PTY. They run inside the pane, so they already have
+// GEXI_PANE and GEXI_HOME; all they do is hand one line of JSON to the socket.
 //
 // PTY output still says whether a pane is busy at the byte level. Events say
 // what the agent thinks it is doing, which raw output cannot: an idle agent
@@ -70,18 +68,15 @@ type agentEvent struct {
 	Pane    string          `json:"pane,omitempty"`
 	Session string          `json:"session,omitempty"`
 	Detail  json.RawMessage `json:"detail,omitempty"`
-	// Message is what the agent's own report said in its words: Claude
-	// Code's final reply on Stop or Amp's last assistant message on
-	// agent.end, and the prompt an agent waits on. A banner shows its first
-	// line, and the reply reader lays out the whole answer.
+	// Message is what the agent's own report said in its words: the final
+	// reply on turn.end or the prompt an agent waits on. A banner shows its
+	// first line, and the reply reader lays out the whole answer.
 	Message string `json:"message,omitempty"`
 	// Prompt is the message the user sent for a turn that just started,
 	// when the agent's hooks carry it. A pane names itself from it.
 	Prompt string `json:"prompt,omitempty"`
-	// Subagent is the id of one Task/Agent call: Claude Code's SubagentStart
-	// and SubagentStop hooks carry it, so the pane can pair a start with the
-	// stop that ends the same run. SubagentType is the agent definition it
-	// runs (Explore, Plan, a plugin's agent, …).
+	// Subagent is the id of one subagent call, so the pane can pair a start
+	// with the stop that ends the same run. SubagentType is its definition.
 	Subagent     string `json:"subagent,omitempty"`
 	SubagentType string `json:"subagentType,omitempty"`
 }
@@ -106,8 +101,7 @@ func (w *workspace) handleEvent(ev agentEvent) (any, error) {
 		p = resolved
 	}
 	// Sweet's TUI reports itself as "sweet" whatever runtime it runs on. The
-	// pane knows better, and telling sweet-pig, sweet-go and plain Sweet
-	// apart is what keeps a restored pane on its own exact session.
+	// pane knows better, so it reports the Pi-Bolt runtime it actually runs.
 	if p != nil && agentKind(ev.Agent) == agentSweet {
 		if actual := p.sweetRuntimeKind(); actual != "" {
 			ev.Agent = string(actual)
@@ -143,7 +137,8 @@ func (w *workspace) handleEvent(ev agentEvent) (any, error) {
 		return result, nil
 	}
 	// An event that names its conversation pins the pane's restore to it.
-	// Amp reports thread ids this way; its process arguments carry none. The
+	// An event may report a conversation id; the process arguments carry
+	// none. The
 	// end events only close a turn, so they must not bring the agent back
 	// after it has exited.
 	if ev.Session != "" && ev.Kind != "turn.end" && ev.Kind != "session.end" {
@@ -181,9 +176,8 @@ func (w *workspace) handleEvent(ev agentEvent) (any, error) {
 		// carried-changes note.
 		p.stopHalo()
 	case "turn.end":
-		// Claude's Stop hook and Amp's agent.end plugin carry the final
-		// answer in the agent's own words. Keep it for the reply reader;
-		// other agents have no text channel here yet.
+		// The turn end carries the final answer in the agent's own words.
+		// Keep it for the reply reader.
 		if kind := agentKind(ev.Agent); agentTalks(kind) {
 			p.addReplyMessage(kind, ev.Session, ev.Message)
 		}
@@ -389,198 +383,6 @@ func appleScriptString(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	return `"` + s + `"`
-}
-
-// MARK: - Hook installation
-
-func hookSettingsPath() string {
-	return filepath.Join(supportDir(), "hooks", "claude-settings.json")
-}
-
-// claudeHookKinds pairs each Claude Code hook event with the gexi event it
-// reports. Only a permission request blocks the agent: Claude Code also
-// fires Notification for idle_prompt sixty seconds after a turn ends, which
-// without the matcher would leave the sidebar loader on for a finished
-// session.
-var claudeHookKinds = []struct{ event, kind, matcher string }{
-	{"SessionStart", "session.start", ""},
-	{"UserPromptSubmit", "turn.start", ""},
-	{"Stop", "turn.end", ""},
-	{"Notification", "needs-input", "permission_prompt"},
-	{"SessionEnd", "session.end", ""},
-	{"SubagentStart", eventSubagentStart, ""},
-	{"SubagentStop", eventSubagentEnd, ""},
-}
-
-// installClaudeHooks writes the extra settings file gexi passes to
-// `claude --settings`. It is layered on top of the user's own settings, so
-// hooks the user already has (vibe-island, orca, …) keep running.
-func installClaudeHooks() (string, error) {
-	bin := gexiBinary()
-	if bin == "" {
-		return "", fmt.Errorf("gexi binary not found")
-	}
-	path := hookSettingsPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", err
-	}
-
-	hooks := map[string]any{}
-	for _, h := range claudeHookKinds {
-		hooks[h.event] = []any{hookEntry(shellQuote(bin)+" event "+h.kind+" --agent claude", h.matcher)}
-	}
-	data, err := json.MarshalIndent(map[string]any{"hooks": hooks}, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
-// globalHooksInstalled reports that the user's own settings now carry the
-// hooks, so a launch does not have to pass them again.
-var globalHooksInstalled bool
-
-// globalClaudeSettingsPath is the file every `claude` on this Mac reads,
-// whether gexi launched it or the user typed it into a pane.
-func globalClaudeSettingsPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude", "settings.json")
-}
-
-// installGlobalClaudeHooks merges gexi's events into the user's own Claude
-// Code settings. A claude gexi launches gets them through --settings, but one
-// the user starts by hand in a pane only reads this file, and without a hook
-// here its sidebar loader would never light. Each command exits at once when
-// GEXI_PANE is unset, so Claude Code running anywhere else on the Mac reports
-// nothing.
-func installGlobalClaudeHooks() error {
-	bin := gexiBinary()
-	if bin == "" {
-		return fmt.Errorf("gexi binary not found")
-	}
-	path := globalClaudeSettingsPath()
-	top := map[string]json.RawMessage{}
-	data, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(data, &top); err != nil {
-			return err
-		}
-	case !os.IsNotExist(err):
-		return err
-	}
-	hooks := map[string]json.RawMessage{}
-	if raw, ok := top["hooks"]; ok {
-		if err := json.Unmarshal(raw, &hooks); err != nil {
-			return err
-		}
-	}
-
-	for _, h := range claudeHookKinds {
-		var groups []json.RawMessage
-		if raw, ok := hooks[h.event]; ok {
-			if err := json.Unmarshal(raw, &groups); err != nil {
-				return err
-			}
-		}
-		// Replace gexi's own entry, which may name an older binary after an
-		// update, and leave every other tool's hooks where they are.
-		kept := groups[:0]
-		for _, g := range groups {
-			if !isGexiHookGroup(g) {
-				kept = append(kept, g)
-			}
-		}
-		entry, err := json.Marshal(hookEntry(guardedHookCommand(bin, h.kind), h.matcher))
-		if err != nil {
-			return err
-		}
-		if hooks[h.event], err = json.Marshal(append(kept, entry)); err != nil {
-			return err
-		}
-	}
-	if top["hooks"], err = json.Marshal(hooks); err != nil {
-		return err
-	}
-	out, err := json.MarshalIndent(top, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	// Write beside the file and rename it into place, so a crash cannot leave
-	// the user's settings half written.
-	tmp := path + ".gexi.tmp"
-	if err := os.WriteFile(tmp, append(out, '\n'), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	globalHooksInstalled = true
-	return nil
-}
-
-// guardedHookCommand is the hook for the user's settings: it returns at once
-// unless it runs inside a gexi pane.
-func guardedHookCommand(bin, kind string) string {
-	script := `[ -n "${GEXI_PANE-}" ] || exit 0; exec ` +
-		shellQuote(bin) + " event " + kind + " --agent claude"
-	return "/bin/sh -c " + shellQuote(script)
-}
-
-// isGexiHookGroup tells a hook gexi installed from anyone else's.
-func isGexiHookGroup(raw json.RawMessage) bool {
-	var group struct {
-		Hooks []struct {
-			Command string `json:"command"`
-		} `json:"hooks"`
-	}
-	if json.Unmarshal(raw, &group) != nil {
-		return false
-	}
-	for _, h := range group.Hooks {
-		if strings.Contains(h.Command, "GEXI_PANE") && strings.Contains(h.Command, " event ") {
-			return true
-		}
-	}
-	return false
-}
-
-// hookEntry is one command hook, optionally narrowed to the event's matcher
-// (Notification's permission_prompt, idle_prompt, …).
-func hookEntry(command, matcher string) map[string]any {
-	entry := map[string]any{
-		"hooks": []any{map[string]any{
-			"type":    "command",
-			"command": command,
-			"timeout": 10,
-		}},
-	}
-	if matcher != "" {
-		entry["matcher"] = matcher
-	}
-	return entry
-}
-
-// gexiBinary finds the client a hook will run. PATH first: that is where
-// `go build -o gexi` lands. Otherwise the app binary itself answers `event`,
-// which is the only option inside a bundle.
-func gexiBinary() string {
-	if v := os.Getenv("GEXI_BIN"); v != "" {
-		return v
-	}
-	if p, err := exec.LookPath("gexi"); err == nil {
-		return p
-	}
-	if exe, err := os.Executable(); err == nil {
-		return exe
-	}
-	return ""
 }
 
 func shellQuote(s string) string {

@@ -18,11 +18,11 @@ import (
 // shell.
 func TestSavedCommandKeepsAgentResume(t *testing.T) {
 	shell := []string{"/bin/zsh", "-l"}
-	resume := shellCommand("claude --resume 11111111-1111-4111-8111-111111111111")
+	resume := shellCommand("sweet-bolt --session 11111111-1111-4111-8111-111111111111")
 	p := &pane{command: shell, restoreCommand: shell, baseRestore: shell}
 
 	p.applyAgent(&agentDetection{
-		Kind:      agentClaude,
+		Kind:      agentSweetBolt,
 		SessionID: "11111111-1111-4111-8111-111111111111",
 		Resume:    resume,
 	})
@@ -131,7 +131,7 @@ func TestResumesAgent(t *testing.T) {
 		command []string
 		want    bool
 	}{
-		{shellCommand("claude --resume 11111111-1111-4111-8111-111111111111"), true},
+		{shellCommand("sweet-bolt --session 11111111-1111-4111-8111-111111111111"), true},
 		{shellCommand("codex resume --last"), true},
 		{shellCommand("omp --continue"), true},
 		{shellCommand("pi --continue"), true},

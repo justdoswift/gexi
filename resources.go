@@ -38,8 +38,8 @@ type resourceRoot struct {
 	id    string
 	title string
 	pid   int
-	// agent is the pane's agent product name (Sweet, Claude Code, ...), or
-	// empty when the pane has not been recognized as an agent yet.
+	// agent is the pane's agent product name (Sweet, sweet-bolt), or empty
+	// when the pane has not been recognized as an agent yet.
 	agent string
 	// sweet marks a Sweet App pane's Pi child rather than a terminal shell.
 	sweet bool
@@ -55,7 +55,7 @@ type resourceRow struct {
 	// kernel is the agent kernel found in the row's process tree: "pi",
 	// "pig", or "" when the row runs neither.
 	kernel string
-	// agent is the pane's agent product name (Sweet, Claude Code, ...).
+	// agent is the pane's agent product name (Sweet, sweet-bolt).
 	agent string
 }
 
@@ -143,9 +143,7 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			memory += p.memoryBytes
 			cpu += cpuOf(p)
 			n++
-			if k := resourceKernelOf(p.cmdline); k == "pig" {
-				kernel = "pig"
-			} else if k == "pi" && kernel == "" {
+			if k := resourceKernelOf(p.cmdline); k == "pi" && kernel == "" {
 				kernel = "pi"
 			}
 			for _, child := range children[pid] {
@@ -328,51 +326,32 @@ func parseResourceProcs(out string) ([]resourceProc, error) {
 }
 
 // resourceAgentDisplay folds the Sweet runtime into the agent label shown in
-// the resource panel: pi Sweet is sweet, pig Sweet is sweet-pig, and sweet-go
-// / sweet-bolt stay as they are. Other agent names are left as they are.
+// the resource panel.
 func resourceAgentDisplay(agent, kernel string) string {
+	_ = kernel
 	switch agent {
 	case agentSweet.name():
-		if kernel == "pig" {
-			return agentSweetPig.name()
-		}
 		return "sweet"
-	case agentSweetPig.name():
-		return agentSweetPig.name()
-	case agentSweetGo.name():
-		return agentSweetGo.name()
 	case agentSweetBolt.name():
 		return agentSweetBolt.name()
-	case agentSweetBlood.name():
-		return agentSweetBlood.name()
 	}
 	return agent
 }
 
-// resourceKernelOf names the agent kernel a process command line runs: "pig"
-// for a PiG executable (or a Piglet binary), "pi" for Pi, "" otherwise. A
-// process tree containing both prefers pig, the outer agent kernel: a pi
-// child of a subagent or helper does not relabel a pig session.
+// resourceKernelOf names the agent kernel a process command line runs: "pi"
+// for Pi, "" otherwise.
 func resourceKernelOf(cmdline string) string {
-	found := ""
 	for _, raw := range strings.Fields(cmdline) {
 		tok := strings.Trim(raw, "\"'")
 		if tok == "" {
 			continue
 		}
 		base := filepath.Base(tok)
-		switch {
-		case base == "pig" || base == "piglet" || strings.HasPrefix(base, "piglet-") ||
-			strings.Contains(tok, "/PiG/cmd/pig") || strings.Contains(tok, "Pi-in-Go/PiG"):
-			return "pig"
-		case base == "pi" || base == "pi.mjs" || base == "pi.js" ||
-			strings.Contains(tok, "pi-coding-agent"):
-			if found == "" {
-				found = "pi"
-			}
+		if base == "pi" || base == "pi.mjs" || base == "pi.js" || strings.Contains(tok, "pi-coding-agent") {
+			return "pi"
 		}
 	}
-	return found
+	return ""
 }
 
 // parseResourceCPUTime reads ps's cumulative CPU time: seconds, MM:SS.cc,

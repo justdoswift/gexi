@@ -213,17 +213,12 @@ func foregroundAgentKind(pgid int) agentKind {
 			return kind
 		}
 	}
-	var found agentKind
 	for _, proc := range snapshotsInGroup(pgid) {
-		kind := kindOf(proc)
-		if kind == agentSweet || kind == agentSweetPig || kind == agentSweetGo || kind == agentSweetBolt || kind == agentSweetBlood {
+		if kind := kindOf(proc); kind != "" {
 			return kind
 		}
-		if kind != "" && found == "" {
-			found = kind
-		}
 	}
-	return found
+	return ""
 }
 
 // sleepPane frees a live pane's memory while keeping its place in the layout:

@@ -595,7 +595,7 @@ func TestLeaveWorktreeFromRemoteRefusals(t *testing.T) {
 	}
 	detected := &pane{ID: "a", Worktree: &paneWorktree{Detected: true}}
 	busy := &pane{ID: "b", Worktree: &paneWorktree{busy: worktreeBusyPR}}
-	running := &pane{ID: "c", Worktree: wt, agent: &agentDetection{Kind: agentClaude}}
+	running := &pane{ID: "c", Worktree: wt, agent: &agentDetection{Kind: agentSweetBolt}}
 	pr := &project{ID: "p", Sessions: []*session{{ID: "s", Root: &splitNode{
 		axis: axisHorizontal, ratio: 50,
 		first: leaf(detected), second: &splitNode{axis: axisVertical, ratio: 50, first: leaf(busy), second: leaf(running)},

@@ -869,26 +869,6 @@ func (w *workspace) advancedPage(c *ui.Context, tk tokens) {
 		})
 	})
 
-	// 0.1.0 is a new line, published as a pre-release, so the update check
-	// never offers it. This is the way across, and 0.1.0 offers the way
-	// back.
-	sectionLabel(c, tk, locales.SettingsNewLine())
-	settingsCard(c, tk, func() {
-		if w.installingNewLine.Load() {
-			w.settingProgressView(c, tk,
-				locales.SettingsNewLine(),
-				locales.SettingsNewLineDetail(),
-				w.newLineProgress,
-			)
-			return
-		}
-		w.settingActionView(c, tk,
-			locales.SettingsNewLine(),
-			locales.SettingsNewLineDetail(),
-			locales.SettingsNewLineAction(),
-			w.installNewLine,
-		)
-	})
 }
 
 // pathRow shows a path the user can copy, with no control beside it.
@@ -940,7 +920,6 @@ func (w *workspace) setAppearance(value string) {
 	w.syncAgentThemeFile()
 	// The agents' own themes are a preference, not a path into this build, so
 	// a dev build hands the switch on too.
-	syncAgentThemes()
 }
 
 // languageRow pins the app's language, or leaves it to the system's.

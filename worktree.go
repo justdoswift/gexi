@@ -979,29 +979,7 @@ func cleanCommitMessage(s string) string {
 // prompt from stdin and printing only its answer. The agents without a print
 // mode gexi knows keep the manual dialog.
 func agentHeadless(kind agentKind) ([]string, bool) {
-	switch kind {
-	case agentClaude:
-		// JSON keeps the answer separate from anything Claude Code prints
-		// around it, so a warning cannot become the commit message.
-		return []string{"claude", "-p", "--output-format", "json"}, true
-	case agentCodex:
-		return []string{"codex", "exec", "-"}, true
-	case agentPerch:
-		// Perch takes the prompt as an argument, not on stdin, so runAgent
-		// appends it. A thread of gexi's own keeps these one-shot questions
-		// out of the conversation the user is having in the pane.
-		return []string{"perch", "run", "--json", "--thread", "gexi-worktree"}, true
-	case agentAmp:
-		// Execute mode reads the prompt from stdin and prints only the last
-		// assistant message. Web search and the other tools need no
-		// permission for a question whose diff is already in the prompt.
-		return []string{"amp", "-x"}, true
-	case agentPi:
-		// Print mode puts the piped prompt first and writes only the final
-		// answer to stdout. --no-session keeps the one-shot out of the
-		// conversation --continue would bring back.
-		return []string{"pi", "-p", "--no-session"}, true
-	}
+	_ = kind
 	return nil, false
 }
 
@@ -1061,9 +1039,7 @@ func agentPRBody(kind agentKind, dir, prompt string) (string, error) {
 	return body, nil
 }
 
-// agentAnswer runs kind's one-shot agent on prompt and returns what it said,
-// with the JSON envelope Claude Code and Perch wrap their answers in taken
-// off.
+// agentAnswer runs kind's one-shot agent on prompt and returns what it said.
 func agentAnswer(kind agentKind, dir, prompt string) (string, error) {
 	command, ok := agentHeadless(kind)
 	if !ok {
@@ -1072,31 +1048,6 @@ func agentAnswer(kind agentKind, dir, prompt string) (string, error) {
 	answer, err := runAgent(kind, command, dir, prompt, 4*time.Minute)
 	if err != nil {
 		return "", err
-	}
-	switch kind {
-	case agentClaude:
-		var result struct {
-			Result  string `json:"result"`
-			IsError bool   `json:"is_error"`
-		}
-		if err := json.Unmarshal([]byte(answer), &result); err == nil {
-			if result.IsError {
-				return "", fmt.Errorf("%s: %s", kind.name(), cleanCommitMessage(result.Result))
-			}
-			answer = result.Result
-		}
-	case agentPerch:
-		var result struct {
-			OK            bool   `json:"ok"`
-			AssistantText string `json:"assistantText"`
-			Error         string `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(answer), &result); err == nil {
-			if !result.OK {
-				return "", fmt.Errorf("%s: %s", kind.name(), cleanCommitMessage(result.Error))
-			}
-			answer = result.AssistantText
-		}
 	}
 	return answer, nil
 }
@@ -1113,12 +1064,6 @@ func runAgent(kind agentKind, command []string, dir, prompt string, timeout time
 	defer cancel()
 	args := command[1:]
 	stdin := prompt
-	if kind == agentPerch {
-		// Perch reads the task from its arguments; `perch run -` does not
-		// read stdin. The prompt goes last so the flags stay where they are.
-		args = append(append([]string(nil), args...), prompt)
-		stdin = ""
-	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = dir
 	cmd.Env = withPath(interactivePath(), cleanEnvironment(os.Environ()))
@@ -1146,27 +1091,7 @@ func runAgent(kind agentKind, command []string, dir, prompt string, timeout time
 // agentResolveCommand is what runs kind's agent with permission to edit the
 // working tree, for a task no permission prompt can interrupt.
 func agentResolveCommand(kind agentKind) ([]string, bool) {
-	switch kind {
-	case agentClaude:
-		return []string{
-			"claude", "-p", "--output-format", "json",
-			"--permission-mode", "acceptEdits",
-			"--allowedTools", "Read,Edit,Write,Grep,Glob",
-		}, true
-	case agentCodex:
-		return []string{"codex", "exec", "-s", "workspace-write", "-"}, true
-	case agentPerch:
-		// take_the_wheel is the mode that edits without stopping to ask, which
-		// is what a conflict resolution needs: nothing is there to answer a
-		// prompt. The prompt itself goes on the command line, as runAgent does.
-		return []string{"perch", "run", "--json", "--thread", "gexi-worktree", "--permission", "take_the_wheel"}, true
-	case agentPi:
-		return []string{"pi", "-p", "--no-session"}, true
-	case agentAmp:
-		// Execute mode edits without a permission prompt, like it does for the
-		// commit message; only the files it is told about are touched.
-		return []string{"amp", "-x"}, true
-	}
+	_ = kind
 	return nil, false
 }
 
@@ -2763,17 +2688,6 @@ func (w *workspace) startPaneWorktree(p *pane, name string, carry bool) {
 				w.flash(locales.WorktreeNotRepo())
 				w.recoverPaneAfterWorktreeMove(p, dir, det != nil)
 			default:
-				if carried && det != nil && (det.Kind == agentClaude || det.Kind == agentAmp) {
-					wt.Carried = dir
-				}
-				// Perch has no hook to answer, so the note it would have got
-				// from one is put in the checkout before Perch starts there.
-				if det != nil && det.Kind == agentPerch {
-					if carried {
-						wt.Carried = dir
-					}
-					seedPerchWorktreeRule(wt)
-				}
 				w.restartPaneInWorktree(p, wt, launch, carried)
 				return
 			}
@@ -3121,12 +3035,10 @@ func (w *workspace) askLeaveWorktree(p *pane, wt *paneWorktree, clean bool, ahea
 }
 
 // agentResumeCommand is the command that reopens the pane's conversation in
-// another folder. Amp threads are global, so its exact thread id can follow
-// the pane back to the project. Claude Code, Perch and Pi key sessions by
-// folder, and Codex's --last is folder-scoped, so those get a shell and a
-// message instead of a wrong conversation.
+// another folder. Pi-Bolt sessions name their folder, so leaving starts a
+// fresh conversation rather than reopening a wrong one.
 func agentResumeCommand(p *pane) []string {
-	if p == nil || p.agent == nil || p.agent.Kind != agentAmp || p.agent.SessionID == "" {
+	if p == nil || p.agent == nil || p.agent.SessionID == "" {
 		return nil
 	}
 	return p.agent.Kind.resume(p.agent.SessionID)
@@ -3553,10 +3465,7 @@ func removeOrphanWorktree(path string) error {
 }
 
 // worktreeCarriedContext is the one-time note that tells the agent its working
-// tree already holds changes carried from the project. Claude Code adds a
-// UserPromptSubmit hook's stdout to the prompt, so this reaches the model with
-// the first request. Perch has no hook to answer, so it reads the note from a
-// rule file instead; see writePerchWorktreeRule.
+// tree already holds changes carried from the project.
 func (w *workspace) worktreeCarriedContext(p *pane) string {
 	wt := p.Worktree
 	if wt == nil {
@@ -3573,9 +3482,7 @@ func (w *workspace) worktreeCarriedContext(p *pane) string {
 	return note
 }
 
-// worktreeCarriedNote is the text both channels carry: the hook's stdout for
-// Claude Code, and the rule file for Perch. Keeping one string means the two
-// agents are told the same thing.
+// worktreeCarriedNote is the text the carried-changes note carries.
 func worktreeCarriedNote(wt *paneWorktree) string {
 	if wt == nil || wt.Carried == "" {
 		return ""
@@ -3584,80 +3491,6 @@ func worktreeCarriedNote(wt *paneWorktree) string {
 		"gexi workspace: the uncommitted changes that were in %s moved into this worktree "+
 			"before this session started, so the project folder is clean and the work is here.",
 		wt.Carried)
-}
-
-// seedPerchWorktreeRule writes the carried-changes note where Perch will read
-// it. It runs when a pane restarts in a fresh checkout, before Perch has
-// started, so the note is already in place for the first turn.
-func seedPerchWorktreeRule(wt *paneWorktree) {
-	if wt == nil {
-		return
-	}
-	_ = writePerchWorktreeRule(wt, worktreeCarriedNote(wt))
-}
-
-// perchRuleName is the rule file gexi writes into a worktree for Perch to
-// read. It is named for gexi so a later run can replace exactly its own file.
-const perchRuleName = "gexi-worktree.md"
-
-// writePerchWorktreeRule hands Perch the note Claude Code gets through a
-// hook. Perch loads .perch/rules/*.md as project instructions before the
-// first turn, so a rule file is the one channel that reaches the model
-// without a hook. The file is written into the checkout's .git/info/exclude
-// so it never shows up as a change of its own.
-func writePerchWorktreeRule(wt *paneWorktree, note string) error {
-	if wt == nil || wt.Path == "" {
-		return nil
-	}
-	dir := filepath.Join(wt.Path, ".perch", "rules")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, perchRuleName)
-	if strings.TrimSpace(note) == "" {
-		_ = os.Remove(path)
-		return nil
-	}
-	body := "# gexi worktree\n\n" + strings.TrimSpace(note) + "\n"
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		return err
-	}
-	excludePerchRule(wt.Path)
-	return nil
-}
-
-// excludePerchRule keeps gexi's own rule file out of the checkout's changes,
-// so the note never becomes part of a commit or a diff the user reviews.
-func excludePerchRule(worktreePath string) {
-	root, ok := worktreeRepoRoot(worktreePath)
-	if !ok {
-		return
-	}
-	// A worktree's own exclude file lives under the common git dir.
-	out, err := worktreeGit(worktreePath, "rev-parse", "--git-common-dir")
-	if err != nil {
-		return
-	}
-	common := strings.TrimSpace(out)
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(root, common)
-	}
-	path := filepath.Join(common, "info", "exclude")
-	entry := ".perch/rules/" + perchRuleName
-	current, _ := os.ReadFile(path)
-	for _, line := range strings.Split(string(current), "\n") {
-		if strings.TrimSpace(line) == entry {
-			return
-		}
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
-	}
-	body := string(current)
-	if body != "" && !strings.HasSuffix(body, "\n") {
-		body += "\n"
-	}
-	_ = os.WriteFile(path, []byte(body+entry+"\n"), 0o644)
 }
 
 // worktreeSlot names the pane header's worktree control across the forms it
