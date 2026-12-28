@@ -2174,6 +2174,66 @@ func (msgs Messages) WorktreeCreating() string {
 	return Catalog.Format(msgs.locale, "worktreeCreating", nil)
 }
 
+// ShipPublish says "Publish"
+// in the language the app shows.
+func ShipPublish() string { return In(i18n.Locale()).ShipPublish() }
+
+// ShipPublish says "Publish"
+// in the language of msgs.
+func (msgs Messages) ShipPublish() string {
+	return Catalog.Format(msgs.locale, "shipPublish", nil)
+}
+
+// ShipPublishing says "Publishing"
+// in the language the app shows.
+func ShipPublishing() string { return In(i18n.Locale()).ShipPublishing() }
+
+// ShipPublishing says "Publishing"
+// in the language of msgs.
+func (msgs Messages) ShipPublishing() string {
+	return Catalog.Format(msgs.locale, "shipPublishing", nil)
+}
+
+// ShipPublishHint says "Commit, push, open a pull request and merge it into main"
+// in the language the app shows.
+func ShipPublishHint() string { return In(i18n.Locale()).ShipPublishHint() }
+
+// ShipPublishHint says "Commit, push, open a pull request and merge it into main"
+// in the language of msgs.
+func (msgs Messages) ShipPublishHint() string {
+	return Catalog.Format(msgs.locale, "shipPublishHint", nil)
+}
+
+// ShipPublishedHint says "Merged into main"
+// in the language the app shows.
+func ShipPublishedHint() string { return In(i18n.Locale()).ShipPublishedHint() }
+
+// ShipPublishedHint says "Merged into main"
+// in the language of msgs.
+func (msgs Messages) ShipPublishedHint() string {
+	return Catalog.Format(msgs.locale, "shipPublishedHint", nil)
+}
+
+// ShipNothingHint says "Nothing to publish"
+// in the language the app shows.
+func ShipNothingHint() string { return In(i18n.Locale()).ShipNothingHint() }
+
+// ShipNothingHint says "Nothing to publish"
+// in the language of msgs.
+func (msgs Messages) ShipNothingHint() string {
+	return Catalog.Format(msgs.locale, "shipNothingHint", nil)
+}
+
+// ShipPublished says "Published to main"
+// in the language the app shows.
+func ShipPublished() string { return In(i18n.Locale()).ShipPublished() }
+
+// ShipPublished says "Published to main"
+// in the language of msgs.
+func (msgs Messages) ShipPublished() string {
+	return Catalog.Format(msgs.locale, "shipPublished", nil)
+}
+
 // WorktreePR says "PR"
 // in the language the app shows.
 func WorktreePR() string { return In(i18n.Locale()).WorktreePR() }
