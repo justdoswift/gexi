@@ -1944,14 +1944,23 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 			// Terminal panes restored as layout alone start here the first time
 			// they are drawn: the frame that wakes one draws the empty card, and
 			// the shell's first output brings the next one.
-			if p.sweet != nil {
+			if p.worktreePending.Load() {
+				// A brand-new session waiting on its background worktree
+				// check: its program is held, so neither the terminal nor the
+				// Sweet App composer may start on this frame.
+			} else if p.sweet != nil {
 				p.dormant = false
 				p.wakeErr = nil
 			} else if p.dormant {
 				w.wakePane(p)
 			}
 			var el ui.Element
-			if p.sweet != nil {
+			if p.worktreePending.Load() {
+				// The pane is already on screen; say why its program has not
+				// started yet instead of showing an empty card.
+				el = ui.Text(c, locales.WorktreeCreating()).Fill().TextAlign(ui.Center).
+					TextColor(tk.MutedForeground)
+			} else if p.sweet != nil {
 				// A native Sweet App pane: its conversation and composer are
 				// drawn by Gexi's own views, not a terminal grid.
 				el = w.sweetAppView(c, tk, p)
