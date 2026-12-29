@@ -6734,6 +6734,66 @@ func (msgs Messages) ResourceProcess() string {
 	return Catalog.Format(msgs.locale, "resourceProcess", nil)
 }
 
+// ResourceItem says "Name"
+// in the language the app shows.
+func ResourceItem() string {
+	return Catalog.Say("resourceItem", nil)
+}
+
+// ResourceItem says "Name"
+// in the language of msgs.
+func (msgs Messages) ResourceItem() string {
+	return Catalog.Format(msgs.locale, "resourceItem", nil)
+}
+
+// ResourceType says "Type"
+// in the language the app shows.
+func ResourceType() string {
+	return Catalog.Say("resourceType", nil)
+}
+
+// ResourceType says "Type"
+// in the language of msgs.
+func (msgs Messages) ResourceType() string {
+	return Catalog.Format(msgs.locale, "resourceType", nil)
+}
+
+// ResourceGexiApp says "GEXI app"
+// in the language the app shows.
+func ResourceGexiApp() string {
+	return Catalog.Say("resourceGexiApp", nil)
+}
+
+// ResourceGexiApp says "GEXI app"
+// in the language of msgs.
+func (msgs Messages) ResourceGexiApp() string {
+	return Catalog.Format(msgs.locale, "resourceGexiApp", nil)
+}
+
+// ResourceAppTag says "APP"
+// in the language the app shows.
+func ResourceAppTag() string {
+	return Catalog.Say("resourceAppTag", nil)
+}
+
+// ResourceAppTag says "APP"
+// in the language of msgs.
+func (msgs Messages) ResourceAppTag() string {
+	return Catalog.Format(msgs.locale, "resourceAppTag", nil)
+}
+
+// ResourceCLITag says "CLI"
+// in the language the app shows.
+func ResourceCLITag() string {
+	return Catalog.Say("resourceCLITag", nil)
+}
+
+// ResourceCLITag says "CLI"
+// in the language of msgs.
+func (msgs Messages) ResourceCLITag() string {
+	return Catalog.Format(msgs.locale, "resourceCLITag", nil)
+}
+
 // ResourceMemory says "Memory"
 // in the language the app shows.
 func ResourceMemory() string {
@@ -6744,6 +6804,18 @@ func ResourceMemory() string {
 // in the language of msgs.
 func (msgs Messages) ResourceMemory() string {
 	return Catalog.Format(msgs.locale, "resourceMemory", nil)
+}
+
+// ResourceMemoryTip says "The bar is the row's share of total memory."
+// in the language the app shows.
+func ResourceMemoryTip() string {
+	return Catalog.Say("resourceMemoryTip", nil)
+}
+
+// ResourceMemoryTip says "The bar is the row's share of total memory."
+// in the language of msgs.
+func (msgs Messages) ResourceMemoryTip() string {
+	return Catalog.Format(msgs.locale, "resourceMemoryTip", nil)
 }
 
 // ResourceCPU says "CPU"

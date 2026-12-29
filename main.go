@@ -22,7 +22,7 @@ import (
 var updateIcon []byte
 
 // Version is what ping and info report.
-const Version = "0.0.281"
+const Version = "0.0.282"
 
 func main() {
 	// Archives of hidden panes belong to a run; start clean.

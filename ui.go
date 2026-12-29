@@ -2083,6 +2083,7 @@ func (w *workspace) chromeView() {
 		if accent := ui.Untrack(func() style.Color { return c.Preferences().Accent }); accent.A != 0 {
 			t.Accent = accent
 		}
+		// TODO(mygo 1.0): ui.Themed takes a signal in 1.0, not a pointer: keep t in a *ui.Signal and pass it
 		ui.Themed(&t).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			w.view()
 		})

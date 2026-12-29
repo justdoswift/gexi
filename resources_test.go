@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +83,13 @@ func TestResourceMeterAttributesTreesAndDelta(t *testing.T) {
 	}
 	if m.panes[1].title != "Terminal" || m.panes[1].memoryBytes != 4000*1024 || m.panes[1].cpu != 0 || m.panes[1].procs != 1 {
 		t.Errorf("terminal 2 = %+v (a blank title takes Terminal, an idle process adds no CPU)", m.panes[1])
+	}
+	// The flat ledger keeps every pane in sidebar order in one list.
+	if len(m.items) != 2 || m.items[0].title != "claude" || m.items[1].title != "Terminal" {
+		t.Fatalf("items = %+v, want claude then Terminal", m.items)
+	}
+	if m.items[0].sweet || m.items[1].sweet {
+		t.Errorf("terminal panes must not be marked as Sweet App: %+v", m.items)
 	}
 	// GEXI keeps itself and its helper, not the shells under it or another app.
 	if m.gexi.memoryBytes != 50000*1024 || math.Abs(m.gexi.cpu-125) > 1e-6 || m.gexi.procs != 2 {
@@ -189,16 +197,35 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 		locales.ResourceUsage(),
 		locales.ResourceLive(),
 		locales.ResourceTotal(), "287", "MB", "16.2%",
-		locales.ResourceProcess(), locales.ResourceMemory(), locales.ResourceCPU(),
+		locales.ResourceItem(), locales.ResourceType(), locales.ResourceMemory(), locales.ResourceCPU(),
+		locales.ResourceGexiApp(), locales.ResourceAppTag(),
 		"GEXI", "86.0 MB", "1.2%",
-		locales.ResourceTerminals(), "1", "201 MB", "15.0%",
+		locales.ResourceCLITag(), "201 MB", "15.0%",
 		"claude",
-		locales.ResourceNote(),
-		locales.ResourceReclaim(),
 	} {
 		if !tester.HasText(want) {
 			t.Errorf("popover does not show %q; texts = %q", want, tester.Texts())
 		}
+	}
+	// The footer note is gone; reclaim is an icon button left of the live
+	// indicator, named by its tooltip/label.
+	if tester.HasText(locales.ResourceNote()) {
+		t.Errorf("popover still shows the footer note; texts = %q", tester.Texts())
+	}
+	reclaim, ok := tester.Find(locales.ResourceReclaim())
+	if !ok {
+		t.Fatalf("reclaim icon button is not drawn; texts = %q", tester.Texts())
+	}
+	live, ok := tester.Find(locales.ResourceLive())
+	if !ok {
+		t.Fatalf("live indicator is not drawn; texts = %q", tester.Texts())
+	}
+	if reclaim.X+reclaim.W > live.X+0.5 {
+		t.Errorf("reclaim button x=%.1f..%.1f is not left of live x=%.1f..%.1f", reclaim.X, reclaim.X+reclaim.W, live.X, live.X+live.W)
+	}
+	// A pane is a single flat row, so its reading is printed once.
+	if n := strings.Count(strings.Join(tester.Texts(), "\n"), "201 MB"); n != 1 {
+		t.Errorf("single-pane reading appears %d times, want 1: %q", n, tester.Texts())
 	}
 }
 

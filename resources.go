@@ -57,6 +57,8 @@ type resourceRow struct {
 	kernel string
 	// agent is the pane's agent product name (Sweet, sweet-bolt).
 	agent string
+	// sweet marks a Sweet App pane rather than a terminal shell.
+	sweet bool
 }
 
 // resourceMeter is one reading of the popover: the app itself, every live
@@ -68,6 +70,9 @@ type resourceMeter struct {
 	gexi       resourceRow
 	panes      []resourceRow
 	sweetPanes []resourceRow
+	// items lists every pane in sidebar order, terminals and Sweet App
+	// panes together, so the popover can draw one flat list.
+	items []resourceRow
 
 	termMemory  int64
 	termCPU     float64
@@ -172,7 +177,9 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 			if title == "" {
 				title = locales.NewSweetApp()
 			}
-			m.sweetPanes = append(m.sweetPanes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel, agent: root.agent})
+			row := resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel, agent: root.agent, sweet: true}
+			m.sweetPanes = append(m.sweetPanes, row)
+			m.items = append(m.items, row)
 			m.sweetMemory += memory
 			m.sweetCPU += cpu
 			continue
@@ -180,7 +187,9 @@ func buildResourceMeter(procs []resourceProc, prevCPU map[int]float64, elapsed t
 		if title == "" {
 			title = "Terminal"
 		}
-		m.panes = append(m.panes, resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel, agent: root.agent})
+		row := resourceRow{title: title, memoryBytes: memory, cpu: cpu, procs: n, kernel: kernel, agent: root.agent}
+		m.panes = append(m.panes, row)
+		m.items = append(m.items, row)
 		m.termMemory += memory
 		m.termCPU += cpu
 	}
