@@ -1546,7 +1546,6 @@ func (p *pane) headerWidth(measured float32) float32 {
 func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 	c := ui.Current()
 	bar := c.TitleBar()
-	underChrome := leading && w.settings.SidebarCollapsed
 	card := w.settings.PaneStyle == paneComfortable
 
 	hover := ui.NewSignal(false)
@@ -1629,7 +1628,7 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 		col.Children(func() {
 			// Headers are always there: hiding them would leave the collapsed
 			// sidebar toggle over bare terminal content.
-			w.paneHeader(tk, p, underChrome, bar, hover, dragging, focused)
+			w.paneHeader(tk, p, leading, bar, hover, dragging, focused)
 			// A native Sweet App pane is never a dormant terminal: clear any
 			// stale flag and let sweetAppView start its Pi RPC on this frame.
 			if p.sweet != nil {
@@ -1759,9 +1758,14 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 // take a button away in the middle of a press — mygo clicks what it pressed
 // only while that element is still there — so a click on the way out of a
 // pane was sometimes lost to a title change or a poll.
-func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Reader[ui.TitleBar], hover, dragging *ui.Signal[bool], focused func() bool) {
+func (w *workspace) paneHeader(tk tokens, p *pane, leading bool, bar ui.Reader[ui.TitleBar], hover, dragging *ui.Signal[bool], focused func() bool) {
 	left := func() float32 {
-		if underChrome {
+		// Follows the sidebar's state through the revision: the pane view is
+		// not remade when the sidebar folds, so a bool captured at build time
+		// would keep the header clear of traffic lights that no longer matter,
+		// or under them when it folds.
+		w.revision().Get()
+		if leading && w.settings.SidebarCollapsed {
 			return bar.Get().Left + 6 + iconSize + 8
 		}
 		return panePadX
@@ -1771,7 +1775,10 @@ func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Read
 	if liquid() {
 		headerBg = style.Transparent
 	}
-	header := lit(ui.Row().Style(style.Height(headerH), style.Dynamic(func() style.Attr { return style.Padding(headerH-headerHeight, 6, 0, left()) }), style.Background(headerBg), style.Overflow(style.ClipY)).DragWindow(), tk)
+	// The line sits centered in the band: a 4pt bottom padding leaves the
+	// content 4pt shorter than the band, so the 32pt line's center lands on
+	// the traffic lights' and the sidebar toggle's (28pt), not below them.
+	header := lit(ui.Row().Style(style.Height(headerH), style.Dynamic(func() style.Attr { return style.Padding(headerH-headerHeight, 6, 4, left()) }), style.Background(headerBg), style.Overflow(style.ClipY)).DragWindow(), tk)
 	// The pane's name is renamed from anywhere on its header bar, not only
 	// the few points the title itself covers.
 	if p.remote == nil {
