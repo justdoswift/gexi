@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestResourceRatiosClampToScale(t *testing.T) {
 	if got := resourceMemoryRatio(50, 100); got != 0.5 {
@@ -23,7 +26,7 @@ func TestResourceRatiosClampToScale(t *testing.T) {
 	if got := resourceCPURatio(34); got != 0.34 {
 		t.Errorf("resourceCPURatio(34) = %v, want 0.34", got)
 	}
-	for _, p := range []float64{-1, 0, 1e-9} {
+	for _, p := range []float64{-1, 0, 1e-9, math.NaN()} {
 		if got := resourceCPURatio(p); got < 0 || got > 1 {
 			t.Errorf("resourceCPURatio(%v) = %v, want a ratio within [0,1]", p, got)
 		}

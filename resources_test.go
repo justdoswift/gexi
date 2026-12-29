@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,7 +190,7 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 		locales.ResourceUsage(),
 		locales.ResourceLive(),
 		locales.ResourceTotal(), "287", "MB", "16.2%",
-		locales.ResourceProcess(), locales.ResourceMemory(), locales.ResourceCPU(),
+		locales.ResourceItem(), locales.ResourceMemory(), locales.ResourceCPU(),
 		"GEXI", "86.0 MB", "1.2%",
 		locales.ResourceTerminals(), "1", "201 MB", "15.0%",
 		"claude",
@@ -199,6 +200,11 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 		if !tester.HasText(want) {
 			t.Errorf("popover does not show %q; texts = %q", want, tester.Texts())
 		}
+	}
+	// A group with a single pane shows its reading once, on the pane row:
+	// the caption carries only the group name and count.
+	if n := strings.Count(strings.Join(tester.Texts(), "\n"), "201 MB"); n != 1 {
+		t.Errorf("single-pane reading appears %d times, want 1: %q", n, tester.Texts())
 	}
 }
 
