@@ -457,16 +457,7 @@ func (w *workspace) settingsTabRow(tk tokens, i int) {
 		style.Height(sidebarRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8),
 		style.Gap(8), style.Radius(sidebarRowRadius()), style.Justify(style.Start), style.Align(style.Center),
 	).Label(settingsTabs[i].title()).Role(ui.RoleTab).AccessSelected(selected).OnHover(hover.Set)
-	if liquid() {
-		// The row's wash is the system's glass, as a session row's is; it
-		// arrives under the pointer and goes with it.
-		row = row.MaterialFunc(func() ui.Material {
-			if !hover.Get() {
-				return nil
-			}
-			return noticeGlass(tk)
-		})
-	} else {
+	if !liquid() {
 		row = row.Style(style.Hover(style.Background(tk.Active)))
 	}
 	pick := func() {
@@ -481,6 +472,19 @@ func (w *workspace) settingsTabRow(tk tokens, i int) {
 		w.invalidateSettings()
 	}
 	row.OnClick(pick).Children(func() {
+		if liquid() {
+			// The row's wash is the system's glass, as a session row's is;
+			// it arrives under the pointer and goes with it. Mount it only
+			// while hovered: the framework removes a native glass with its
+			// element, while a MaterialFunc returning nil leaves the view
+			// behind and every row the pointer crossed keeps its capsule.
+			ui.Show(hover.Get, func() {
+				ui.Box().Style(
+					style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+					style.Radius(sidebarRowRadius()),
+				).Material(noticeGlass(tk)).IgnoreInput(true)
+			})
+		}
 		// The mark follows the row's ink, so the chosen page's symbol reads
 		// as bright as its name.
 		ui.Image(func() ui.ImageSource {

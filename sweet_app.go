@@ -4550,15 +4550,18 @@ func (w *workspace) sweetAppModelButton(tk tokens, a *sweetApp, accent s.Color) 
 		}
 		return s.Of(s.Background(s.Transparent))
 	}))
-	if glassChrome() && liquid() {
-		mbtn = mbtn.MaterialFunc(func() ui.Material {
-			if a.modelOpenSig.Get() {
-				return noticeGlass(tk)
-			}
-			return nil
-		})
-	}
 	mbtn.Children(func() {
+		if glassChrome() && liquid() {
+			// As on the settings rail: mount the native glass while the
+			// picker is open, and let disposing the node remove it when
+			// the picker closes.
+			ui.Show(a.modelOpenSig.Get, func() {
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+					s.Radius(8),
+				).Material(noticeGlass(tk)).IgnoreInput(true)
+			})
+		}
 		ui.Dynamic(func() {
 			w.revision().Get()
 			open := a.modelOpenSig.Get()
