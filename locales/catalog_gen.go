@@ -6234,6 +6234,46 @@ func (msgs Messages) SweetAppModels() string {
 	return Catalog.Format(msgs.locale, "sweetAppModels", nil)
 }
 
+// SweetAppInfo says "Version info"
+// in the language the app shows.
+func SweetAppInfo() string { return In(i18n.Locale()).SweetAppInfo() }
+
+// SweetAppInfo says "Version info"
+// in the language of msgs.
+func (msgs Messages) SweetAppInfo() string {
+	return Catalog.Format(msgs.locale, "sweetAppInfo", nil)
+}
+
+// SweetAppInfoTitle says "Sweet"
+// in the language the app shows.
+func SweetAppInfoTitle() string { return In(i18n.Locale()).SweetAppInfoTitle() }
+
+// SweetAppInfoTitle says "Sweet"
+// in the language of msgs.
+func (msgs Messages) SweetAppInfoTitle() string {
+	return Catalog.Format(msgs.locale, "sweetAppInfoTitle", nil)
+}
+
+// SweetAppInfoVersion says "Version"
+// in the language the app shows.
+func SweetAppInfoVersion() string { return In(i18n.Locale()).SweetAppInfoVersion() }
+
+// SweetAppInfoVersion says "Version"
+// in the language of msgs.
+func (msgs Messages) SweetAppInfoVersion() string {
+	return Catalog.Format(msgs.locale, "sweetAppInfoVersion", nil)
+}
+
+// SweetAppInfoAgent says "Agent"
+// in the language the app shows.
+func SweetAppInfoAgent() string { return In(i18n.Locale()).SweetAppInfoAgent() }
+
+// SweetAppInfoAgent says "Agent"
+// in the language of msgs.
+func (msgs Messages) SweetAppInfoAgent() string {
+	return Catalog.Format(msgs.locale, "sweetAppInfoAgent", nil)
+}
+
 // SweetAppNoModels says "No models available"
 // in the language the app shows.
 func SweetAppNoModels() string { return In(i18n.Locale()).SweetAppNoModels() }
