@@ -5622,6 +5622,26 @@ func (msgs Messages) ResourceProcess() string {
 	return Catalog.Format(msgs.locale, "resourceProcess", nil)
 }
 
+// ResourceItem says "Name"
+// in the language the app shows.
+func ResourceItem() string { return In(i18n.Locale()).ResourceItem() }
+
+// ResourceItem says "Name"
+// in the language of msgs.
+func (msgs Messages) ResourceItem() string {
+	return Catalog.Format(msgs.locale, "resourceItem", nil)
+}
+
+// ResourceGexiApp says "GEXI app"
+// in the language the app shows.
+func ResourceGexiApp() string { return In(i18n.Locale()).ResourceGexiApp() }
+
+// ResourceGexiApp says "GEXI app"
+// in the language of msgs.
+func (msgs Messages) ResourceGexiApp() string {
+	return Catalog.Format(msgs.locale, "resourceGexiApp", nil)
+}
+
 // ResourceMemory says "Memory"
 // in the language the app shows.
 func ResourceMemory() string { return In(i18n.Locale()).ResourceMemory() }
@@ -5630,6 +5650,16 @@ func ResourceMemory() string { return In(i18n.Locale()).ResourceMemory() }
 // in the language of msgs.
 func (msgs Messages) ResourceMemory() string {
 	return Catalog.Format(msgs.locale, "resourceMemory", nil)
+}
+
+// ResourceMemoryTip says "The bar is the row's share of total memory."
+// in the language the app shows.
+func ResourceMemoryTip() string { return In(i18n.Locale()).ResourceMemoryTip() }
+
+// ResourceMemoryTip says "The bar is the row's share of total memory."
+// in the language of msgs.
+func (msgs Messages) ResourceMemoryTip() string {
+	return Catalog.Format(msgs.locale, "resourceMemoryTip", nil)
 }
 
 // ResourceCPU says "CPU"
