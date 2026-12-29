@@ -126,15 +126,19 @@ func (w *workspace) view() {
 	}
 	// A toast asked for after the view was made still shows: the request
 	// is state like any other.
-	w.live(func() {
-		if w.pendingToast != "" {
-			if w.pendingToastAction != "" && w.pendingAction != nil {
-				c.ToastAction(w.pendingToast, w.pendingToastAction, w.pendingAction)
-			} else {
-				c.Toast(w.pendingToast)
-			}
-			w.pendingToast, w.pendingToastAction, w.pendingAction = "", "", nil
+	ui.Watch(func() string {
+		w.revision().Get()
+		return w.pendingToast
+	}, func(msg, _ string) {
+		if msg == "" {
+			return
 		}
+		if w.pendingToastAction != "" && w.pendingAction != nil {
+			c.ToastAction(msg, w.pendingToastAction, w.pendingAction)
+		} else {
+			c.Toast(msg)
+		}
+		w.pendingToast, w.pendingToastAction, w.pendingAction = "", "", nil
 	})
 	tk := w.tokens()
 	w.trackAppearance(tk)
