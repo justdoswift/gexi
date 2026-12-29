@@ -18,7 +18,7 @@ func TestSweetAppInputUsesSystemFont(t *testing.T) {
 		p.sweet.draft = draft
 		w.FocusedPane = p.ID
 		p.sweet.wantFocus = true
-		tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+		tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 		tester.Frame()
 		caret, ok := tester.TextCaret()
 		if !ok {
@@ -53,7 +53,7 @@ func TestSweetAppModelPickerThinkingRowFrozenBottom(t *testing.T) {
 			a.models = append(a.models, sweetModel{ID: "m" + string(rune('0'+i/10)) + string(rune('0'+i%10)), Name: "Model " + string(rune('0'+i/10)) + string(rune('0'+i%10)), Provider: "prov"})
 		}
 		w.FocusedPane = p.ID
-		tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+		tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 		tester.SetVibrancy(liquidOn)
 		tester.Frame()
 		tester.Frame()

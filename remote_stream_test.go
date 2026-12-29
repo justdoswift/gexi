@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -265,8 +266,8 @@ func TestRemoteMirrorKeepsHostGrid(t *testing.T) {
 	// Draw it in a card far smaller than the host's screen. A view would
 	// normally resize the screen to its own grid; the mirror must keep the
 	// host's 100x30 so both windows hold the same lines.
-	tester := ui.NewTester(func(c *ui.Context) {
-		terminal.View(c, p.term).Width(320).Height(180)
+	tester := ui.NewTester(func() {
+		terminal.View(p.term).Style(style.Width(320), style.Height(180))
 	}, 320, 180)
 	tester.Frame()
 	tester.Advance(200 * time.Millisecond)

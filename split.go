@@ -1,5 +1,7 @@
 package main
 
+import "github.com/egoist/mygo/ui"
+
 // splitNode mirrors gexi's binary split tree: leaves are panes, every
 // split keeps its axis and ratio so layout survives edits.
 type splitNode struct {
@@ -7,6 +9,12 @@ type splitNode struct {
 	axis          axis
 	ratio         float32 // percent the first side takes, 0–100
 	first, second *splitNode
+
+	// anim draws the compact-comfortable share as it moves, and sig is the
+	// same ratio in the shape a compact split takes so the pointer can drag
+	// it. Both are made the first time the node is drawn.
+	anim *ui.Animated
+	sig  *ui.Signal[float32]
 }
 
 type axis int

@@ -174,7 +174,7 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 
 	// A reading as the sampler would post it: the open popover draws the app,
 	// each terminal, the terminal subtotal and the total with their values.
-	w.resOpen = true
+	w.resOpen.Set(true)
 	w.resRunning = true // the test renders a given reading; no sampler is started
 	w.resSample = resourceMeter{
 		gexi:        resourceRow{title: "GEXI", memoryBytes: 86 << 20, cpu: 1.2, procs: 1},
@@ -213,7 +213,7 @@ func TestResourcePopoverEmptyAndFailedStates(t *testing.T) {
 	}
 	tester := ui.NewTester(w.chromeView, 760, 500)
 	tester.SetLocale("en")
-	w.resOpen = true
+	w.resOpen.Set(true)
 	w.resRunning = true
 	w.resSample = resourceMeter{gexi: resourceRow{title: "GEXI", memoryBytes: 86 << 20}}
 	tester.Frame()

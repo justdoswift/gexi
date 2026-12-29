@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,14 +39,14 @@ func sessionDropAt(y, h float32) sessionDrop {
 	return sessionDropAfter
 }
 
-// sessionDropAtRow reads where a dragged session would go over row as the
-// pointer sits on it, or nowhere when the row holds that session already.
-func sessionDropAtRow(row ui.Element, s *session) sessionDrop {
-	v, ok := ui.DragOver[sessionMoved](row)
-	if !ok || v.Session == s {
+// sessionDropAtRow reads where a dragged session at (window coordinates, as
+// Element.OnDragMove and Element.OnDrop report it) would go over row, or
+// nowhere when the row holds that session already.
+func sessionDropAtRow(row ui.Element, at ui.Point, moved sessionMoved, s *session) sessionDrop {
+	if moved.Session == nil || moved.Session == s {
 		return sessionDropNone
 	}
-	_, y, ok := row.PointerPosition()
+	_, y, ok := row.WindowToLocal(at.X, at.Y)
 	if !ok {
 		return sessionDropNone
 	}
@@ -55,7 +56,7 @@ func sessionDropAtRow(row ui.Element, s *session) sessionDrop {
 // sessionDropLine draws where a dragged session would sit: over the row for a
 // drop before it, under it for a drop after it. It takes no input, so the row
 // under it stays the drop target.
-func sessionDropLine(c *ui.Context, place sessionDrop, h float32) {
+func sessionDropLine(place sessionDrop, h float32) {
 	if place == sessionDropNone {
 		return
 	}
@@ -63,10 +64,8 @@ func sessionDropLine(c *ui.Context, place sessionDrop, h float32) {
 	if place == sessionDropAfter {
 		top = h + 2
 	}
-	ui.Box(c).Absolute().Left(4).Right(4).Top(top).Height(2).
-		Background(dropAccent).IgnoreInput(true)
-	ui.Box(c).Absolute().Left(0).Top(top - 3).Width(8).Height(8).Radius(4).
-		Background(dropAccent).IgnoreInput(true)
+	ui.Box().Style(style.Position(style.Absolute), style.Left(4), style.Right(4), style.Top(top), style.Height(2), style.Background(dropAccent)).IgnoreInput(true)
+	ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(top-3), style.Width(8), style.Height(8), style.Radius(4), style.Background(dropAccent)).IgnoreInput(true)
 }
 
 // moveSession puts a dragged session into to's rows, before or after the

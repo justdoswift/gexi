@@ -21,9 +21,10 @@ func TestSweetAppPaneHeaderShowsWorktreeControl(t *testing.T) {
 	p.Worktree = &paneWorktree{Path: dir, Branch: "kez", Base: "main", GitHub: true, shipHead: "abc"}
 	p.sweet.started = true
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.paneView(c, tk, p, false)
+		w.paneView(tk, p, false)
 	}, 900, 760)
 	for i := 0; i < 3; i++ {
 		tester.Frame()
@@ -128,7 +129,7 @@ func TestSweetAppComposerHeaderKeepsWorktreeControlInPaneHeader(t *testing.T) {
 	a.started = true
 	a.model = "Input Header Model"
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	if _, ok := tester.Find("WD"); ok {
 		t.Fatalf("WD worktree control was placed inside the input card: %q", tester.Texts())

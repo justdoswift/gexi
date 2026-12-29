@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/permissionflow"
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // TestPermissionsPageListsWhatTheAppNeeds: the page must offer the three
@@ -40,7 +40,7 @@ func TestPermissionsPageListsWhatTheAppNeeds(t *testing.T) {
 // TestPermissionStatusText: every status reads as something, and a failed
 // check says why instead of showing a stale answer.
 func TestPermissionStatusText(t *testing.T) {
-	tk := defaultTokens(false, ui.RGB(0x0a, 0x84, 0xff))
+	tk := defaultTokens(false, s.RGB(0x0a, 0x84, 0xff))
 	row := &permRow{perm: permissionflow.ScreenRecording}
 	for _, st := range []permissionflow.Status{
 		permissionflow.Unknown,

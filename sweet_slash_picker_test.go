@@ -22,7 +22,7 @@ func newSweetSlashTester(t *testing.T) (*workspace, *sweetApp, *ui.Tester) {
 		{Name: "skill-beta", Description: "Beta skill"},
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	tester.Frame()
 	return w, a, tester
@@ -144,7 +144,7 @@ func TestSweetSlashPickerKeepsSelectionInView(t *testing.T) {
 		a.slashExtra = append(a.slashExtra, sweetSlashCommand{Name: fmt.Sprintf("skill-%02d", i)})
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	tester.Frame()
 	tester.Type("/skill")

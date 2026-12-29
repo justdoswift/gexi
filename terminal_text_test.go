@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -55,10 +56,9 @@ func TestTerminalGridCJKRunsKeepTwoCellWidth(t *testing.T) {
 	if spacing < 0 {
 		spacing = 0
 	}
-	font := ui.Font{Family: "monospace", Size: 16, Weight: 400, Features: "kern=0"}
+	font := style.Of(style.Font("monospace"), style.FontSize(16), style.FontWeight(400), style.FontFeatures("kern=0"))
 	shape := func(s string) float32 {
-		w, _ := ui.ShapeText(s, font, 0).Size()
-		return w
+		return ui.ShapeText(s, font, 0).Width
 	}
 	for _, run := range []string{"我先确认", "仓库", "应用"} {
 		n := float32(len([]rune(run)))

@@ -4,6 +4,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,9 +43,9 @@ func terminalGridFor(family string, size float32, weight int, italic bool) termi
 	if v, ok := terminalGridCache.Load(key); ok {
 		return v.(terminalGridMetrics)
 	}
-	font := ui.Font{Family: family, Size: size, Weight: weight, Italic: italic, Features: "kern=0"}
-	cell, _ := ui.ShapeText("0", font, 0).Size()
-	han, _ := ui.ShapeText("中", font, 0).Size()
+	font := style.Of(style.Font(family), style.FontSize(size), style.FontWeight(weight), style.Italic(italic), style.FontFeatures("kern=0"))
+	cell := ui.ShapeText("0", font, 0).Width
+	han := ui.ShapeText("中", font, 0).Width
 	m := terminalGridMetrics{key: key, cell: cell, room: 2 * cell, han: han}
 	terminalGridCache.Store(key, m)
 	return m

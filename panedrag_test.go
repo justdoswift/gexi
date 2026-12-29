@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -70,20 +71,25 @@ func TestPaneDropPlaceAt(t *testing.T) {
 func TestPaneDropReadsThePointer(t *testing.T) {
 	source := &pane{ID: "a"}
 	target := &pane{ID: "b"}
-	over, at := paneDropNone, paneDropNone
+	over, atPlace := paneDropNone, paneDropNone
 	dropped := 0
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Padding(20).Gap(10).Children(func() {
-			ui.Box(c).Size(80, 60).Label("source").Drag(paneMoved{Pane: source})
-			paneEl := ui.Box(c).Size(200, 120).Label("target")
-			if v, ok := ui.DragOver[paneMoved](paneEl); ok {
-				over = dropPlaceOf(paneEl, v.Pane, target)
-			}
-			if v, ok := ui.Drop[paneMoved](paneEl); ok {
+	tt := ui.NewTester(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(10)).Children(func() {
+			ui.Box().Style(style.Width(80), style.Height(60)).Label("source").Drag(paneMoved{Pane: source})
+			paneEl := ui.Box().Style(style.Width(200), style.Height(120)).Label("target")
+			paneEl.OnDragMove(func(v paneMoved, at ui.Point) {
+				over = dropPlaceOf(paneEl, at, v.Pane, target)
+			})
+			paneEl.OnDragOver(func(v paneMoved, in bool) {
+				if !in {
+					over = paneDropNone
+				}
+			})
+			paneEl.OnDrop(func(v paneMoved, at ui.Point) {
 				dropped++
-				at = dropPlaceOf(paneEl, v.Pane, target)
-			}
+				atPlace = dropPlaceOf(paneEl, at, v.Pane, target)
+			})
 		})
 	}, 400, 300)
 
@@ -95,25 +101,25 @@ func TestPaneDropReadsThePointer(t *testing.T) {
 	if !ok {
 		t.Fatal("no target")
 	}
-	tt.Press(src.X+10, src.Y+10)
-	tt.Move(dst.X+dst.W-20, dst.Y+dst.H/2)
+	tt.Press(ui.Point{X: src.X + 10, Y: src.Y + 10}, 0)
+	tt.MoveTo(ui.Point{X: dst.X + dst.W - 20, Y: dst.Y + dst.H/2})
 	if over != paneDropRight {
 		t.Errorf("over the right edge: %v", over)
 	}
-	tt.Release(dst.X+dst.W-20, dst.Y+dst.H/2)
-	if dropped != 1 || at != paneDropRight {
-		t.Errorf("dropped %d times at %v", dropped, at)
+	tt.Release(ui.Point{X: dst.X + dst.W - 20, Y: dst.Y + dst.H/2})
+	if dropped != 1 || atPlace != paneDropRight {
+		t.Errorf("dropped %d times at %v", dropped, atPlace)
 	}
 
 	// A drop in the middle swaps, and reads the same side while over it.
-	tt.Press(src.X+10, src.Y+10)
-	tt.Move(dst.X+dst.W/2, dst.Y+dst.H/2)
+	tt.Press(ui.Point{X: src.X + 10, Y: src.Y + 10}, 0)
+	tt.MoveTo(ui.Point{X: dst.X + dst.W/2, Y: dst.Y + dst.H/2})
 	if over != paneDropCenter {
 		t.Errorf("over the middle: %v", over)
 	}
-	tt.Release(dst.X+dst.W/2, dst.Y+dst.H/2)
-	if dropped != 2 || at != paneDropCenter {
-		t.Errorf("dropped %d times at %v", dropped, at)
+	tt.Release(ui.Point{X: dst.X + dst.W/2, Y: dst.Y + dst.H/2})
+	if dropped != 2 || atPlace != paneDropCenter {
+		t.Errorf("dropped %d times at %v", dropped, atPlace)
 	}
 }
 
@@ -121,9 +127,9 @@ func TestPaneDropReadsThePointer(t *testing.T) {
 // that side, and the pane under it stays the drop target.
 func TestPaneDropHintCoversItsSide(t *testing.T) {
 	build := func(place paneDropPlace) *ui.Tester {
-		return ui.NewTester(func(c *ui.Context) {
-			root := ui.Box(c).Size(400, 300).Label("root")
-			root.Children(func() { paneDropHint(c, place, false) })
+		return ui.NewTester(func() {
+			root := ui.Box().Style(style.Width(400), style.Height(300)).Label("root")
+			root.Children(func() { paneDropHint(place, false) })
 		}, 400, 300)
 	}
 	find := func(place paneDropPlace, label string) (ui.Rect, bool) {
@@ -149,11 +155,10 @@ func TestPaneDropHintCoversItsSide(t *testing.T) {
 // The hint's border follows the card's rounded corner instead of cutting
 // across it, and stays square on the edge it would split along.
 func TestPaneDropHintFollowsTheCardCorner(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			card := ui.Box(c).Size(160, 120).Radius(16).Clip().
-				Background(ui.RGB(0xff, 0xff, 0xff)).Border(1, ui.RGB(0xe5, 0xe5, 0xe5))
-			card.Children(func() { paneDropHint(c, paneDropLeft, true) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20)).Children(func() {
+			card := ui.Box().Style(style.Width(160), style.Height(120), style.Radius(16), style.Overflow(style.Clip), style.Background(style.RGB(0xff, 0xff, 0xff)), style.BorderWidth(1), style.BorderColor(style.RGB(0xe5, 0xe5, 0xe5)))
+			card.Children(func() { paneDropHint(paneDropLeft, true) })
 		})
 	}, 200, 150)
 	img := tt.Image()

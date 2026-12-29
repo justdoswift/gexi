@@ -42,9 +42,10 @@ func TestSweetAppAutoCompactionShowsLiveStateAndNotice(t *testing.T) {
 		t.Fatal("a compacting Sweet App pane is not marked working")
 	}
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.sweetAppView(c, tk, p)
+		w.sweetAppView(tk, p)
 	}, 760, 640)
 	tester.Frame()
 	if !tester.HasText("91%") || !tester.HasText(strings.TrimRight(locales.SweetAppCompacting(), "…. ")) {
@@ -71,9 +72,10 @@ func TestSweetAppAutoCompactionShowsLiveStateAndNotice(t *testing.T) {
 		t.Fatalf("restored compaction notice = %+v", restored.sweet.msgs)
 	}
 	restored.sweet.started = true
-	tester = ui.NewTester(func(c *ui.Context) {
+	tester = ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.sweetAppView(c, tk, restored)
+		w.sweetAppView(tk, restored)
 	}, 760, 640)
 	tester.Frame()
 	if !tester.HasText(want) || !tester.HasText(sweetMessageTime(restored.sweet.msgs[1].At)) {

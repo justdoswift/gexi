@@ -33,7 +33,7 @@ func TestSweetAppTranscriptChunksLongAssistant(t *testing.T) {
 		{Agent: agentSweet, Text: b.String(), At: msgAt, Elapsed: 3 * time.Second},
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	tester.Frame()
 	if !tester.HasText("第 9 节") {

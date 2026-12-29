@@ -3,13 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111113">
+<meta name="theme-color" content="#f7f7f5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>gexi</title>
+<link rel="stylesheet" href="tone.css">
 <link rel="stylesheet" href="remote.css">
+<script>
+  (() => {
+    try {
+      const saved = localStorage.getItem('gexi.theme');
+      const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    } catch (_) {}
+  })();
+</script>
 </head>
-<body>
+<body class="tone-app">
 <main id="app"></main>
 <script src="remote.js"></script>
 </body>

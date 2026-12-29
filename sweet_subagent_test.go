@@ -211,9 +211,10 @@ func TestRenderSweetAppSubagentPanel(t *testing.T) {
 			RecentOutput: []string{"正在检查互斥锁顺序"},
 		}},
 	}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.sweetAppView(c, tk, p)
+		w.sweetAppView(tk, p)
 	}, 760, 640)
 	tester.Frame()
 	for _, want := range []string{

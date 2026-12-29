@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -11,10 +12,11 @@ import (
 func renderPublishChip(t *testing.T, p *pane) *ui.Tester {
 	t.Helper()
 	w := &workspace{}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, p)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, p)
 		})
 	}
 	tester := ui.NewTester(view, 220, 180)
@@ -35,7 +37,7 @@ func TestPublishChipDisabledWhenMerged(t *testing.T) {
 	if !ok {
 		t.Fatal("the publish chip is not drawn")
 	}
-	tester.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tester.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tester.Frame()
 	if p.Worktree.busy != "" {
 		t.Fatalf("a merged publish chip started %q", p.Worktree.busy)

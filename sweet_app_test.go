@@ -38,9 +38,10 @@ func TestRenderSweetAppPane(t *testing.T) {
 	a.contextWindow = 200000
 	a.draft = "帮我把测试也补上"
 
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.sweetAppView(c, tk, p)
+		w.sweetAppView(tk, p)
 	}
 	tester := ui.NewTester(view, 760, 640)
 	tester.Frame()
@@ -76,9 +77,10 @@ func TestSweetAppWelcomeState(t *testing.T) {
 	p := &pane{ID: "sweet-p2", initialDir: t.TempDir(), ws: w}
 	p.sweet = newSweetApp(w, p)
 	p.sweet.started = true
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		w.sweetAppView(c, tk, p)
+		w.sweetAppView(tk, p)
 	}, 760, 640)
 	tester.Frame()
 	for _, want := range []string{

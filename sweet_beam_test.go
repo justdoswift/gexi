@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,10 +19,11 @@ func TestSweetAppComposerHasNoWorkingBeam(t *testing.T) {
 	a.started = true
 	a.busy = true
 
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Children(func() {
-			w.sweetAppComposer(c, tk, a, p, w, sweetAppReadingSize, sweetAppReadingFont)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			w.sweetAppComposer(tk, a, p, w, sweetAppReadingSize, sweetAppReadingFont)
 		})
 	}
 	tester := ui.NewTester(view, 760, 360)

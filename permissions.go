@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/permissionflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -35,28 +36,28 @@ func permissionsAsk() []permissionflow.Permission {
 }
 
 // permissionsPage is Settings › Permissions.
-func (w *workspace) permissionsPage(c *ui.Context, tk tokens) {
+func (w *workspace) permissionsPage(tk tokens) {
 	w.ensurePermissionRows()
 
-	ui.Row(c).FillWidth().Padding(2, 2, 4, 2).Children(func() {
-		ui.Spacer(c)
-		outlineButtonHint(c, tk, locales.PermissionsRecheck(), locales.PermissionsIntro(), func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 2, 4, 2)).Children(func() {
+		ui.Spacer()
+		outlineButtonHint(tk, locales.PermissionsRecheck(), locales.PermissionsIntro(), func() {
 			w.refreshPermissions(true)
 		})
 	})
 
-	settingsCard(c, tk, func() {
+	settingsCard(tk, func() {
 		for i, row := range w.permRows {
 			if i > 0 {
-				cardDivider(c, tk)
+				cardDivider(tk)
 			}
-			w.permissionRowView(c, tk, row)
+			w.permissionRowView(tk, row)
 		}
 	})
 
 }
 
-func (w *workspace) permissionRowView(c *ui.Context, tk tokens, row *permRow) {
+func (w *workspace) permissionRowView(tk tokens, row *permRow) {
 	status, color := permissionStatusText(tk, row)
 	hint := permissionDetail(row.perm)
 	if row.perm == permissionflow.ScreenRecording {
@@ -68,18 +69,17 @@ func (w *workspace) permissionRowView(c *ui.Context, tk tokens, row *permRow) {
 			}
 		}
 	}
-	r := ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center)
+	r := ui.Row().Style(s.Padding(10, 16, 10, 16), s.Gap(12), s.Align(s.Center))
 	if hint != "" {
 		r = r.Tooltip(hint)
 	}
 	r.Children(func() {
-		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, permissionTitle(row.perm)).FontSize(13).TextColor(tk.Foreground).SingleLine()
-			ui.Text(c, status).FontSize(11).TextColor(color).SingleLine()
+		ui.Row().Style(s.Grow(1), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(permissionTitle(row.perm)).Style(s.FontSize(13), s.TextColor(tk.Foreground), s.SingleLine(true))
+			ui.Text(status).Style(s.FontSize(11), s.TextColor(color), s.SingleLine(true))
 		})
 		if row.busy {
-			ui.Text(c, locales.PermissionsWorking()).FontSize(11).
-				TextColor(tk.MutedForeground)
+			ui.Text(locales.PermissionsWorking()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground))
 			return
 		}
 		if row.status == permissionflow.Granted {
@@ -87,12 +87,12 @@ func (w *workspace) permissionRowView(c *ui.Context, tk tokens, row *permRow) {
 		}
 		if permissionHasPrompt(row.perm) {
 			p := row.perm
-			outlineButton(c, tk, locales.PermissionsRequest(), func() {
+			outlineButton(tk, locales.PermissionsRequest(), func() {
 				w.askPermission(p)
 			})
 		}
 		p := row.perm
-		outlineButton(c, tk, locales.PermissionsGuide(), func() {
+		outlineButton(tk, locales.PermissionsGuide(), func() {
 			w.guidePermission(p)
 		})
 	})
@@ -128,7 +128,7 @@ func permissionDetail(p permissionflow.Permission) string {
 	return ""
 }
 
-func permissionStatusText(tk tokens, row *permRow) (string, ui.Color) {
+func permissionStatusText(tk tokens, row *permRow) (string, s.Color) {
 	if row.err != nil {
 		return locales.PermissionsFailed(row.err.Error()), tk.Danger
 	}

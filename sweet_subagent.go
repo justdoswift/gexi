@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/justdoswift/gexi/locales"
 )
@@ -358,7 +359,7 @@ func sweetSubagentStatusLabel(status string) string {
 	}
 }
 
-func sweetSubagentStatusColor(status string, tk tokens) ui.Color {
+func sweetSubagentStatusColor(status string, tk tokens) s.Color {
 	switch status {
 	case "failed":
 		return systemDanger(tk)
@@ -470,42 +471,45 @@ func sweetSubagentHasActive(a *sweetApp) bool {
 	return false
 }
 
-func (w *workspace) sweetAppSubagentPanel(c *ui.Context, tk tokens, a *sweetApp, accent ui.Color) {
-	panel := ui.Column(c.Key("sweet-subagent-panel")).FillWidth().Gap(8).Padding(0, 0, 12, 0).Margin(0, 0, 4, 0).
-		BorderWidth(0, 0, 1, 0).BorderColor(tk.Foreground.Alpha(0.08))
-	panel = panel.Transition(ui.ElementTransition{
-		Duration: 220 * time.Millisecond,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{Collapse: true},
-		Exit:     &ui.Motion{Collapse: true},
-	})
+func (w *workspace) sweetAppSubagentPanel(tk tokens, a *sweetApp, accent s.Color) {
+	// TODO(mygo 1.0): .BorderColor(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	panel := ui.Column().Key("sweet-subagent-panel").Style(s.Width(s.Fill), s.Gap(8), s.Padding(0, 0, 12, 0), s.Margin(0, 0, 4, 0), s.BorderColor(tk.Foreground.Alpha(0.08)), s.BorderWidth(0, 0, 1, 0))
+	panel = panel.Style(
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true}),
+		s.Enter(s.Collapse(true)),
+		s.Exit(s.Collapse(true)),
+	)
 	panel.Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for ci := range a.subagentCalls {
 			call := &a.subagentCalls[ci]
 			for i := range call.Children {
 				child := &call.Children[i]
 				status := sweetSubagentStatusKey(child, call)
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, sweetSubagentName(child)).FontSize(12.5).FontWeight(500).
-							TextColor(tk.Foreground).SingleLine().Shrink(1)
-						ui.Text(c, sweetSubagentStatusLabel(status)).FontSize(11).
-							TextColor(sweetSubagentStatusColor(status, tk)).SingleLine()
-						ui.Spacer(c)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(sweetSubagentName(child)).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
+						// TODO(mygo 1.0): .TextColor(sweetSubagentStatusColor(status, tk)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(sweetSubagentStatusLabel(status)).Style(s.FontSize(11), s.TextColor(sweetSubagentStatusColor(status, tk)), s.SingleLine(true))
+						ui.Spacer()
 						if meta := sweetSubagentMeta(child, call); meta != "" {
-							ui.Text(c, meta).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(meta).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 						}
 					})
 					if task := sweetClipText(child.Task, 180); task != "" {
-						ui.Text(c, task).FontSize(11.5).TextColor(tk.MutedForeground).SingleLine()
+						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(task).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					}
 					if len(child.RecentTools) > 0 {
-						ui.Text(c, locales.SweetAppSubagentRecentTools()+": "+strings.Join(child.RecentTools, " · ")).
-							FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(locales.SweetAppSubagentRecentTools()+": "+strings.Join(child.RecentTools, " · ")).
+							Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					}
 					if label, text := sweetSubagentDetail(child); text != "" {
-						ui.Text(c, label+": "+sweetClipText(text, 280)).FontSize(11.5).
-							TextColor(tk.Foreground).LineHeight(1.35)
+						// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(label+": "+sweetClipText(text, 280)).Style(s.FontSize(11.5), s.TextColor(tk.Foreground), s.LineHeight(1.35))
 					}
 				})
 			}

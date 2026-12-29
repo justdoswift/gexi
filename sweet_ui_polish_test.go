@@ -44,7 +44,7 @@ func TestSweetAppUserImageFitsNarrowBubble(t *testing.T) {
 		Images: []sweetMessageImage{{Path: path, Name: "red.png"}}, At: time.Now()}}
 	w.FocusedPane = p.ID
 	const width = 340
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, width, 700)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, width, 700)
 	tester.Frame()
 	im := tester.Image()
 	minX, maxX := width, -1
@@ -79,7 +79,7 @@ func TestSweetAppSendStopButtonSwitches(t *testing.T) {
 	a.rpc = &piClient{}
 	a.draft = "hello"
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	if _, ok := tester.Find(locales.SweetAppSend()); !ok {
 		t.Fatal("send button not shown with a draft")
@@ -107,7 +107,7 @@ func TestSweetAppChecklistInProgressShimmers(t *testing.T) {
 	p.sweet.checklist = []sweetChecklistItem{{Text: "执行步骤", Status: "in_progress"}}
 	p.sweet.checklistOpen = false
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	p.sweet.checklistOpen = true
 	tester.Frame()

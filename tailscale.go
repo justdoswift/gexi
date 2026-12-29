@@ -9,6 +9,7 @@ import (
 
 	"tailscale.com/ipn/ipnstate"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -251,28 +252,26 @@ func (w *workspace) tailnetNameFor(addr string) string {
 // tailnetRow is one line in the This Mac card: whether the app is on the
 // tailnet, the address it answers at there, and the one action left — sign
 // in, while nobody has.
-func (w *workspace) tailnetRow(c *ui.Context, tk tokens) {
+func (w *workspace) tailnetRow(tk tokens) {
 	snap := tailnetSnapshotOf(w.tailnet)
 	state, on := w.tailnetState()
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
+	ui.Row().Style(s.Padding(10, 16, 10, 16), s.Gap(12), s.Align(s.Center)).
 		Tooltip(locales.SettingsRemoteTailnetDetail()).Children(func() {
 		dot := tk.Waiting
 		if on {
 			dot = tk.Working
 		}
-		ui.Box(c).Width(6).Height(6).Radius(3).Background(dot).
-			Shrink(0).Margin(5, 0, 0, 0)
-		ui.Text(c, locales.SettingsTailnet()).FontSize(13).TextColor(tk.Foreground).SingleLine()
-		ui.Text(c, state).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
+		ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dot), s.NoShrink(true), s.Margin(5, 0, 0, 0))
+		ui.Text(locales.SettingsTailnet()).Style(s.FontSize(13), s.TextColor(tk.Foreground), s.SingleLine(true))
+		ui.Text(state).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		if snap.IP != "" {
-			ui.Text(c, snap.IP).Font("SF Mono, Menlo, monospace").FontSize(11).
-				TextColor(tk.MutedForeground).SingleLine()
+			ui.Text(snap.IP).Style(s.Font("SF Mono, Menlo, monospace"), s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if w.tailnetBusy {
-			ui.Spinner(c).FontSize(11).TextColor(tk.MutedForeground)
+			ui.Spinner().Style(s.FontSize(11), s.TextColor(tk.MutedForeground))
 		} else if !on && snap.State != "Starting" {
-			outlineButton(c, tk, locales.SettingsTailnetSignIn(), func() {
+			outlineButton(tk, locales.SettingsTailnetSignIn(), func() {
 				w.tailnetLogin()
 			})
 		}

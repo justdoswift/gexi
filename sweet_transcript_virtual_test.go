@@ -23,7 +23,7 @@ func TestSweetAppTranscriptVirtualizesLongHistory(t *testing.T) {
 		a.msgs = append(a.msgs, paneMessage{Agent: agentSweet, Text: fmt.Sprintf("回答 %d：%s", i, strings.Repeat("内容。", 20)), At: time.Now().Add(-time.Duration(i) * time.Minute)})
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	if !tester.HasText("回答 59") {
 		t.Fatal("last message not shown")

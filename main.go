@@ -3,6 +3,9 @@ package main
 import (
 	_ "embed"
 	"log"
+	"runtime"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -48,13 +51,19 @@ func main() {
 	updater.SetAutomaticChecks(true)
 	// The published manifest carries every version's notes; read it through
 	// a source that keeps only the versions after this one, so updating
-	// across several releases shows what each of them changed.
-	mygo.Updater.SetSource(updateNotesSource{manifestURL: updateManifestURL})
+	// across several releases shows what each of them changed. The source
+	// also knows the beta channel: a pre-release is never the latest
+	// release, so its manifest is found by its tag.
+	mygo.Updater.SetSource(updateNotesSource{manifestURL: updateManifestURL, atomURL: updateAtomURL})
 
 	w := newWorkspace()
 	w.agentThemeFile = agentThemeFilePath()
 	w.sweetSettingsFile = sweetSettingsFilePath()
 	w.syncAgentThemeFile()
+
+	// A user who chose the beta channel sees its pre-releases, which a
+	// stable-only check never offers. The choice lives in the settings, so
+	// the channel is the one they left.
 
 	// The check for updates runs on its own; when it finds a version, the
 	// sidebar grows a button beside the remote Macs that opens its window.
@@ -242,14 +251,20 @@ func mainMenu(w *workspace) *mygo.Menu {
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "Gexi", Submenu: []*mygo.MenuItem{
-			{Role: mygo.RoleAbout},
+			// The system's about panel, with what the app is built on beside
+			// its version: a beta is reported with what it runs, and which
+			// mygo and Go built it says which of them to look at.
+			{Label: "About Gexi", Click: func(*mygo.MenuItem, *mygo.Window) { showAbout() }},
 			updater.MenuItem(),
 			mygo.Separator(),
 			{Role: mygo.RoleHide},
 			{Role: mygo.RoleHideOthers},
 			{Role: mygo.RoleUnhide},
 			mygo.Separator(),
-			{Role: mygo.RoleQuit},
+			// Quit asks twice: a stray ⌘Q while a session is working would
+			// otherwise end every agent at once, and the window hides rather
+			// than closes, so nothing looks like a quit until it happens.
+			{Label: locales.ShortcutQuit(), Accelerator: "CmdOrCtrl+Q", Click: func(*mygo.MenuItem, *mygo.Window) { w.requestQuit() }},
 		}},
 		{Label: locales.MenuFile(), Submenu: []*mygo.MenuItem{
 			{Label: locales.MenuNewSession(), Accelerator: "CmdOrCtrl+T", Click: newSession},
@@ -261,8 +276,10 @@ func mainMenu(w *workspace) *mygo.Menu {
 					w.requestCloseByUser(p)
 				}
 			}},
-			mygo.Separator(),
-			{Role: mygo.RoleClose},
+			// No Close Window item: it answers to ⌘W too, and a menu with
+			// two ⌘W items leaves one of them dead and the other to the
+			// order AppKit happens to search in. ⌘W closes the pane here,
+			// as it does in the terminal apps gexi sits beside.
 		}},
 		{Role: mygo.RoleEditMenu},
 		{Label: locales.MenuView(), Submenu: []*mygo.MenuItem{
@@ -326,4 +343,41 @@ func languageMenu(w *workspace) []*mygo.MenuItem {
 		item("English", "en"),
 		item("简体中文", "zh-Hans"),
 	}
+}
+
+// showAbout opens the system's about panel with the versions the app runs
+// on: its own, and the mygo and Go that built it.
+func showAbout() {
+	mygo.App.ShowAboutPanel(mygo.AboutPanelOptions{
+		ApplicationName:    "Gexi",
+		ApplicationVersion: Version,
+		Credits:            locales.AboutEngine(mygoVersion(), goVersion()),
+	})
+}
+
+// mygoVersion is the mygo the app was built with, read from the build's own
+// dependency list: "v1.0.0-beta.13", or "" when the build kept no such list.
+func mygoVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, dep := range info.Deps {
+		if dep.Path == "github.com/egoist/mygo" {
+			return strings.TrimPrefix(dep.Version, "v")
+		}
+	}
+	return ""
+}
+
+// goVersion is the Go toolchain that built the app, as "1.27.4".
+func goVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "GOVERSION" && s.Value != "" {
+				return strings.TrimPrefix(s.Value, "go")
+			}
+		}
+	}
+	return strings.TrimPrefix(runtime.Version(), "go")
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -233,6 +234,11 @@ var settingsTabs = []struct {
 	{"sliders", locales.SettingsAdvanced},
 }
 
+// settingsGlass is the look the settings window is made in. The Liquid Glass
+// switch turns it over, and the window is made again in the other look, as it
+// was when the view ran every frame; opening the window keeps it current.
+var settingsGlass = ui.NewSignal(false)
+
 // openSettings shows the settings window, or focuses it when it is open.
 func (w *workspace) openSettings() {
 	// The checkouts on disk change outside this window, so each open reads
@@ -247,6 +253,9 @@ func (w *workspace) openSettings() {
 	if w.settingsWin != nil {
 		w.settingsWin.Show()
 		w.settingsWin.Focus()
+		// The page follows the app's revision, so a window focused again is
+		// built again with what changed while it was in the background.
+		w.invalidateSettings()
 		return
 	}
 	w.settingsWin = mygo.NewWindow(mygo.WindowOptions{
@@ -267,7 +276,11 @@ func (w *workspace) openSettings() {
 		BackgroundColor: w.mainBackground(),
 		Content:         ui.View(w.settingsView),
 	})
-	w.settingsWin.OnShow(func() { w.settingsWin.Invalidate() })
+	w.settingsWin.OnShow(func() {
+		// The page follows the app's revision, so a window shown again is
+		// built again with what changed while it was closed.
+		w.invalidate()
+	})
 	w.settingsWin.OnClosed(func() {
 		w.settingsWin = nil
 		w.settingsShown = false
@@ -278,84 +291,118 @@ func (w *workspace) openSettings() {
 	})
 }
 
-func (w *workspace) settingsView(c *ui.Context) {
-	tk := w.tokens(c)
+func (w *workspace) settingsView() {
+	// The frame is made again as the theme changes, so the window's paper and
+	// ink are the appearance it is in, and as the glass is turned over, so the
+	// rail is drawn in the other look; everything else follows the app's own
+	// revision, through the parts that read it.
+	ui.Dynamic(func() {
+		ui.Current().Theme()
+		settingsGlass.Get()
+		w.settingsFrame()
+	})
+}
+
+// boundText returns fn's text, read again whenever the app's state changed.
+func (w *workspace) boundText(fn func() string) func() string {
+	return func() string {
+		w.revision().Get()
+		return fn()
+	}
+}
+
+// boundBool returns fn's answer for a binding that has to follow the app.
+func (w *workspace) boundBool(fn func() bool) func() bool {
+	return func() bool {
+		w.revision().Get()
+		return fn()
+	}
+}
+
+// settingsFrame is the window in one theme: the rail, the form's paper, and
+// the page the rail chose.
+func (w *workspace) settingsFrame() {
+	tk := w.tokens()
 	// The rail leaves the window's material bare, as the main window's
 	// sidebar does; the form's column is the theme's paper, opaque, so its
 	// rows keep their contrast over the glass.
-	root := ui.Row(c).Fill()
-	if !liquid(c) {
-		root = root.Background(tk.Background)
+	attrs := []style.Attr{style.Width(style.Fill), style.Height(style.Fill)}
+	if !liquid() {
+		attrs = append(attrs, style.Background(tk.Background))
 	}
 	// The page fades and grows in as the window comes up, as the dialogs on
-	// the main window do: the first frame places it a touch small, and the
-	// frame after lets it settle into the window.
-	pose := ui.Pose{}
-	if !w.settingsShown {
-		w.settingsShown = true
-		pose = ui.Pose{Fade: 1, Scale: 0.985}
-		c.After(time.Millisecond)
-	}
-	root = root.AnimatePose(pose, ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut})
-	root.Children(func() {
-		w.settingsSidebar(c, tk)
+	// the main window do: it settles into the window from a touch small
+	// rather than appearing there outright.
+	attrs = append(attrs,
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: sidebarMotion, Ease: ui.EaseOut}, Pose: true}),
+		style.Enter(style.Scale(0.985)),
+	)
+	ui.Row().Style(attrs...).Children(func() {
+		w.settingsSidebar(tk)
 		// The form's paper meets the rail at a hairline, as System Settings'
 		// sidebar does, so the two surfaces read as two panes of one window.
 		// On dark Liquid Glass the form is its own sheet of native glass,
 		// matching the pane cards of the main window.
-		form := ui.Column(c).Fill()
-		if liquid(c) && tk.Dark {
+		form := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.BorderColor(tk.Border), style.BorderWidth(0, 1, 0, 0))
+		if liquid() && tk.Dark {
 			form = form.Material(paneGlass(tk))
 		} else {
-			form = form.Background(tk.Background)
+			form = form.Style(style.Background(tk.Background))
 		}
-		form = form.BorderWidth(0, 1, 0, 0).BorderColor(tk.Border)
 		form.Children(func() {
 			// The band above the form drags the window, so the whole top of
 			// the window moves it, not only the sidebar.
-			ui.Row(c).Height(headerHeight).DragWindow()
-			ui.Scroll(c).Fill().Children(func() {
-				ui.Column(c).FillWidth().Padding(20, 28, 32, 28).Gap(16).Children(func() {
-					ui.Text(c, settingsTabs[w.settingsTab].title()).FontSize(17).
-						FontWeight(600).TextColor(tk.Foreground)
-					// A page replaces the last one with a short crossfade, as
-					// the canvas swaps sessions, instead of in one frame.
-					page := ui.Column(c).Key(w.settingsTab).FillWidth().Gap(16).
-						Transition(ui.ElementTransition{
-							Duration: settingsTabMotion,
-							Ease:     ui.EaseOut,
-							Enter:    &ui.Motion{Opacity: 0},
-							Exit:     &ui.Motion{Opacity: 0},
-							Colors:   true,
-						})
-					page.Children(func() { w.settingsPage(c, tk) })
+			ui.Row().Style(style.Height(headerHeight)).DragWindow()
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(20, 28, 32, 28), style.Gap(16)).Children(func() {
+					ui.Text(w.boundText(func() string { return settingsTabs[w.settingsTab].title() })).
+						Style(style.FontSize(17), style.FontWeight(600), style.TextColor(tk.Foreground))
+					w.settingsPageSlot(tk)
 				})
 			})
 		})
 	})
 }
 
+// settingsPageSlot is the chosen page, made anew as the rail's choice
+// changes: a page replaces the last one with a short crossfade, as the canvas
+// swaps sessions, instead of in one frame. It is apart from the rest of the
+// frame so that a page is not made again by every change the app reports.
+func (w *workspace) settingsPageSlot(tk tokens) {
+	tab := ui.NewSignal(w.settingsTab)
+	followSignal(w, tab, func() int { return w.settingsTab })
+	ui.DynamicOn(tab.Get, func(int) {
+		page := ui.Column().Style(
+			style.Width(style.Fill), style.Gap(16),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: settingsTabMotion, Ease: ui.EaseOut}, Colors: true}),
+			style.Enter(style.Opacity(0)),
+			style.Exit(style.Opacity(0)),
+		)
+		page.Children(func() { w.settingsPage(tk) })
+	})
+}
+
 // settingsSidebar is the window's left rail: the pages above, the config
 // file's door below.
-func (w *workspace) settingsSidebar(c *ui.Context, tk tokens) {
-	side := ui.Column(c).Width(196).FillHeight().Padding(0, 10, 10, 10)
-	if !liquid(c) {
-		side = side.Background(tk.Muted)
+func (w *workspace) settingsSidebar(tk tokens) {
+	side := ui.Column().Style(style.Width(196), style.Height(style.Fill), style.Padding(0, 10, 10, 10))
+	if !liquid() {
+		side = side.Style(style.Background(tk.Muted))
 	} else if tk.Dark {
-		side = side.LinearGradient(darkSideGradient(tk))
+		side = side.Style(ui.GradientFill(darkSideGradient(tk)))
 	}
 	side.Children(func() {
-		ui.Row(c).Height(headerHeight).DragWindow()
+		ui.Row().Style(style.Height(headerHeight)).DragWindow()
 		// One tab stop for the pages: Tab enters the list, the arrows move
 		// between the pages, and Enter opens the one it is on.
-		ui.Column(c).FillWidth().Gap(1).FocusGroup(ui.Vertical).Children(func() {
-			w.settingsTabCapsule(c, tk)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(1)).FocusGroup(ui.Vertical).Children(func() {
+			w.settingsTabCapsule(tk)
 			for i := range settingsTabs {
-				w.settingsTabRow(c, tk, i)
+				w.settingsTabRow(tk, i)
 			}
 		})
-		ui.Spacer(c)
-		w.sidebarAction(c, tk, locales.SettingsOpenConfig(), func() { openPath(settingsPath()) })
+		ui.Spacer()
+		w.sidebarAction(tk, locales.SettingsOpenConfig(), func() { openPath(settingsPath()) })
 	})
 }
 
@@ -363,12 +410,14 @@ func (w *workspace) settingsSidebar(c *ui.Context, tk tokens) {
 // between the rows, as a segmented control's thumb does. Each row used to
 // paint its own, so the selection jumped a slot while the app's segmented
 // controls slid.
-func (w *workspace) settingsTabCapsule(c *ui.Context, tk tokens) {
+func (w *workspace) settingsTabCapsule(tk tokens) {
 	const pitch = sidebarRowHeight + 1 // the list's gap
-	cap := ui.Box(c).Absolute().Left(0).Right(0).Height(sidebarRowHeight).
-		Radius(sidebarRowRadius()).ZIndex(-1)
-	top := float32(w.settingsTab) * pitch
-	cap = cap.Top(cap.Animate("settingsTab", top, settingsTabMotion))
+	// The capsule follows the rail's choice, sliding from the row it was on
+	// to the one chosen.
+	top := ui.AnimateTo(func() float32 {
+		w.revision().Get()
+		return float32(w.settingsTab) * pitch
+	}, ui.Animation{Duration: settingsTabMotion, Ease: ui.EaseOut})
 	// The capsule is a box with nothing in it, and the system's material over
 	// an empty box samples nothing: it drew as a neutral grey rather than the
 	// warm paper a chosen row wears. It takes that paper's own recipe instead,
@@ -377,29 +426,48 @@ func (w *workspace) settingsTabCapsule(c *ui.Context, tk tokens) {
 	if tk.Dark {
 		fill = tk.Foreground.Alpha(0.10)
 	}
-	cap = lit(lifted(cap.Background(fill), tk), tk)
+	cap := ui.Box().Style(
+		style.Position(style.Absolute), style.Left(0), style.Right(0),
+		style.Top(func() style.Length { return style.Px(top.Get()) }),
+		style.Height(sidebarRowHeight), style.Radius(sidebarRowRadius()), style.ZIndex(-1),
+		style.Background(fill),
+	)
+	lit(lifted(cap, tk), tk)
 }
 
-func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
-	selected := w.settingsTab == i
-	color := tk.MutedForeground
+func (w *workspace) settingsTabRow(tk tokens, i int) {
 	// The tab is the main sidebar's row: a 32pt capsule, so the rail's
 	// chosen page reads as the same kind of control as a chosen session.
 	// Its surface is the capsule above the rows, so this one only says the
 	// page is chosen; the pointer's wash would paint over that capsule.
-	row := ui.ButtonBase(c).Height(sidebarRowHeight).FillWidth().Padding(0, 8, 0, 8).Gap(8).
-		Radius(sidebarRowRadius()).Justify(ui.Start).AlignItems(ui.Center).
-		Label(settingsTabs[i].title()).Role(ui.RoleTab).AccessSelected(selected)
-	switch {
-	case selected:
-		color = tk.Foreground
-	case row.Hovered():
-		color = tk.Foreground
-		if liquid(c) {
-			row = rowSkin(row, c, tk)
-		} else {
-			row = row.Background(tk.Active)
+	selected := func() bool {
+		w.revision().Get()
+		return w.settingsTab == i
+	}
+	hover := ui.NewSignal(false)
+	// 400 rather than 300: the pages are 13pt, and the weight that
+	// separated them from the content made them look faded instead.
+	tint := func() style.Color {
+		if selected() || hover.Get() {
+			return tk.Foreground
 		}
+		return tk.MutedForeground
+	}
+	row := ui.ButtonBase().Style(
+		style.Height(sidebarRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8),
+		style.Gap(8), style.Radius(sidebarRowRadius()), style.Justify(style.Start), style.Align(style.Center),
+	).Label(settingsTabs[i].title()).Role(ui.RoleTab).AccessSelected(selected).OnHover(hover.Set)
+	if liquid() {
+		// The row's wash is the system's glass, as a session row's is; it
+		// arrives under the pointer and goes with it.
+		row = row.MaterialFunc(func() ui.Material {
+			if !hover.Get() {
+				return nil
+			}
+			return noticeGlass(tk)
+		})
+	} else {
+		row = row.Style(style.Hover(style.Background(tk.Active)))
 	}
 	pick := func() {
 		if w.settingsTab == i {
@@ -413,121 +481,129 @@ func (w *workspace) settingsTabRow(c *ui.Context, tk tokens, i int) {
 		w.invalidateSettings()
 	}
 	row.OnClick(pick).Children(func() {
-		if src := iconSource(settingsTabs[i].icon, colorHex(color)); src != nil {
-			ui.Image(c, src).Width(15).Height(15)
-		}
-		// 400 rather than 300: the pages are 13pt, and the weight that
-		// separated them from the content made them look faded instead.
-		ui.Text(c, settingsTabs[i].title()).FontSize(13).FontWeight(400).
-			TextColor(color)
-		ui.Spacer(c)
+		// The mark follows the row's ink, so the chosen page's symbol reads
+		// as bright as its name.
+		ui.Image(func() ui.ImageSource {
+			return iconSource(settingsTabs[i].icon, colorHex(tint()))
+		}).Style(style.Width(15), style.Height(15))
+		ui.Text(settingsTabs[i].title()).Style(style.FontSize(13), style.FontWeight(400), style.TextColor(tint))
+		ui.Spacer()
 	})
 }
 
 // sidebarAction is the quiet text button under the pages.
-func (w *workspace) sidebarAction(c *ui.Context, tk tokens, label string, action func()) {
-	color := tk.MutedForeground
-	el := ui.Row(c).Height(28).FillWidth().Padding(0, 8, 0, 8).
-		Radius(chromeRadius).Cursor(ui.CursorPointer)
-	if el.Hovered() {
-		color = tk.Foreground
-		el = controlWash(c, el, tk, 0.08, tk.Active)
-	}
+func (w *workspace) sidebarAction(tk tokens, label string, action func()) {
+	hover := ui.NewSignal(false)
+	el := ui.Row().Style(
+		style.Height(28), style.Width(style.Fill), style.Padding(0, 8, 0, 8),
+		style.Radius(chromeRadius), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(tk.Active)),
+	).OnHover(hover.Set)
 	el.OnClick(action).Children(func() {
-		ui.Text(c, label).FontSize(12).FontWeight(400).TextColor(color).OnClick(action)
+		ui.Text(label).Style(style.FontSize(12), style.FontWeight(400), style.TextColor(func() style.Color {
+			if hover.Get() {
+				return tk.Foreground
+			}
+			return tk.MutedForeground
+		})).OnClick(action)
 	})
 }
 
-func (w *workspace) settingsPage(c *ui.Context, tk tokens) {
+// settingsPage is the page the rail chose. The pages that read the app's
+// fields in plain Go make those parts anew as the app changes; the general
+// page keeps its font field mounted, since a field's caret does not survive
+// being made again.
+func (w *workspace) settingsPage(tk tokens) {
 	switch w.settingsTab {
 	case settingsAgents:
-		w.agentsPage(c, tk)
+		// TODO(mygo 1.0): agentsPage reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		w.agentsPage(tk)
 	case settingsThemes:
-		w.themesPage(c, tk)
+		w.themesPage(tk)
 	case settingsNotifications:
-		w.notificationsPage(c, tk)
+		w.notificationsPage(tk)
 	case settingsRemote:
-		w.remotePage(c, tk)
+		w.remotePage(tk)
 	case settingsPermissions:
-		w.permissionsPage(c, tk)
+		w.live(func() { w.permissionsPage(tk) })
 	case settingsKeyboard:
-		w.keyboardPage(c, tk)
+		w.keyboardPage(tk)
 	case settingsWorktrees:
-		w.worktreesPage(c, tk)
+		w.live(func() { w.worktreesPage(tk) })
 	case settingsArchive:
-		w.archiveSessionsPage(c, tk)
+		w.live(func() { w.archiveSessionsPage(tk) })
 	case settingsAdvanced:
-		w.advancedPage(c, tk)
+		w.advancedPage(tk)
 	default:
-		w.generalPage(c, tk)
+		w.generalPage(tk)
 	}
 }
 
-func (w *workspace) generalPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsGeneralSessions())
-	settingsCard(c, tk, func() {
-		w.settingRowView(c, tk, settingRow{
+func (w *workspace) generalPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsGeneralSessions())
+	settingsCard(tk, func() {
+		w.toggleRowView(tk, toggleRow{
 			title:  locales.SettingsRestoreScreen(),
 			detail: locales.SettingsRestoreScreenDetail(),
-			on:     w.settings.RestoreScreen,
+			on:     func() bool { return w.settings.RestoreScreen },
 			toggle: func() {
 				w.settings.RestoreScreen = !w.settings.RestoreScreen
 				w.settings.save()
 				w.scheduleSave()
 			},
 		})
-		cardDivider(c, tk)
-		w.idleSessionSleepRow(c, tk)
 	})
 
-	sectionLabel(c, tk, locales.SettingsGeneralInterface())
-	settingsCard(c, tk, func() {
-		w.paneStyleRow(c, tk)
-		cardDivider(c, tk)
-		w.appearanceRow(c, tk)
-		cardDivider(c, tk)
-		w.settingRowView(c, tk, settingRow{
+	sectionLabel(tk, locales.SettingsGeneralInterface())
+	settingsCard(tk, func() {
+		w.paneStyleRow(tk)
+		cardDivider(tk)
+		w.appearanceRow(tk)
+		cardDivider(tk)
+		w.toggleRowView(tk, toggleRow{
 			title:  locales.SettingsLiquidGlass(),
 			detail: locales.SettingsLiquidGlassDetail(),
-			on:     w.settings.SidebarMaterial,
+			on:     func() bool { return w.settings.SidebarMaterial },
 			toggle: func() {
 				w.settings.SidebarMaterial = !w.settings.SidebarMaterial
 				sidebarMaterial = w.settings.SidebarMaterial
+				// The window is made again in the look it was turned to.
+				settingsGlass.Set(sidebarMaterial)
 				w.settings.save()
 				w.updateChrome()
 				w.invalidate()
 				w.invalidateSettings()
 			},
 		})
-		cardDivider(c, tk)
-		w.settingRowView(c, tk, settingRow{
+		cardDivider(tk)
+		w.toggleRowView(tk, toggleRow{
 			title:  locales.SettingsShowSidebar(),
 			detail: locales.SettingsShowSidebarDetail(),
-			on:     !w.settings.SidebarCollapsed,
+			on:     func() bool { return !w.settings.SidebarCollapsed },
 			toggle: func() {
 				w.settings.SidebarCollapsed = !w.settings.SidebarCollapsed
 				w.settings.save()
 				w.invalidate()
 			},
 		})
-		cardDivider(c, tk)
-		w.languageRow(c, tk)
+		cardDivider(tk)
+		w.languageRow(tk)
 	})
 
-	sectionLabel(c, tk, locales.SettingsTerminal())
-	settingsCard(c, tk, func() {
-		w.terminalFontRow(c, tk)
-		cardDivider(c, tk)
-		w.terminalFontSizeRow(c, tk)
-		cardDivider(c, tk)
-		w.terminalScrollbackRow(c, tk)
+	sectionLabel(tk, locales.SettingsTerminal())
+	settingsCard(tk, func() {
+		w.terminalFontRow(tk)
+		cardDivider(tk)
+		w.terminalFontSizeRow(tk)
+		cardDivider(tk)
+		w.terminalScrollbackRow(tk)
 	})
 }
 
-func (w *workspace) notificationsPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsNotifications())
-	settingsCard(c, tk, func() {
-		w.settingRowView(c, tk, settingRow{
+func (w *workspace) notificationsPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsNotifications())
+	settingsCard(tk, func() {
+		w.settingRowView(tk, settingRow{
 			title:  locales.SettingsDesktopNotifications(),
 			detail: locales.SettingsDesktopNotificationsDetail(),
 			on:     w.settings.Notifications,
@@ -536,8 +612,8 @@ func (w *workspace) notificationsPage(c *ui.Context, tk tokens) {
 				w.settings.save()
 			},
 		})
-		cardDivider(c, tk)
-		w.settingActionView(c, tk,
+		cardDivider(tk)
+		w.settingActionView(tk,
 			locales.SettingsNotifyTest(),
 			locales.SettingsNotifyTestDetail(),
 			locales.SettingsSendTest(),
@@ -551,170 +627,179 @@ func (w *workspace) notificationsPage(c *ui.Context, tk tokens) {
 // tailnet is trusted by its node, so it needs no code and no address; the
 // code and the LAN address appear only when the tailnet cannot vouch for a
 // device, which is the phone case and the no-tailnet case.
-func (w *workspace) remotePage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsRemoteThisMac())
-	settingsCard(c, tk, func() {
-		// A listener that could not open is only the whole story when the
-		// tailnet is not serving either: with it up, the LAN port is one of
-		// two ways in, and a taken port is not "remote access is broken".
-		detail := locales.SettingsRemoteAllowDetail()
-		if w.remoteErr != "" {
-			if _, on := w.tailnetState(); !on {
-				detail = locales.SettingsRemoteFailed(w.remoteErr)
-			}
-		}
-		w.settingRowView(c, tk, settingRow{
-			title:  locales.SettingsRemoteAllow(),
-			detail: detail,
-			on:     w.settings.RemoteEnabled,
+func (w *workspace) remotePage(tk tokens) {
+	sectionLabel(tk, locales.SettingsRemoteThisMac())
+	settingsCard(tk, func() {
+		w.toggleRowView(tk, toggleRow{
+			title: locales.SettingsRemoteAllow(),
+			// A listener that could not open is only the whole story when
+			// the tailnet is not serving either: with it up, the LAN port is
+			// one of two ways in, and a taken port is not "remote access is
+			// broken".
+			detailFn: func() string {
+				w.revision().Get()
+				detail := locales.SettingsRemoteAllowDetail()
+				if w.remoteErr != "" {
+					if _, on := w.tailnetState(); !on {
+						detail = locales.SettingsRemoteFailed(w.remoteErr)
+					}
+				}
+				return detail
+			},
+			on:     func() bool { return w.settings.RemoteEnabled },
 			toggle: func() { w.setRemoteEnabled(!w.settings.RemoteEnabled) },
 		})
-		if !w.remoteServerNeeded() {
-			return
-		}
-		cardDivider(c, tk)
-		w.tailnetRow(c, tk)
-		// A tailnet that is up needs nothing else here. One that is not
-		// keeps the code and the LAN address folded behind a single row:
-		// the usual answer is "sign in", and the other two are the way in
-		// when the tailnet is not an option.
-		if _, on := w.tailnetState(); on {
-			return
-		}
-		cardDivider(c, tk)
-		w.remoteFallbackRow(c, tk)
-		if w.remoteFallback {
-			cardDivider(c, tk)
-			w.remoteCodeRow(c, tk)
-			cardDivider(c, tk)
-			w.remoteAddressRow(c, tk)
-		}
+		ui.Show(w.boundBool(w.remoteServerNeeded), func() {
+			cardDivider(tk)
+			w.live(func() { w.tailnetRow(tk) })
+			// A tailnet that is up needs nothing else here. One that is not
+			// keeps the code and the LAN address folded behind a single row:
+			// the usual answer is "sign in", and the other two are the way in
+			// when the tailnet is not an option.
+			ui.Show(w.boundBool(func() bool {
+				_, on := w.tailnetState()
+				return !on
+			}), func() {
+				cardDivider(tk)
+				w.remoteFallbackRow(tk)
+				ui.Show(w.boundBool(func() bool { return w.remoteFallback }), func() {
+					cardDivider(tk)
+					w.live(func() { w.remoteCodeRow(tk) })
+					cardDivider(tk)
+					w.live(func() { w.remoteAddressRow(tk) })
+				})
+			})
+		})
 	})
 
 	// One list of Macs: the tailnet's, the ones already paired, and the door
 	// to another one. Splitting them into three sections made the page read
 	// like a form when the answer is usually one row.
-	sectionLabel(c, tk, locales.SettingsRemoteHosts())
-	settingsCard(c, tk, func() {
-		peers := w.tailnetPeers()
-		pickable := make([]tailscalePeerHost, 0, len(peers))
-		for _, peer := range peers {
-			if !peer.Self {
-				pickable = append(pickable, peer)
-			}
-		}
-		added := map[string]bool{}
-		for _, host := range w.settings.RemoteHosts {
-			added[host.Address] = true
-		}
-		rows := 0
-		for _, peer := range pickable {
-			entry := peer
-			// A Mac already paired is listed once, under the hosts below:
-			// the tailnet list is what can be added, and a name that appears
-			// twice with two different buttons reads as two Macs.
-			if added[entry.Address] {
-				continue
-			}
-			if rows > 0 {
-				cardDivider(c, tk)
-			}
-			rows++
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, entry.Name).FontSize(13).TextColor(tk.Foreground).SingleLine()
-						if !entry.Online {
-							ui.Text(c, locales.SettingsTailnetOffline()).FontSize(10).
-								TextColor(tk.MutedForeground)
-						}
-					})
-					ui.Text(c, entry.Address).FontSize(11).
-						TextColor(tk.MutedForeground).SingleLine()
-				})
-				ui.Spacer(c)
-				outlineButton(c, tk, locales.SettingsTailnetAdd(), func() {
-					w.addTailnetHost(entry)
-				})
-			})
-		}
-		for _, entry := range w.settings.RemoteHosts {
-			host := entry
-			if rows > 0 {
-				cardDivider(c, tk)
-			}
-			rows++
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, host.Name).FontSize(13).TextColor(tk.Foreground)
-					ui.Text(c, remoteAddressLabel(host)).FontSize(11).TextColor(tk.MutedForeground)
-				})
-				ui.Spacer(c)
-				outlineButton(c, tk, locales.SettingsRemoteOpen(), func() {
-					w.openRemoteHost(host)
-				})
-				outlineButton(c, tk, locales.SettingsRemoteRemove(), func() {
-					w.removeRemoteHost(host.Address)
-					w.invalidateSettings()
-				})
-			})
-		}
-		if rows == 0 {
-			hint := ""
-			if state, on := w.tailnetState(); on {
-				hint = locales.SettingsTailnetEmpty()
-			} else {
-				hint = state
-			}
-			r := ui.Row(c).Padding(10, 16, 10, 16).AlignItems(ui.Center)
-			if hint != "" {
-				r = r.Tooltip(hint)
-			}
-			r.Children(func() {
-				ui.Text(c, locales.SettingsRemoteNoHosts()).FontSize(12).
-					TextColor(tk.MutedForeground).SingleLine()
-			})
-		}
-		// A click on a row that could not connect says why here: the row has
-		// no dialog of its own to report into.
-		if w.hostErr != "" && !w.hostOpen {
-			cardDivider(c, tk)
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Text(c, w.hostErr).FontSize(11).TextColor(tk.Waiting).SingleLine()
-			})
-		}
-		cardDivider(c, tk)
-		ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-			ui.Text(c, locales.SettingsRemoteAddHost()).FontSize(13).
-				TextColor(tk.Foreground)
-			ui.Spacer(c)
-			outlineButton(c, tk, locales.SettingsRemoteAdd(), func() { w.openHostDialog() })
+	sectionLabel(tk, locales.SettingsRemoteHosts())
+	settingsCard(tk, func() {
+		// The list follows the tailnet and the hosts the app holds.
+		w.live(func() { w.remoteHostRows(tk) })
+		cardDivider(tk)
+		ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
+			ui.Text(locales.SettingsRemoteAddHost()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			ui.Spacer()
+			outlineButton(tk, locales.SettingsRemoteAdd(), func() { w.openHostDialog() })
 		})
 	})
 
 	// Paired devices are what may reach this Mac: a Mac on the tailnet still
 	// needs one, so the list stays where it can be revoked.
-	if len(w.settings.RemoteDevices) > 0 {
-		sectionLabel(c, tk, locales.SettingsRemoteDevices())
-		settingsCard(c, tk, func() {
-			for i, device := range w.settings.RemoteDevices {
-				if i > 0 {
-					cardDivider(c, tk)
+	ui.Show(w.boundBool(func() bool { return len(w.settings.RemoteDevices) > 0 }), func() {
+		sectionLabel(tk, locales.SettingsRemoteDevices())
+		settingsCard(tk, func() {
+			w.live(func() {
+				for i, device := range w.settings.RemoteDevices {
+					if i > 0 {
+						cardDivider(tk)
+					}
+					id := device.ID
+					ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(12)).Children(func() {
+						ui.Column().Style(style.Gap(1)).Children(func() {
+							ui.Text(device.Name).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+							ui.Text(remotePairedLabel(device.PairedAt)).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+						})
+						ui.Spacer()
+						outlineButton(tk, locales.SettingsRemoteRemove(), func() {
+							w.removeRemoteDevice(id)
+							w.invalidateSettings()
+						})
+					})
 				}
-				id := device.ID
-				ui.Row(c).Padding(10, 16, 10, 16).Gap(12).Children(func() {
-					ui.Column(c).Gap(1).Children(func() {
-						ui.Text(c, device.Name).FontSize(13).TextColor(tk.Foreground)
-						ui.Text(c, remotePairedLabel(device.PairedAt)).FontSize(11).
-							TextColor(tk.MutedForeground)
-					})
-					ui.Spacer(c)
-					outlineButton(c, tk, locales.SettingsRemoteRemove(), func() {
-						w.removeRemoteDevice(id)
-						w.invalidateSettings()
-					})
+			})
+		})
+	})
+}
+
+// remoteHostRows is the Macs the hosts card lists: the ones the tailnet
+// offers that are not paired yet, the ones already paired, and the line that
+// says why the list is empty.
+func (w *workspace) remoteHostRows(tk tokens) {
+	peers := w.tailnetPeers()
+	pickable := make([]tailscalePeerHost, 0, len(peers))
+	for _, peer := range peers {
+		if !peer.Self {
+			pickable = append(pickable, peer)
+		}
+	}
+	added := map[string]bool{}
+	for _, host := range w.settings.RemoteHosts {
+		added[host.Address] = true
+	}
+	rows := 0
+	for _, peer := range pickable {
+		entry := peer
+		// A Mac already paired is listed once, under the hosts below: the
+		// tailnet list is what can be added, and a name that appears twice
+		// with two different buttons reads as two Macs.
+		if added[entry.Address] {
+			continue
+		}
+		if rows > 0 {
+			cardDivider(tk)
+		}
+		rows++
+		ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(12)).Children(func() {
+			ui.Column().Style(style.Gap(1)).Children(func() {
+				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					ui.Text(entry.Name).Style(style.FontSize(13), style.TextColor(tk.Foreground), style.SingleLine(true))
+					if !entry.Online {
+						ui.Text(locales.SettingsTailnetOffline()).Style(style.FontSize(10), style.TextColor(tk.MutedForeground))
+					}
 				})
-			}
+				ui.Text(entry.Address).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.SingleLine(true))
+			})
+			ui.Spacer()
+			outlineButton(tk, locales.SettingsTailnetAdd(), func() {
+				w.addTailnetHost(entry)
+			})
+		})
+	}
+	for _, entry := range w.settings.RemoteHosts {
+		host := entry
+		if rows > 0 {
+			cardDivider(tk)
+		}
+		rows++
+		ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(12)).Children(func() {
+			ui.Column().Style(style.Gap(1)).Children(func() {
+				ui.Text(host.Name).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+				ui.Text(remoteAddressLabel(host)).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+			})
+			ui.Spacer()
+			outlineButton(tk, locales.SettingsRemoteOpen(), func() {
+				w.openRemoteHost(host)
+			})
+			outlineButton(tk, locales.SettingsRemoteRemove(), func() {
+				w.removeRemoteHost(host.Address)
+				w.invalidateSettings()
+			})
+		})
+	}
+	if rows == 0 {
+		ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
+			ui.Column().Style(style.Gap(2), style.Width(style.Fill)).Children(func() {
+				ui.Text(locales.SettingsRemoteNoHosts()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
+				// Say which half is missing: no tailnet list, or a
+				// tailnet with no other Mac on it yet.
+				if state, on := w.tailnetState(); on {
+					ui.Text(locales.SettingsTailnetEmpty()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+				} else {
+					ui.Text(state).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+				}
+			})
+		})
+	}
+	// A click on a row that could not connect says why here: the row has
+	// no dialog of its own to report into.
+	if w.hostErr != "" && !w.hostOpen {
+		cardDivider(tk)
+		ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
+			ui.Text(w.hostErr).Style(style.FontSize(11), style.TextColor(tk.Waiting), style.SingleLine(true))
 		})
 	}
 }
@@ -722,22 +807,26 @@ func (w *workspace) remotePage(c *ui.Context, tk tokens) {
 // remoteCodeRow shows the six digits a client pairs with, or one button that
 // makes them: an expired code has nothing to show, so the row does not draw
 // dashes and an apology for them.
-func (w *workspace) remoteCodeRow(c *ui.Context, tk tokens) {
+func (w *workspace) remoteCodeRow(tk tokens) {
 	fresh := codeFresh(w.settings.RemoteCodeAt)
-	detail := locales.SettingsRemoteCodeDetail()
-	if fresh {
-		detail += " " + locales.SettingsRemoteCodeValid()
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
-		Tooltip(detail).Children(func() {
-		ui.Text(c, locales.SettingsRemoteCode()).FontSize(13).
-			TextColor(tk.Foreground)
-		ui.Spacer(c)
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(locales.SettingsRemoteCode()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			detail := locales.SettingsRemoteCodeDetail()
+			if fresh {
+				detail += " " + locales.SettingsRemoteCodeValid()
+			}
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+		})
+		ui.Spacer()
 		if fresh {
-			ui.Text(c, w.settings.RemoteCode).Font("SF Mono, Menlo, monospace").
-				FontSize(18).TextColor(tk.Foreground)
+			ui.Text(w.settings.RemoteCode).Style(style.Font("SF Mono, Menlo, monospace"), style.FontSize(18), style.TextColor(tk.Foreground))
+			outlineButton(tk, locales.SettingsRemoteRegenerate(), func() {
+				w.regenerateRemoteCode()
+			})
+			return
 		}
-		outlineButton(c, tk, locales.SettingsRemoteRegenerate(), func() {
+		outlineButton(tk, locales.SettingsRemoteRegenerate(), func() {
 			w.regenerateRemoteCode()
 		})
 	})
@@ -746,16 +835,21 @@ func (w *workspace) remoteCodeRow(c *ui.Context, tk tokens) {
 // remoteFallbackRow is the one line that opens the other way in: a code and
 // a LAN address, for a device the tailnet cannot vouch for. It is folded by
 // default so the page stays two rows on the usual path.
-func (w *workspace) remoteFallbackRow(c *ui.Context, tk tokens) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
-		Tooltip(locales.SettingsRemoteFallbackDetail()).Children(func() {
-		ui.Text(c, locales.SettingsRemoteFallback()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		label := locales.SettingsRemoteFallbackShow()
-		if w.remoteFallback {
-			label = locales.SettingsRemoteFallbackHide()
-		}
-		outlineButton(c, tk, label, func() {
+func (w *workspace) remoteFallbackRow(tk tokens) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Gap(2), style.Width(style.Fill)).Children(func() {
+			ui.Text(locales.SettingsRemoteFallback()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			ui.Show(w.boundBool(func() bool { return !w.remoteFallback }), func() {
+				ui.Text(locales.SettingsRemoteFallbackDetail()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+			})
+		})
+		ui.Spacer()
+		outlineButtonFunc(tk, w.boundText(func() string {
+			if w.remoteFallback {
+				return locales.SettingsRemoteFallbackHide()
+			}
+			return locales.SettingsRemoteFallbackShow()
+		}), func() {
 			w.remoteFallback = !w.remoteFallback
 			w.invalidateSettings()
 		})
@@ -766,27 +860,26 @@ func (w *workspace) remoteFallbackRow(c *ui.Context, tk tokens) {
 // page told the user to allow access and gave a code, but never an address
 // to type on the other side, so the same network could not be used by hand
 // when the tailnet was not there.
-func (w *workspace) remoteAddressRow(c *ui.Context, tk tokens) {
+func (w *workspace) remoteAddressRow(tk tokens) {
 	addrs := lanAddresses()
-	detail := locales.SettingsRemoteAddressDetail()
-	if len(addrs) == 0 {
-		detail = locales.SettingsRemoteNoAddress()
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(12).AlignItems(ui.Center).
-		Tooltip(detail).Children(func() {
-		ui.Text(c, locales.SettingsRemoteAddress()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Gap(2), style.Width(style.Fill)).Children(func() {
+			ui.Text(locales.SettingsRemoteAddress()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			detail := locales.SettingsRemoteAddressDetail()
+			if len(addrs) == 0 {
+				detail = locales.SettingsRemoteNoAddress()
+			}
+			ui.Text(detail).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+		})
+		ui.Spacer()
 		if len(addrs) > 0 {
-			ui.Text(c, addrs[0]).Font("SF Mono, Menlo, monospace").
-				FontSize(12).TextColor(tk.Foreground).SingleLine()
-		} else {
-			ui.Text(c, "—").FontSize(12).TextColor(tk.MutedForeground).SingleLine()
+			ui.Text(addrs[0]).Style(style.Font("SF Mono, Menlo, monospace"), style.FontSize(12), style.TextColor(tk.Foreground), style.SingleLine(true))
 		}
 	})
 }
-func (w *workspace) keyboardPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsShortcuts())
-	settingsCard(c, tk, func() {
+func (w *workspace) keyboardPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsShortcuts())
+	settingsCard(tk, func() {
 		rows := [][2]string{
 			{locales.ShortcutNewSession(), "⌘T"},
 			{locales.ShortcutNewProject(), "⌘⇧N"},
@@ -804,12 +897,12 @@ func (w *workspace) keyboardPage(c *ui.Context, tk tokens) {
 		}
 		for i, row := range rows {
 			if i > 0 {
-				cardDivider(c, tk)
+				cardDivider(tk)
 			}
-			ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-				ui.Text(c, row[0]).FontSize(13).TextColor(tk.Foreground)
-				ui.Spacer(c)
-				ui.Text(c, row[1]).FontSize(12).TextColor(tk.MutedForeground)
+			ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+				ui.Text(row[0]).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+				ui.Spacer()
+				ui.Text(row[1]).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
 			})
 		}
 	})
@@ -828,7 +921,7 @@ func (w *workspace) dismissSettings() {
 func (w *workspace) confirmDeleteArchived(a archivedWorktree) {
 	parent := w.settingsWin
 	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		res, err := askNative(mygo.MessageOptions{
 			Parent:             parent,
 			Type:               mygo.MessageWarning,
 			Title:              locales.ArchiveDeleteTitle(),
@@ -845,50 +938,55 @@ func (w *workspace) confirmDeleteArchived(a archivedWorktree) {
 	}()
 }
 
-func (w *workspace) advancedPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsStorage())
-	settingsCard(c, tk, func() {
-		w.pathRow(c, tk, locales.SettingsSocketPath(), socketPath())
-		cardDivider(c, tk)
-		ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, locales.SettingsDataFolder()).FontSize(13).TextColor(tk.Foreground)
-				ui.Text(c, abbreviate(supportDir())).FontSize(11).
-					TextColor(tk.MutedForeground).SingleLine().Selectable()
+func (w *workspace) advancedPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsStorage())
+	settingsCard(tk, func() {
+		w.pathRow(tk, locales.SettingsSocketPath(), socketPath())
+		cardDivider(tk)
+		ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Gap(2)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(locales.SettingsDataFolder()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(abbreviate(supportDir())).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.SingleLine(true)).Selectable()
 			})
-			ui.Spacer(c)
-			outlineButton(c, tk, locales.SettingsOpenFolder(), func() { openPath(supportDir()) })
+			ui.Spacer()
+			outlineButton(tk, locales.SettingsOpenFolder(), func() { openPath(supportDir()) })
 		})
-		cardDivider(c, tk)
-		ui.Row(c).Padding(10, 16, 10, 16).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.SettingsVersion()).FontSize(13).TextColor(tk.Foreground)
-			ui.Spacer(c)
-			ui.Text(c, Version).FontSize(12).TextColor(tk.MutedForeground).Selectable()
+		cardDivider(tk)
+		ui.Row().Style(style.Padding(10, 16, 10, 16), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(locales.SettingsVersion()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			ui.Spacer()
+			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(Version).Style(style.FontSize(12), style.TextColor(tk.MutedForeground)).Selectable()
 		})
 	})
 
 }
 
 // pathRow shows a path the user can copy, with no control beside it.
-func (w *workspace) pathRow(c *ui.Context, tk tokens, title, path string) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(13).TextColor(tk.Foreground)
-			ui.Text(c, abbreviate(path)).FontSize(11).TextColor(tk.MutedForeground).
-				SingleLine().Selectable()
+func (w *workspace) pathRow(tk tokens, title, path string) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(title).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			ui.Text(abbreviate(path)).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.SingleLine(true)).Selectable()
 		})
 	})
 }
 
 // paneStyleRow is the segmented switch between the two pane layouts.
-func (w *workspace) paneStyleRow(c *ui.Context, tk tokens) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Text(c, locales.SettingsPaneStyle()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		w.segmented(c, tk, []segment{
+func (w *workspace) paneStyleRow(tk tokens) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+		ui.Text(locales.SettingsPaneStyle()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+		ui.Spacer()
+		w.segmented(tk, []segment{
 			{value: paneComfortable, label: locales.PaneComfortable()},
 			{value: paneCompact, label: locales.PaneCompact()},
-		}, w.settings.PaneStyle, func(value string) {
+		}, func() string {
+			w.revision().Get()
+			return w.settings.PaneStyle
+		}, func(value string) {
 			w.settings.PaneStyle = value
 			w.settings.save()
 			w.invalidate()
@@ -897,15 +995,18 @@ func (w *workspace) paneStyleRow(c *ui.Context, tk tokens) {
 }
 
 // appearanceRow pins the app's light or dark look, or follows the system's.
-func (w *workspace) appearanceRow(c *ui.Context, tk tokens) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Text(c, locales.SettingsAppearance()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		w.segmented(c, tk, []segment{
+func (w *workspace) appearanceRow(tk tokens) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+		ui.Text(locales.SettingsAppearance()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+		ui.Spacer()
+		w.segmented(tk, []segment{
 			{value: "", label: locales.AppearanceAutomatic()},
 			{value: appearanceLight, label: locales.AppearanceLight()},
 			{value: appearanceDark, label: locales.AppearanceDark()},
-		}, w.settings.Appearance, w.setAppearance)
+		}, func() string {
+			w.revision().Get()
+			return w.settings.Appearance
+		}, w.setAppearance)
 	})
 }
 
@@ -921,15 +1022,18 @@ func (w *workspace) setAppearance(value string) {
 }
 
 // languageRow pins the app's language, or leaves it to the system's.
-func (w *workspace) languageRow(c *ui.Context, tk tokens) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Text(c, locales.SettingsLanguage()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		w.segmented(c, tk, []segment{
+func (w *workspace) languageRow(tk tokens) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+		ui.Text(locales.SettingsLanguage()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+		ui.Spacer()
+		w.segmented(tk, []segment{
 			{value: "", label: locales.MenuLanguageSystem()},
 			{value: "en", label: "English"},
 			{value: "zh-Hans", label: "简体中文"},
-		}, w.settings.Language, w.setLanguage)
+		}, func() string {
+			w.revision().Get()
+			return w.settings.Language
+		}, w.setLanguage)
 	})
 }
 
@@ -937,24 +1041,35 @@ func (w *workspace) languageRow(c *ui.Context, tk tokens) {
 // Settings draw one on macOS: the chosen value and a small round up/down
 // arrow at the row's end, with the app's own glass menu below it rather than
 // the toolkit's flat panel.
-func settingSelect(c *ui.Context, tk tokens, selected *string, options []string) {
-	sel := ui.SelectBase(c, selected)
+func settingSelect(tk tokens, selected *ui.Signal[string], options []string) {
+	sel := ui.SelectBase(selected)
+	hover := ui.NewSignal(false)
 	// A settings row's pop-up is not a bezel: it is the chosen value and a
 	// small round arrow at the row's end, as Rex and System Settings draw it.
-	trigger := sel.Trigger.Height(26).Padding(0, 2).Gap(8).
-		Justify(ui.SpaceBetween).AlignItems(ui.Center)
+	trigger := sel.Trigger.Style(
+		style.Height(26), style.Padding(0, 2), style.Gap(8),
+		style.Justify(style.SpaceBetween), style.Align(style.Center),
+	).OnHover(hover.Set)
 	trigger.Children(func() {
-		ui.Text(c, *selected).FontSize(12.5).TextColor(tk.Foreground).SingleLine()
-		circle := ui.Row(c).Width(20).Height(20).Radius(10).Center().
-			Background(tk.Foreground.Alpha(0.05))
-		if trigger.Hovered() {
-			circle = circle.Background(tk.Foreground.Alpha(0.10))
-		}
+		ui.Text(func() string { return selected.Get() }).
+			Style(style.FontSize(12.5), style.TextColor(tk.Foreground), style.SingleLine(true))
+		// The arrow's disc steps up under the pointer, as the button it
+		// stands for would.
+		circle := ui.Row().Style(
+			style.Width(20), style.Height(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center),
+			style.Background(func() style.Color {
+				if hover.Get() {
+					return tk.Foreground.Alpha(0.10)
+				}
+				return tk.Foreground.Alpha(0.05)
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+		)
 		circle.Children(func() {
 			// The two chevrons of a pop-up button, drawn in one box so they
 			// share a width, a height and the gap between them; two stacked
 			// icons clipped unevenly above and below the mark.
-			ui.Box(c).Width(10).Height(10).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box().Style(style.Width(10), style.Height(10)).Draw(func(p *ui.Painter, r ui.Rect) {
 				cx, cy := r.X+r.W/2, r.Y+r.H/2
 				var up, down ui.Path
 				up.MoveTo(cx-3.5, cy-1.4).LineTo(cx, cy-4.4).LineTo(cx+3.5, cy-1.4)
@@ -964,48 +1079,62 @@ func settingSelect(c *ui.Context, tk tokens, selected *string, options []string)
 			})
 		})
 	})
-	selectMenu(c, tk, sel, options, selected)
+	selectMenu(tk, sel, func() []string { return options }, selected)
 }
 
 // selectMenu is a select's popup: the app's own glass rather than the
 // toolkit's flat panel, with a check beside the chosen option.
-func selectMenu(c *ui.Context, tk tokens, sel ui.SelectParts[string], options []string, selected *string) {
-	accent := c.Preferences().Accent
+func selectMenu(tk tokens, sel *ui.SelectParts[string], options func() []string, selected *ui.Signal[string]) {
+	c := ui.Current()
+	accent := ui.Untrack(func() style.Color { return c.Preferences().Accent })
 	if accent.A == 0 {
 		accent = tk.SystemAccent
 	}
 	sel.Popup(func(panel ui.Element) {
-		panel = panel.Radius(12).NoShadow().
-			Shadow(0, 8, 24, -4, ui.RGB(0, 0, 0).Alpha(0.18))
-		if liquid(c) {
+		attrs := []style.Attr{
+			style.Radius(12),
+			style.Shadow(style.BoxShadow{Y: 8, Blur: 24, Spread: -4, Color: style.RGB(0, 0, 0).Alpha(0.18)}),
+			style.BorderWidth(1),
+			style.Padding(4),
+		}
+		if liquid() {
 			// A menu floats over the page, not over the desktop: the shader
 			// glass frosts the settings form behind it, as a native menu
 			// frosts the window under it, where the system's own glass would
 			// sample what is under the window and come out the colour of the
 			// app behind it.
-			panel = panel.Border(1, ui.Transparent).Material(noticeGlassLit(tk))
-			panel = lit(panel, tk)
+			attrs = append(attrs, style.BorderColor(style.Transparent))
+			panel = lit(panel.Style(style.Of(attrs...)).Material(noticeGlassLit(tk)), tk)
 		} else {
-			panel = panel.Background(tk.Background).Border(1, tk.Border)
+			attrs = append(attrs, style.Background(tk.Background), style.BorderColor(tk.Border))
+			panel = panel.Style(style.Of(attrs...))
 		}
-		panel = panel.Padding(4)
 		panel.Children(func() {
-			ui.Scroll(c).MaxHeight(420).FillWidth().Children(func() {
-				for _, opt := range options {
-					item := sel.Item(opt).Height(24).FillWidth().Padding(0, 8).Radius(7).
-						Gap(6).AlignItems(ui.Center)
-					color := tk.Foreground
-					if item.Highlighted() {
-						item = item.Background(accent)
-						color = ui.RGB(255, 255, 255)
-					}
-					mark := ""
-					if opt == *selected {
-						mark = "✓"
+			ui.ScrollView().Style(style.MaxHeight(420), style.Width(style.Fill)).Children(func() {
+				for _, opt := range options() {
+					opt := opt
+					item := sel.Item(opt).Style(
+						style.Height(24), style.Width(style.Fill), style.Padding(0, 8), style.Radius(7),
+						style.Gap(6), style.Align(style.Center),
+						style.Focused(style.Background(accent)),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+					)
+					// The option the pointer or the keys are on is the one
+					// highlighted, as a menu's rows are.
+					tint := func() style.Color {
+						if item.Focused() {
+							return style.RGB(255, 255, 255)
+						}
+						return tk.Foreground
 					}
 					item.Children(func() {
-						ui.Text(c, mark).Width(12).FontSize(11).TextColor(color)
-						ui.Text(c, opt).FontSize(12.5).TextColor(color).SingleLine()
+						ui.Text(func() string {
+							if selected.Get() == opt {
+								return "✓"
+							}
+							return ""
+						}).Style(style.Width(12), style.FontSize(11), style.TextColor(tint))
+						ui.Text(opt).Style(style.FontSize(12.5), style.TextColor(tint), style.SingleLine(true))
 					})
 				}
 			})
@@ -1019,64 +1148,74 @@ func selectMenu(c *ui.Context, tk tokens, sel ui.SelectParts[string], options []
 // that lists the families this Mac can draw, so a name never has to be
 // typed from memory. Enter or leaving the field applies it; the embedded
 // family is the default when it is empty.
-func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
-	if w.terminalFontSeen == "" {
-		w.terminalFontChoice = w.settings.TerminalFont
-		if w.terminalFontChoice == "" {
-			w.terminalFontChoice = terminalFont
-		}
-		w.terminalFontSeen = w.terminalFontChoice
+func (w *workspace) terminalFontRow(tk tokens) {
+	if w.terminalFontChoice == "" {
+		w.terminalFontChoice = terminalFont
 	}
-	apply := false
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center).
-		Tooltip(locales.SettingsTerminalFontDetail()).Children(func() {
-		ui.Text(c, locales.SettingsTerminalFont()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		in := ui.TextInput(c, &w.terminalFontChoice).Width(240).Height(26).
-			FontSize(12).Padding(0, 8).Radius(7).
-			Background(tk.Foreground.Alpha(0.05)).
-			Border(1, tk.Foreground.Alpha(0.12)).
-			Placeholder(terminalFont).PlaceholderColor(tk.MutedForeground).
-			FocusRingColor(alpha(tk.Foreground, 0.35))
-		apply = in.Submitted() || (w.terminalFontFocus && !in.Focused())
-		w.terminalFontFocus = in.Focused()
-		if w.fontPickSeen == "" {
-			w.fontPickChoice = w.terminalFontChoice
-			w.fontPickSeen = w.fontPickChoice
-		}
-		sel := ui.SelectBase(c, &w.fontPickChoice)
-		trigger := sel.Trigger.Width(26).Height(26).Radius(7).Center().
-			Background(tk.Foreground.Alpha(0.05)).
-			Border(1, tk.Foreground.Alpha(0.12)).
-			Label(locales.SettingsTerminalFontPick())
-		if trigger.Hovered() {
-			trigger = trigger.Background(tk.Foreground.Alpha(0.10))
-		}
-		trigger.Children(func() {
-			if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-				ui.Image(c, src).Width(11).Height(11).IgnoreInput(true)
-			}
+	// The field is made once and holds the app's string: typing writes it,
+	// and a change from elsewhere arrives through the revision.
+	family := w.field(&w.terminalFontChoice)
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(locales.SettingsTerminalFont()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			ui.Text(locales.SettingsTerminalFontDetail()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
 		})
-		selectMenu(c, tk, sel, terminalFontChoices(w.terminalFontChoice), &w.fontPickChoice)
-		if w.fontPickChoice != w.fontPickSeen {
-			w.fontPickSeen = w.fontPickChoice
-			w.terminalFontChoice = w.fontPickChoice
-			apply = true
-		}
+		ui.Spacer()
+		ui.TextInput(family).
+			Placeholder(terminalFont).
+			OnSubmit(func() { w.applyTerminalFontChoice() }).
+			OnFocusLeave(func() { w.applyTerminalFontChoice() }).
+			Style(style.Width(240), style.Height(26), style.FontSize(12), style.Padding(0, 8), style.Radius(7), style.Background(tk.Foreground.Alpha(0.05)), style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.12)), style.PlaceholderColor(tk.MutedForeground)).
+			FocusRingColor(alpha(tk.Foreground, 0.35))
+		// The menu lists the families this Mac can draw, so a name never has
+		// to be typed from memory; choosing one fills the field and applies
+		// it, as Enter does.
+		pick := ui.NewSignal(w.terminalFontChoice)
+		followSignal(w, pick, func() string { return w.terminalFontChoice })
+		ui.WatchFunc(pick.Get, func(v, _ string) {
+			if v == w.terminalFontChoice {
+				return
+			}
+			w.terminalFontChoice = v
+			w.applyTerminalFontChoice()
+		}, nil)
+		sel := ui.SelectBase(pick)
+		hover := ui.NewSignal(false)
+		trigger := sel.Trigger.Style(
+			style.Width(26), style.Height(26), style.Radius(7), style.Justify(style.Center), style.Align(style.Center),
+			style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.12)),
+			style.Background(func() style.Color {
+				if hover.Get() {
+					return tk.Foreground.Alpha(0.10)
+				}
+				return tk.Foreground.Alpha(0.05)
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+		).Label(locales.SettingsTerminalFontPick()).OnHover(hover.Set)
+		trigger.Children(func() {
+			ui.Image(func() ui.ImageSource {
+				return iconSource("chevron-down", colorHex(tk.MutedForeground))
+			}).Style(style.Width(11), style.Height(11)).IgnoreInput(true)
+		})
+		selectMenu(tk, sel, func() []string { return terminalFontChoices(w.terminalFontChoice) }, pick)
 	})
-	if !apply || w.terminalFontChoice == w.terminalFontSeen {
-		return
-	}
+}
+
+// applyTerminalFontChoice keeps the stack the field holds and hands it to
+// every pane, unless it is the one the settings already carry.
+func (w *workspace) applyTerminalFontChoice() {
 	family := strings.TrimSpace(w.terminalFontChoice)
+	if family == "" {
+		family = terminalFont
+	}
+	w.terminalFontChoice = family
+	family = strings.TrimSpace(family)
 	if family == terminalFont {
 		family = ""
 	}
-	if family == "" {
-		w.terminalFontChoice = terminalFont
+	if family == w.settings.TerminalFont {
+		return
 	}
-	w.terminalFontSeen = w.terminalFontChoice
-	w.fontPickChoice = w.terminalFontChoice
-	w.fontPickSeen = w.terminalFontChoice
 	w.settings.TerminalFont = family
 	w.settings.save()
 	w.applyTerminalFont()
@@ -1084,77 +1223,64 @@ func (w *workspace) terminalFontRow(c *ui.Context, tk tokens) {
 
 // terminalFontSizeRow is the terminal's text size, in the range the picker
 // offers.
-func (w *workspace) terminalFontSizeRow(c *ui.Context, tk tokens) {
-	if w.terminalSizeSeen == "" {
-		w.terminalSizeChoice = strconv.Itoa(int(w.terminalFontSize()))
-		w.terminalSizeSeen = w.terminalSizeChoice
-	}
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(16).Children(func() {
-		ui.Text(c, locales.SettingsTerminalFontSize()).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		settingSelect(c, tk, &w.terminalSizeChoice, terminalFontSizes)
+func (w *workspace) terminalFontSizeRow(tk tokens) {
+	size := ui.NewSignal(strconv.Itoa(int(w.terminalFontSize())))
+	followSignal(w, size, func() string { return strconv.Itoa(int(w.terminalFontSize())) })
+	ui.WatchFunc(size.Get, func(v, _ string) {
+		n, err := strconv.Atoi(v)
+		if err != nil || float32(n) == w.settings.TerminalFontSize {
+			return
+		}
+		w.settings.TerminalFontSize = float32(n)
+		w.settings.save()
+		w.applyTerminalFont()
+	}, nil)
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+		ui.Text(locales.SettingsTerminalFontSize()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+		ui.Spacer()
+		settingSelect(tk, size, terminalFontSizes)
 	})
-	if w.terminalSizeChoice == w.terminalSizeSeen {
-		return
-	}
-	w.terminalSizeSeen = w.terminalSizeChoice
-	size, err := strconv.Atoi(w.terminalSizeChoice)
-	if err != nil {
-		return
-	}
-	w.settings.TerminalFontSize = float32(size)
-	w.settings.save()
-	w.applyTerminalFont()
 }
 
 // terminalScrollbackRow picks how much output a pane keeps above its
 // screen. The terminals already open hold the history they were made with,
 // so the choice lands in the panes opened from then on.
-func (w *workspace) terminalScrollbackRow(c *ui.Context, tk tokens) {
-	if w.terminalScrollbackSeen == "" {
-		w.terminalScrollbackChoice = strconv.Itoa(w.settings.terminalScrollback())
-		w.terminalScrollbackSeen = w.terminalScrollbackChoice
-	}
-	w.settingActionRow(c, tk,
+func (w *workspace) terminalScrollbackRow(tk tokens) {
+	back := ui.NewSignal(strconv.Itoa(w.settings.terminalScrollback()))
+	followSignal(w, back, func() string { return strconv.Itoa(w.settings.terminalScrollback()) })
+	ui.WatchFunc(back.Get, func(v, _ string) {
+		mb, err := strconv.Atoi(v)
+		if err != nil || mb == w.settings.TerminalScrollback {
+			return
+		}
+		w.settings.TerminalScrollback = mb
+		w.settings.save()
+	}, nil)
+	w.settingActionRow(tk,
 		locales.SettingsTerminalScrollback(),
 		locales.SettingsTerminalScrollbackDetail(), func() {
-			settingSelect(c, tk, &w.terminalScrollbackChoice, terminalScrollbackChoices)
+			settingSelect(tk, back, terminalScrollbackChoices)
 		})
-	if w.terminalScrollbackChoice == w.terminalScrollbackSeen {
-		return
-	}
-	w.terminalScrollbackSeen = w.terminalScrollbackChoice
-	mb, err := strconv.Atoi(w.terminalScrollbackChoice)
-	if err != nil {
-		return
-	}
-	w.settings.TerminalScrollback = mb
-	w.settings.save()
 }
 
 // idleSessionSleepRow picks how long hidden sessions stay in memory before
 // they sleep and free their terminals. The sleeper reads this setting on its
 // next check, so a change applies without restarting.
-func (w *workspace) idleSessionSleepRow(c *ui.Context, tk tokens) {
-	if w.idleSleepSeen == "" {
-		w.idleSleepChoice = strconv.Itoa(w.settings.idleSessionSleepMinutes())
-		w.idleSleepSeen = w.idleSleepChoice
-	}
-	w.settingActionRow(c, tk,
+func (w *workspace) idleSessionSleepRow(tk tokens) {
+	choice := ui.NewSignal(strconv.Itoa(w.settings.idleSessionSleepMinutes()))
+	w.settingActionRow(tk,
 		locales.SettingsIdleSleep(),
 		locales.SettingsIdleSleepDetail(), func() {
-			settingSelect(c, tk, &w.idleSleepChoice, idleSessionSleepChoices)
+			settingSelect(tk, choice, idleSessionSleepChoices)
 		})
-	if w.idleSleepChoice == w.idleSleepSeen {
-		return
-	}
-	w.idleSleepSeen = w.idleSleepChoice
-	minutes, err := strconv.Atoi(w.idleSleepChoice)
-	if err != nil {
-		return
-	}
-	w.settings.IdleSessionSleepMinutes = minutes
-	w.settings.save()
+	ui.Effect(func() {
+		minutes, err := strconv.Atoi(choice.Get())
+		if err != nil || minutes == w.settings.IdleSessionSleepMinutes {
+			return
+		}
+		w.settings.IdleSessionSleepMinutes = minutes
+		w.settings.save()
+	})
 }
 
 // applyTerminalFont hands a new font or size to every terminal on screen,
@@ -1184,47 +1310,64 @@ type segment struct {
 // segmented is the system's segmented picker, as SwiftUI draws one on macOS:
 // a muted track sunk into the panel, with the chosen option lifted on a white
 // card.
-func (w *workspace) segmented(c *ui.Context, tk tokens, options []segment, selected string, pick func(string)) {
+func (w *workspace) segmented(tk tokens, options []segment, current func() string, pick func(string)) {
 	// The track is one tab stop and its options a radio group: Tab enters
 	// at the chosen one, the arrows move between them, and Enter chooses.
-	sunken(ui.Row(c).Height(28).Padding(2).Radius(14).Background(settingsTrackFill(tk)).Gap(2).
+	sunken(ui.Row().Style(style.Height(28), style.Padding(2), style.Radius(14), style.Background(settingsTrackFill(tk)), style.Gap(2)).
 		FocusGroup(ui.Horizontal), tk).
 		Children(func() {
 			for _, opt := range options {
-				w.segmentButton(c, tk, opt, opt.value == selected, pick)
+				w.segmentButton(tk, opt, current, pick)
 			}
 		})
 }
 
-func (w *workspace) segmentButton(c *ui.Context, tk tokens, opt segment, selected bool, pick func(string)) {
-	color := tk.MutedForeground
-	weight := 400
-	el := ui.ButtonBase(c).Height(24).Padding(0, 10, 0, 10).Radius(12).
-		Label(opt.label).Role(ui.RoleRadio).AccessSelected(selected)
-	if selected {
-		color = tk.Foreground
-		weight = 500
-		// The chosen segment is the one white capsule in the track, as
-		// SwiftUI's segmented picker draws it: a short contact shadow and no
-		// outline, which would read as a border round a button. In the dark
-		// the capsule sits a step above the track rather than below it.
-		fill := tk.Raised
-		if tk.Dark {
-			fill = settingsTrackFill(tk).MixOklab(ui.RGB(0xff, 0xff, 0xff), 0.08)
-		}
-		el = el.Background(fill).
-			Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.12))
+func (w *workspace) segmentButton(tk tokens, opt segment, current func() string, pick func(string)) {
+	selected := func() bool { return current() == opt.value }
+	// The chosen segment is the one white capsule in the track, as SwiftUI's
+	// segmented picker draws it: a short contact shadow and no outline, which
+	// would read as a border round a button. In the dark the capsule sits a
+	// step above the track rather than below it.
+	fill := tk.Raised
+	if tk.Dark {
+		fill = settingsTrackFill(tk).MixOklab(style.RGB(0xff, 0xff, 0xff), 0.08)
 	}
+	el := ui.ButtonBase().Style(
+		style.Height(24), style.Padding(0, 10, 0, 10), style.Radius(12),
+		style.Dynamic(func() style.Attr {
+			if !selected() {
+				return style.Attr{}
+			}
+			return style.Of(
+				style.Background(fill),
+				style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGB(0, 0, 0).Alpha(0.12)}),
+			)
+		}),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true, Shadow: true}),
+	).Label(opt.label).Role(ui.RoleRadio).AccessSelected(selected)
 	choose := func() {
-		if selected {
+		if selected() {
 			return
 		}
 		pick(opt.value)
 		w.invalidateSettings()
 	}
 	el.OnClick(choose).Children(func() {
-		ui.Text(c, opt.label).FontSize(12.5).FontWeight(weight).
-			TextColor(color)
+		ui.Text(opt.label).Style(
+			style.FontSize(12.5),
+			style.FontWeight(func() style.Weight {
+				if selected() {
+					return 500
+				}
+				return 400
+			}),
+			style.TextColor(func() style.Color {
+				if selected() {
+					return tk.Foreground
+				}
+				return tk.MutedForeground
+			}),
+		)
 	})
 }
 
@@ -1236,9 +1379,9 @@ func (w *workspace) segmentButton(c *ui.Context, tk tokens, opt segment, selecte
 // 5% under its page, where tk.Active is closer to 9% on a warm theme and read
 // as a deep grey panel. A dark card lifts 8% toward white, so it stays a step
 // above the page rather than a block sunk into it.
-func settingsCardFill(tk tokens) ui.Color {
+func settingsCardFill(tk tokens) style.Color {
 	if tk.Dark {
-		return tk.Background.MixOklab(ui.RGB(0xff, 0xff, 0xff), 0.08)
+		return tk.Background.MixOklab(style.RGB(0xff, 0xff, 0xff), 0.08)
 	}
 	return tk.Background.MixOklab(tk.Foreground, 0.05)
 }
@@ -1247,10 +1390,10 @@ func settingsCardFill(tk tokens) ui.Color {
 // in: a step under the card, not the control track's grey. Rex's track is only
 // a few levels below its card; tk.Control on a warm theme is near mid grey and
 // read as a grey slab under the white capsule.
-func settingsTrackFill(tk tokens) ui.Color {
+func settingsTrackFill(tk tokens) style.Color {
 	card := settingsCardFill(tk)
 	if tk.Dark {
-		return card.MixOklab(ui.RGB(0xff, 0xff, 0xff), 0.08)
+		return card.MixOklab(style.RGB(0xff, 0xff, 0xff), 0.08)
 	}
 	return card.MixOklab(tk.Foreground, 0.08)
 }
@@ -1261,26 +1404,22 @@ func settingsTrackFill(tk tokens) ui.Color {
 // It takes neither a border nor the raised shadow stack. System Settings
 // groups are surfaces ruled on the page, not cards floating over it; the
 // hairline and the shadow under each one read as borders round a border.
-func settingsCard(c *ui.Context, tk tokens, rows func()) {
-	ui.Column(c).FillWidth().Radius(10).Background(settingsCardFill(tk)).Children(rows)
+func settingsCard(tk tokens, rows func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Radius(10), style.Background(settingsCardFill(tk))).Children(rows)
 }
 
 // settingsCardMotion is a settings card whose height follows its rows: a row
 // restored, deleted, or cleaned up leaves with a fading copy while the
 // remaining rows slide up into the gap, instead of the whole card snapping
 // one row shorter.
-func settingsCardMotion(c *ui.Context, tk tokens, id string, rows func()) {
-	card := ui.Column(c.Key("settings-card:" + id)).FillWidth().Radius(10).
-		Clip().Background(settingsCardFill(tk))
-	// The card is clipped to its bounds, so the leaving copy does not paint
-	// over the section label below it while the height eases down.
-	card.Transition(ui.ElementTransition{
-		Duration: rowMotion,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{},
-		Exit:     &ui.Motion{},
-		Height:   true,
-	})
+func settingsCardMotion(tk tokens, id string, rows func()) {
+	card := ui.Column().Key("settings-card:"+id).Style(
+		style.Width(style.Fill), style.Radius(10), style.Overflow(style.Clip),
+		style.Background(settingsCardFill(tk)),
+		// The card is clipped to its bounds, so the leaving copy does not
+		// paint over the section label below it while the height eases down.
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: rowMotion, Ease: ui.EaseOut}, Height: true}),
+	)
 	card.Children(rows)
 }
 
@@ -1289,29 +1428,30 @@ func settingsCardMotion(c *ui.Context, tk tokens, id string, rows func()) {
 // its press into the spinner instead of swapping them between two frames.
 type settingControlSlotKey struct{ id string }
 
-func settingControlSlot(c *ui.Context, id, form string, build func()) {
-	el := ui.Row(c.Key("setting-control:" + id + ":" + form)).Shrink(0)
-	el.Transition(ui.ElementTransition{
-		Duration: chipMotion,
-		Ease:     ui.EaseOut,
-		Enter:    &ui.Motion{Y: 2},
-		Exit:     &ui.Motion{Y: -2},
-		Match:    settingControlSlotKey{id},
-	})
+func settingControlSlot(id, form string, build func()) {
+	el := ui.Row().Key("setting-control:"+id+":"+form).Style(
+		style.NoShrink(true),
+		ui.Animate(&ui.Transition{
+			Animation: ui.Animation{Duration: chipMotion, Ease: ui.EaseOut},
+			Pose:      true,
+			Match:     settingControlSlotKey{id},
+		}),
+		style.Enter(style.Y(2)),
+		style.Exit(style.Y(-2)),
+	)
 	el.Children(build)
 }
 
-func cardDivider(c *ui.Context, tk tokens) {
+func cardDivider(tk tokens) {
 	// The rule starts at the rows' text and runs to the card's edge, as the
 	// divider of a System Settings group does.
-	ui.Row(c).Height(1).Padding(0, 16, 0, 0).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(tk.Foreground.Alpha(0.08))
+	ui.Row().Style(style.Height(1), style.Padding(0, 16, 0, 0)).Children(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(tk.Foreground.Alpha(0.08)))
 	})
 }
 
-func sectionLabel(c *ui.Context, tk tokens, title string) {
-	ui.Text(c, title).FontSize(12).FontWeight(500).TextColor(tk.MutedForeground).
-		Padding(2, 2, 0, 2)
+func sectionLabel(tk tokens, title string) {
+	ui.Text(title).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(tk.MutedForeground), style.Padding(2, 2, 0, 2))
 }
 
 type settingRow struct {
@@ -1321,72 +1461,74 @@ type settingRow struct {
 	toggle func()
 }
 
-func (w *workspace) settingRowView(c *ui.Context, tk tokens, row settingRow) {
-	r := ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center)
+func (w *workspace) settingRowView(tk tokens, row settingRow) {
+	r := ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16), style.Align(style.Center))
 	if row.detail != "" {
 		r = r.Tooltip(row.detail)
 	}
 	r.Children(func() {
-		ui.Text(c, row.title).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
-		w.switchControl(c, tk, row.on, row.toggle)
+		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(row.title).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+		ui.Spacer()
+		w.switchFollow(tk, func() bool { return row.on }, row.toggle)
 	})
 }
 
 // settingActionView is a setting row whose control is a button: same
 // title/detail pair, no switch to hold.
-func (w *workspace) settingActionView(c *ui.Context, tk tokens, title, detail, label string, action func()) {
-	w.settingActionRow(c, tk, title, detail, func() {
-		settingActionSlot(c, tk, title, label, action)
+func (w *workspace) settingActionView(tk tokens, title, detail, label string, action func()) {
+	w.settingActionRow(tk, title, detail, func() {
+		settingActionSlot(tk, title, label, action)
 	})
 }
 
 // settingActionSlot is the button form of a setting row's control.
-func settingActionSlot(c *ui.Context, tk tokens, id, label string, action func()) {
-	settingControlSlot(c, id, "action", func() {
-		outlineButton(c, tk, label, action)
+func settingActionSlot(tk tokens, id, label string, action func()) {
+	settingControlSlot(id, "action", func() {
+		outlineButton(tk, label, action)
 	})
 }
 
 // settingIconActionSlot is the icon-only form of a setting row's control.
 // The label becomes its tooltip and accessible name.
-func settingIconActionSlot(c *ui.Context, tk tokens, id, icon, label string, action func()) {
-	settingControlSlot(c, id, "action", func() {
-		outlineIconButton(c, tk, icon, label, action)
+func settingIconActionSlot(tk tokens, id, icon, label string, action func()) {
+	settingControlSlot(id, "action", func() {
+		outlineIconButton(tk, icon, label, action)
 	})
 }
 
 // settingProgressView is settingActionView while its action runs: the button
 // gives way to a spinner and the progress it has made, so a batch that takes
 // a while says where it is instead of looking stuck.
-func (w *workspace) settingProgressView(c *ui.Context, tk tokens, title, detail, progress string) {
-	w.settingActionRow(c, tk, title, detail, func() {
-		settingProgressSlot(c, tk, title, progress)
+func (w *workspace) settingProgressView(tk tokens, title, detail, progress string) {
+	w.settingActionRow(tk, title, detail, func() {
+		settingProgressSlot(tk, title, progress)
 	})
 }
 
 // settingProgressSlot is the spinner-and-step form of a setting row's
 // control while its action runs.
-func settingProgressSlot(c *ui.Context, tk tokens, id, progress string) {
-	settingControlSlot(c, id, "progress", func() {
-		ui.Row(c).Height(24).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			worktreeSpinner(c, tk, progress)
-			ui.Text(c, progress).FontSize(12).TextColor(tk.MutedForeground).
-				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
+func settingProgressSlot(tk tokens, id, progress string) {
+	settingControlSlot(id, "progress", func() {
+		ui.Row().Style(style.Height(24), style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+			worktreeSpinner(tk, progress)
+			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(progress).Style(style.FontSize(12), style.TextColor(tk.MutedForeground), style.SingleLine(true)).ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})
 }
 
 // settingActionRow is the title/detail pair both forms share, with the
 // control at the row's right edge.
-func (w *workspace) settingActionRow(c *ui.Context, tk tokens, title, detail string, control func()) {
-	r := ui.Row(c).Padding(10, 16, 10, 16).Gap(16).AlignItems(ui.Center)
+func (w *workspace) settingActionRow(tk tokens, title, detail string, control func()) {
+	r := ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16), style.Align(style.Center))
 	if detail != "" {
 		r = r.Tooltip(detail)
 	}
 	r.Children(func() {
-		ui.Text(c, title).FontSize(13).TextColor(tk.Foreground)
-		ui.Spacer(c)
+		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+		ui.Spacer()
 		control()
 	})
 }
@@ -1395,54 +1537,53 @@ func (w *workspace) settingActionRow(c *ui.Context, tk tokens, title, detail str
 // 24pt high, the page's paper with a hairline and a contact shadow, and a
 // quiet grey under the pointer. It keeps its size when the row is tight, so
 // the label never wraps.
-func outlineButton(c *ui.Context, tk tokens, label string, action func()) {
-	outlineButtonHint(c, tk, label, "", action)
+func outlineButton(tk tokens, label string, action func()) {
+	outlineButtonHint(tk, label, "", action)
 }
 
 // outlineButtonHint is outlineButton with a tooltip that explains a short label.
-func outlineButtonHint(c *ui.Context, tk tokens, label, hint string, action func()) {
-	el := ui.Row(c).Height(24).Shrink(0).Padding(0, 10, 0, 10).Radius(6).
-		Border(1, tk.Foreground.Alpha(0.10)).Cursor(ui.CursorPointer).
-		Shadow(0, 1, 1, 0, ui.RGB(0, 0, 0).Alpha(0.06))
+func outlineButtonHint(tk tokens, label, hint string, action func()) {
 	fill := tk.Raised
 	if tk.Dark {
 		fill = tk.Control
 	}
-	bg := fill
-	if el.Hovered() {
-		bg = fill.MixOklab(tk.Foreground, 0.06)
-	}
-	el = el.Background(el.AnimateColor("outlineFill", bg,
-		ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}))
+	el := ui.Row().Style(
+		style.Height(24), style.NoShrink(true), style.Padding(0, 10, 0, 10), style.Radius(6),
+		style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.10)),
+		style.Cursor(style.CursorPointer),
+		style.Shadow(style.BoxShadow{Y: 1, Blur: 1, Color: style.RGB(0, 0, 0).Alpha(0.06)}),
+		style.Background(fill),
+		style.Hover(style.Background(fill.MixOklab(tk.Foreground, 0.06))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+	)
 	if hint != "" {
 		el = el.Tooltip(hint)
 	}
 	el.OnClick(action).Children(func() {
-		ui.Text(c, label).FontSize(12.5).FontWeight(400).
-			TextColor(tk.Foreground).SingleLine().OnClick(action)
+		ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(400), style.TextColor(tk.Foreground), style.SingleLine(true)).OnClick(action)
 	})
 }
 
 // outlineIconButton is outlineButton with a glyph instead of a label. hint is
 // both its tooltip and its accessible name, since nothing else names it.
-func outlineIconButton(c *ui.Context, tk tokens, icon, hint string, action func()) {
-	el := ui.Row(c).Width(24).Height(24).Shrink(0).Center().Radius(6).
-		Border(1, tk.Foreground.Alpha(0.10)).Cursor(ui.CursorPointer).
-		Shadow(0, 1, 1, 0, ui.RGB(0, 0, 0).Alpha(0.06))
+func outlineIconButton(tk tokens, icon, hint string, action func()) {
 	fill := tk.Raised
 	if tk.Dark {
 		fill = tk.Control
 	}
-	bg := fill
-	if el.Hovered() {
-		bg = fill.MixOklab(tk.Foreground, 0.06)
-	}
-	el = el.Background(el.AnimateColor("outlineFill", bg,
-		ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}))
+	el := ui.Row().Style(
+		style.Width(24), style.Height(24), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center),
+		style.Radius(6), style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.10)),
+		style.Cursor(style.CursorPointer),
+		style.Shadow(style.BoxShadow{Y: 1, Blur: 1, Color: style.RGB(0, 0, 0).Alpha(0.06)}),
+		style.Background(fill),
+		style.Hover(style.Background(fill.MixOklab(tk.Foreground, 0.06))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+	)
 	el = el.OnClick(action).Focusable().Role(ui.RoleButton).Tooltip(hint).Label(hint)
 	el.Children(func() {
 		if src := iconSource(icon, colorHex(tk.Foreground)); src != nil {
-			ui.Image(c, src).Width(13).Height(13).OnClick(action)
+			imageOf(src).Style(style.Width(13), style.Height(13)).OnClick(action)
 		}
 	})
 }
@@ -1452,39 +1593,59 @@ func outlineIconButton(c *ui.Context, tk tokens, icon, hint string, action func(
 // white thumb that slides over 150ms and carries a contact shadow. The ink
 // track it had was a monochrome choice; a macOS switch is the accent, and a
 // black one read as a control from another system.
-func (w *workspace) switchControl(c *ui.Context, tk tokens, on bool, toggle func()) {
-	anim := ui.Animation{Duration: 150 * time.Millisecond}
+//
+// on is the app's answer as it is now, so the switch follows a change made
+// anywhere and not only the one it was made with.
+func (w *workspace) switchFollow(tk tokens, on func() bool, toggle func()) {
+	// The switch starts at the app's answer and keeps the state the user
+	// gave it, following the app's own as it changes anywhere else.
+	state := ui.NewSignal(ui.Untrack(on))
+	followSignal(w, state, on)
+	w.switchTrack(tk, state, toggle)
+}
 
-	track := ui.Row(c).Width(38).Height(22).Radius(11).Padding(2).
-		Cursor(ui.CursorPointer)
-
-	trackColor := settingsTrackFill(tk)
-	if on {
-		accent := c.Preferences().Accent
-		if accent.A == 0 {
-			accent = tk.SystemAccent
-		}
-		trackColor = accent
+func (w *workspace) switchTrack(tk tokens, state *ui.Signal[bool], toggle func()) {
+	c := ui.Current()
+	anim := ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut}
+	accent := ui.Untrack(func() style.Color { return c.Preferences().Accent })
+	if accent.A == 0 {
+		accent = tk.SystemAccent
 	}
-	track = track.Background(track.AnimateColor("track", trackColor, anim))
-
-	var target float32
-	if on {
-		target = 1
-	}
-	pos := track.Animate("thumb", target, 150*time.Millisecond)
-
-	track.OnClick(toggle).Children(func() {
-		// The whole track is the hit area: the thumb alone left the empty
-		// half unclickable.
-		ui.Box(c).Absolute().Left(0).Top(0).Width(38).Height(22).OnClick(toggle)
-		if pos > 0 {
-			ui.Box(c).Width(pos * 16).Height(1).OnClick(toggle)
+	track := ui.Row().Style(
+		style.Width(38), style.Height(22), style.Radius(11), style.Padding(2),
+		style.Cursor(style.CursorPointer),
+		style.Background(func() style.Color {
+			if state.Get() {
+				return accent
+			}
+			return settingsTrackFill(tk)
+		}),
+		ui.Animate(&ui.Transition{Animation: anim, Colors: true}),
+	)
+	// The thumb slides between the track's two ends as the state changes,
+	// and the whole track is the hit area: the thumb alone left the empty
+	// half unclickable.
+	pos := ui.AnimateTo(func() float32 {
+		if state.Get() {
+			return 1
 		}
-		thumb := ui.Box(c).Width(18).Height(18).Radius(9).OnClick(toggle).
-			Shadow(0, 1, 2, 0, ui.RGB(0, 0, 0).Alpha(0.18)).
-			Shadow(0, 0, 0, 0.5, ui.RGB(0, 0, 0).Alpha(0.06))
-		thumb.Background(thumb.AnimateColor("switchThumb", ui.RGB(255, 255, 255), anim))
+		return 0
+	}, anim)
+	click := func() {
+		state.Set(!state.Peek())
+		toggle()
+	}
+	track.OnClick(click).Children(func() {
+		ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(38), style.Height(22)).OnClick(click)
+		ui.Box().Style(style.Width(func() style.Length { return style.Px(pos.Get() * 16) }), style.Height(1)).OnClick(click)
+		ui.Box().Style(
+			style.Width(18), style.Height(18), style.Radius(9),
+			style.Background(style.RGB(255, 255, 255)),
+			style.Shadow(
+				style.BoxShadow{Y: 1, Blur: 2, Color: style.RGB(0, 0, 0).Alpha(0.18)},
+				style.BoxShadow{Blur: 0, Spread: 0.5, Color: style.RGB(0, 0, 0).Alpha(0.06)},
+			),
+		).OnClick(click)
 	})
 }
 
@@ -1502,8 +1663,13 @@ func (w *workspace) setLanguage(tag string) {
 	w.invalidateSettings()
 }
 
+// invalidateSettings shows a change of the app's state in the settings
+// window: the page follows the revision, so the parts that read the fields
+// are made again, and the window paints what is drawn onto it.
 func (w *workspace) invalidateSettings() {
+	w.revision().Update(func(n uint64) uint64 { return n + 1 })
 	if w.settingsWin != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.settingsWin.Invalidate()
 	}
 }
@@ -1512,6 +1678,7 @@ func (w *workspace) invalidateSettings() {
 // Unlike Invalidate, it does not coalesce, so a batch that reports every
 // entry does not lose its last update while an earlier frame is pending.
 func (w *workspace) refreshSettings() {
+	w.revision().Update(func(n uint64) uint64 { return n + 1 })
 	if w.settingsWin != nil {
 		w.settingsWin.Update(func() {})
 	}
@@ -1521,4 +1688,47 @@ func (w *workspace) refreshSettings() {
 // double click would.
 func openPath(path string) {
 	go func() { _ = exec.Command("open", path).Run() }()
+}
+
+type toggleRow struct {
+	title  string
+	detail string
+	// detailFn, when set, is the row's detail as the app has it now.
+	detailFn func() string
+	on       func() bool
+	toggle   func()
+}
+
+func (w *workspace) toggleRowView(tk tokens, row toggleRow) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text(row.title).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+			if row.detailFn != nil {
+				ui.Text(w.boundText(row.detailFn)).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+				return
+			}
+			ui.Text(row.detail).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
+		})
+		ui.Spacer()
+		w.switchFollow(tk, row.on, row.toggle)
+	})
+}
+
+func outlineButtonFunc(tk tokens, label func() string, action func()) {
+	fill := tk.Raised
+	if tk.Dark {
+		fill = tk.Control
+	}
+	el := ui.Row().Style(
+		style.Height(24), style.NoShrink(true), style.Padding(0, 10, 0, 10), style.Radius(6),
+		style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.10)),
+		style.Cursor(style.CursorPointer),
+		style.Shadow(style.BoxShadow{Y: 1, Blur: 1, Color: style.RGB(0, 0, 0).Alpha(0.06)}),
+		style.Background(fill),
+		style.Hover(style.Background(fill.MixOklab(tk.Foreground, 0.06))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+	)
+	el.OnClick(action).Children(func() {
+		ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(400), style.TextColor(tk.Foreground), style.SingleLine(true)).OnClick(action)
+	})
 }

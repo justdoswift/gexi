@@ -29,7 +29,7 @@ func sweetGapTestFixture(t *testing.T, busy bool) (*ui.Tester, *sweetApp) {
 		a.msgs = append(a.msgs, paneMessage{Agent: agentSweet, Text: "## 小节\n\n" + strings.Repeat("这是助手回答的正文内容，用来测量底部间距。", 3) + fmt.Sprintf("末尾 %d。", i), At: base.Add(time.Duration(i)*time.Minute + 30*time.Second)})
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	tester.Frame()
 	return tester, a

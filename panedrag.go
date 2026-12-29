@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -57,9 +58,10 @@ func paneDropPlaceAt(x, y, w, h float32) paneDropPlace {
 	}
 }
 
-// dropPlaceOf reads where the pointer lets a pane go over el, or
-// paneDropNone when it is not a pane other than target.
-func dropPlaceOf(el ui.Element, dragged, target *pane) paneDropPlace {
+// dropPlaceOf reads where the pointer at (window coordinates, as
+// Element.OnDragMove and Element.OnDrop report it) lets a pane go over el,
+// or paneDropNone when it is not a pane other than target.
+func dropPlaceOf(el ui.Element, at ui.Point, dragged, target *pane) paneDropPlace {
 	if dragged == nil || dragged == target {
 		return paneDropNone
 	}
@@ -69,7 +71,10 @@ func dropPlaceOf(el ui.Element, dragged, target *pane) paneDropPlace {
 	if b.W <= 0 || b.H <= 0 {
 		return paneDropNone
 	}
-	x, y, _ := el.PointerPosition()
+	x, y, ok := el.WindowToLocal(at.X, at.Y)
+	if !ok {
+		return paneDropNone
+	}
 	return paneDropPlaceAt(x, y, b.W, b.H)
 }
 
@@ -188,26 +193,26 @@ func abs32(v float32) float32 {
 // on either theme: dropAccent for its border and label, dropTint for the
 // wash over the slot the pane would take.
 var (
-	dropAccent = ui.RGB(0x3b, 0x82, 0xf6)
-	dropTint   = ui.RGBA(0x3b, 0x82, 0xf6, 0.16)
+	dropAccent = style.RGB(0x3b, 0x82, 0xf6)
+	dropTint   = style.RGBA(0x3b, 0x82, 0xf6, 0.16)
 )
 
 // paneDropHint paints the half a dragged pane would take, or the whole pane
 // when it would trade places, with the label of what letting go does. It is
 // ignored by the pointer so the pane under it stays the drop target.
-func paneDropHint(c *ui.Context, place paneDropPlace, card bool) {
-	hint := ui.Box(c).Absolute().Left(0).Top(0).IgnoreInput(true)
+func paneDropHint(place paneDropPlace, card bool) {
+	hint := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0)).IgnoreInput(true)
 	switch place {
 	case paneDropLeft:
-		hint = hint.WidthPercent(50).HeightPercent(100)
+		hint = hint.Style(style.Width(style.Percent(50)), style.Height(style.Percent(100)))
 	case paneDropRight:
-		hint = hint.LeftPercent(50).WidthPercent(50).HeightPercent(100)
+		hint = hint.Style(style.Left(style.Percent(50)), style.Width(style.Percent(50)), style.Height(style.Percent(100)))
 	case paneDropTop:
-		hint = hint.WidthPercent(100).HeightPercent(50)
+		hint = hint.Style(style.Width(style.Percent(100)), style.Height(style.Percent(50)))
 	case paneDropBottom:
-		hint = hint.TopPercent(50).WidthPercent(100).HeightPercent(50)
+		hint = hint.Style(style.Top(style.Percent(50)), style.Width(style.Percent(100)), style.Height(style.Percent(50)))
 	case paneDropCenter:
-		hint = hint.WidthPercent(100).HeightPercent(100)
+		hint = hint.Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)))
 	default:
 		return
 	}
@@ -231,12 +236,13 @@ func paneDropHint(c *ui.Context, place paneDropPlace, card bool) {
 	default:
 		radii = [4]float32{r, r, r, r}
 	}
-	hint.Radius(radii[0], radii[1], radii[2], radii[3]).
-		Background(dropTint).Border(1, dropAccent).Children(func() {
-		ui.Column(c).Fill().Center().Children(func() {
-			ui.Row(c).Background(dropAccent).Radius(chromeRadius).Padding(4, 9).Children(func() {
-				ui.Text(c, paneDropLabel(place)).FontSize(11).FontWeight(500).
-					TextColor(ui.RGB(0xff, 0xff, 0xff))
+	// The border and the wash are the hint's own; the corner it rounds is
+	// the card's.
+	hint.Style(style.Radius(radii[0], radii[1], radii[2], radii[3]),
+		style.Background(dropTint), style.BorderWidth(1), style.BorderColor(dropAccent)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Row().Style(style.Background(dropAccent), style.Radius(chromeRadius), style.Padding(4, 9)).Children(func() {
+				ui.Text(paneDropLabel(place)).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(style.RGB(0xff, 0xff, 0xff)))
 			})
 		})
 	})

@@ -18,6 +18,13 @@ func TestVersionNewer(t *testing.T) {
 		{"v0.1.0", "0.0.99", true},
 		{"1.0.0", "1.0.0-beta.1", true},
 		{"1.0.0-beta.1", "1.0.0", false},
+		// A pre-release's numbers read numerically, as semver says: beta.10
+		// comes after beta.9, and a shorter set before one it starts.
+		{"1.0.0-beta.10", "1.0.0-beta.9", true},
+		{"1.0.0-beta.2", "1.0.0-beta.10", false},
+		{"1.0.0-beta", "1.0.0-beta.1", false},
+		{"1.0.0-beta.1", "1.0.0-alpha.5", true},
+		{"0.1.0-beta.1", "0.0.194", true},
 		{"", "0.0.1", false},
 	}
 	for _, c := range cases {

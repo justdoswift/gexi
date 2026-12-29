@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -13,11 +14,13 @@ import (
 // words themselves instead of the idle label.
 func TestPublishChipShowsTheWait(t *testing.T) {
 	dir := t.TempDir()
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		w := &workspace{}
-		ui.Row(c).Fill().Center().Background(tk.Background).Children(func() {
-			w.paneWorktreeButton(c, tk, &pane{Worktree: &paneWorktree{
+		// TODO(mygo 1.0): .Background(tk.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row(c).Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+			w.paneWorktreeButton(tk, &pane{Worktree: &paneWorktree{
 				Path: dir, Branch: "b", Base: "main", GitHub: true,
 				PR: 7, State: "open", shipHead: "a",
 				busy: worktreeBusyPublish,
@@ -43,10 +46,11 @@ func TestWorkingSessionShowsASpinner(t *testing.T) {
 	s := &session{ID: "s", Label: "Trace", Root: leaf(p)}
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, s, 0) })
 		})
 	}
 	tester := ui.NewTester(view, 320, 120)
@@ -56,6 +60,7 @@ func TestWorkingSessionShowsASpinner(t *testing.T) {
 	}
 
 	p.activity = nil
+	w.invalidate()
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleProgress, ""); ok {
 		t.Fatal("an idle session still draws a spinner")
@@ -85,10 +90,11 @@ func TestFinishedSessionShowsUnreadDotUntilSelected(t *testing.T) {
 		gitInfo:         map[string]gitSummary{},
 	}
 	w.appActive.Store(true)
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, finished, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.sessionRow(tk, pr, finished, 0)
 		})
 	}
 	tester := ui.NewTester(view, 320, 120)
@@ -151,16 +157,17 @@ func TestWorkingSessionDoesNotRebuild(t *testing.T) {
 	pr := &project{ID: "pr", Dir: t.TempDir(), Sessions: []*session{s}}
 	w := &workspace{Projects: []*project{pr}}
 	builds := 0
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		builds++
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Padding(12).Children(func() {
-			w.sessionRow(c, tk, pr, s, 0)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			w.live(func() { w.sessionRow(tk, pr, s, 0) })
 		})
 	}
 	tester := ui.NewTester(view, 320, 120)
 	tester.Frame()
-	if !tester.FramePending() {
+	if !tester.FrameRequested() {
 		t.Fatal("a working session asks for no frame: its spinner stands still")
 	}
 	builds = 0

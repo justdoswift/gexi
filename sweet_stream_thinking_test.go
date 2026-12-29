@@ -25,7 +25,7 @@ func TestSweetAppStreamRevealAnimation(t *testing.T) {
 	full := "这是流式输出的测试文本，需要一小段一小段显示出来。"
 	a.stream.Text = full
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	if tester.HasText(full) {
 		t.Fatal("streamed text appeared all at once on the first frame")
@@ -58,7 +58,7 @@ func TestSweetAppComposerHeaderPlacesStatusPlanAndModel(t *testing.T) {
 	a.model = "TopBar Model"
 	a.checklist = []sweetChecklistItem{{Text: "step one", Status: "in_progress"}, {Text: "step two", Status: "pending"}}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	planLabel := fmt.Sprintf("%s 0/2", locales.SweetAppPlan())
 	plan, ok := tester.Find(planLabel)
@@ -123,7 +123,7 @@ func TestSweetAppModelPickerShowsThinkingLevels(t *testing.T) {
 	a.thinkingLevel = "low"
 	a.modelOpen = true
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	for _, want := range []string{"思考强度", "关闭", "低", "高"} {
 		if !tester.HasText(want) {
@@ -147,7 +147,7 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	a.compactionStarted = time.Now().Add(-10600 * time.Millisecond)
 	a.status = locales.SweetAppCompacting()
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	title := strings.TrimRight(locales.SweetAppCompacting(), "…. ")
 	compaction, ok := tester.Find(title)
@@ -212,7 +212,7 @@ func TestSweetAppPendingPromptSitsAboveComposer(t *testing.T) {
 	a.pendingPrompt = &sweetPendingPrompt{text: "插队写的消息"}
 	a.checklist = []sweetChecklistItem{{Text: "step one", Status: "in_progress"}, {Text: "step two", Status: "pending"}}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	pending, ok := tester.Find("插队写的消息")
 	if !ok {
@@ -263,7 +263,7 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	a := p.sweet
 	a.started = true
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	idle, ok := tester.Find(locales.SweetAppSend())
 	if !ok {

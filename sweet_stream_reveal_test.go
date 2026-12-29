@@ -25,8 +25,8 @@ func TestSweetAppStreamRevealCatchup(t *testing.T) {
 		a := &sweetApp{}
 		src := strings.Repeat("字", tc.runes)
 		var shown int
-		tester := ui.NewTester(func(c *ui.Context) {
-			s, _ := a.revealStreamText(c, src)
+		tester := ui.NewTester(func() {
+			s, _ := a.revealStreamText(src)
 			shown = len(s)
 		}, 500, 200)
 		tester.Frame()

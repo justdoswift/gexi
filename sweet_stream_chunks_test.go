@@ -53,7 +53,7 @@ func TestSweetAppStreamChunksVirtuallyRendersLongReply(t *testing.T) {
 	a.streamReveal = sweetStreamReveal{shown: len(text), src: text, last: time.Now()}
 	w.FocusedPane = p.ID
 
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	tester.Frame()
 	if !tester.HasText("第 39 节") {

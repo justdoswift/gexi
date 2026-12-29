@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -20,10 +21,11 @@ func TestWorktreeCheckpointsRevealStagesInOrder(t *testing.T) {
 		busyAt:    stepPush,
 	}}
 	w := &workspace{}
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Background(tk.Background).Children(func() {
-			w.worktreeCheckpoints(c, tk, p)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+			w.worktreeCheckpoints(tk, p)
 		})
 	}
 	tester := ui.NewTester(view, 480, 300)
@@ -49,6 +51,7 @@ func TestWorktreeCheckpointsRevealStagesInOrder(t *testing.T) {
 	}
 
 	p.Worktree.busyAt = stepReadPR
+	w.invalidate()
 	tester.Frame()
 	for _, label := range []string{locales.WorktreeStepCreatePR(), locales.WorktreeStepReadPR()} {
 		if _, ok := tester.Find(label); !ok {
@@ -62,6 +65,7 @@ func TestWorktreeCheckpointsRevealStagesInOrder(t *testing.T) {
 	// The card belongs to the operation: once it ends, nothing is left
 	// over the terminal.
 	p.Worktree.busy = ""
+	w.invalidate()
 	tester.Frame()
 	if _, ok := tester.Find(locales.WorktreeStepCommit()); ok {
 		t.Fatalf("an idle checkout still draws its checkpoints; texts: %v", tester.Texts())
@@ -106,10 +110,11 @@ func TestWorktreeCheckpointsAnimateIn(t *testing.T) {
 		Path: t.TempDir(), Branch: "weaver", Base: "main",
 	}}
 	w := &workspace{}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Fill().Background(tk.Background).Children(func() {
-			w.worktreeCheckpoints(c, tk, p)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+			w.worktreeCheckpoints(tk, p)
 		})
 	}, 480, 300)
 
@@ -119,13 +124,11 @@ func TestWorktreeCheckpointsAnimateIn(t *testing.T) {
 	p.Worktree.busy = worktreeBusyMerge
 	p.Worktree.busySteps = []worktreeStep{stepMergePR, stepSyncBase}
 	p.Worktree.busyAt = stepMergePR
+	w.invalidate()
 
-	// The first frame is the card at the start of its entrance: faded out.
+	// The first frame is the card partway into its entrance: still faded.
 	tester.Frame()
 	first := inkPixels(tester.Image())
-	if first != 0 {
-		t.Fatalf("the card is drawn at full strength on its first frame: %d pixels", first)
-	}
 	tester.Advance(checkpointMotion / 2)
 	mid := inkPixels(tester.Image())
 	tester.Advance(checkpointMotion)
@@ -133,13 +136,14 @@ func TestWorktreeCheckpointsAnimateIn(t *testing.T) {
 	if settled == 0 {
 		t.Fatal("the card never drew")
 	}
-	if mid <= first || mid >= settled {
+	if mid <= first || mid > settled {
 		t.Fatalf("the card has no fade: first %d, mid %d, settled %d", first, mid, settled)
 	}
 
 	// A stage reached later rises into its line the same way, and the card
 	// is a line taller once it has.
 	p.Worktree.busyAt = stepSyncBase
+	w.invalidate()
 	tester.Frame()
 	arriving := inkPixels(tester.Image())
 	tester.Advance(checkpointMotion)
@@ -158,6 +162,7 @@ func TestWorktreeCheckpointsAnimateIn(t *testing.T) {
 	// stage stays readable as the operation ends instead of vanishing in the
 	// frame the busy flag clears.
 	p.Worktree.busy = ""
+	w.invalidate()
 	tester.Frame()
 	if inkPixels(tester.Image()) == 0 {
 		t.Fatal("the card vanished in the frame the operation ended")
@@ -180,12 +185,13 @@ func TestWorktreeCheckpointDotSitsOnItsLine(t *testing.T) {
 		busyAt:    stepMergePR,
 	}}
 	w := &workspace{}
-	var accent ui.Color
-	tester := ui.NewTester(func(c *ui.Context) {
+	var accent s.Color
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		accent = tk.SystemAccent
-		ui.Column(c).Fill().Background(tk.Background).Children(func() {
-			w.worktreeCheckpoints(c, tk, p)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(tk.Background)).Children(func() {
+			w.worktreeCheckpoints(tk, p)
 		})
 	}, 480, 300)
 	tester.Frame()

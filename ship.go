@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -140,7 +141,7 @@ func (w *workspace) shipForm(p *pane) string {
 
 // shipButton draws the pane header's publish control, in place of the old
 // WD / PR / Merge / Archive chips.
-func (w *workspace) shipButton(c *ui.Context, tk tokens, p *pane) {
+func (w *workspace) shipButton(tk tokens, p *pane) {
 	wt := p.Worktree
 	if wt == nil || wt.Detected || !wt.GitHub {
 		return
@@ -163,11 +164,13 @@ func (w *workspace) shipButton(c *ui.Context, tk tokens, p *pane) {
 		hint = locales.ShipNothingHint()
 		textColor = tk.MutedForeground
 	}
-	el := ui.Row(c).Height(chipHeight).Padding(0, chipPadX).Radius(chipRadius).
-		Border(1, ui.Transparent).Center().Tooltip(hint)
+	attrs := []s.Attr{s.Height(chipHeight), s.Padding(0, chipPadX), s.Radius(chipRadius), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Align(s.Center), s.Justify(s.Center)}
 	if enabled {
-		el = el.Cursor(ui.CursorPointer)
-		el = badge(c, el, tk, el.Hovered())
+		attrs = append(attrs, s.Cursor(s.CursorPointer))
+	}
+	el := ui.Row().Style(attrs...).Tooltip(hint)
+	if enabled {
+		el = badge(el, tk, false)
 	}
 	action := func() {}
 	if enabled {
@@ -176,11 +179,11 @@ func (w *workspace) shipButton(c *ui.Context, tk tokens, p *pane) {
 	el = el.OnClick(action)
 	el.Children(func() {
 		if busy {
-			worktreeSpinner(c, tk, label)
+			worktreeSpinner(tk, label)
 			return
 		}
-		ui.Text(c, label).FontSize(chipFont).FontWeight(600).
-			TextColor(textColor).SingleLine()
+		// TODO(mygo 1.0): .TextColor(textColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(s.FontSize(chipFont), s.FontWeight(600), s.TextColor(textColor), s.SingleLine(true))
 	})
 }
 

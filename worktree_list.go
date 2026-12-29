@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -329,10 +330,10 @@ func groupWorktreeRows(rows []worktreeRow) []worktreeGroup {
 
 // worktreesPage lists every worktree and keeps the page's cleanup action
 // beside them, so finding a checkout and clearing unused ones are one task.
-func (w *workspace) worktreesPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsWorktreesMerge())
-	settingsCard(c, tk, func() {
-		w.settingRowView(c, tk, settingRow{
+func (w *workspace) worktreesPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsWorktreesMerge())
+	settingsCard(tk, func() {
+		w.settingRowView(tk, settingRow{
 			title:  locales.SettingsAutoMergePR(),
 			detail: locales.SettingsAutoMergePRDetail(),
 			on:     w.settings.AutoMergePR,
@@ -341,8 +342,8 @@ func (w *workspace) worktreesPage(c *ui.Context, tk tokens) {
 				w.settings.save()
 			},
 		})
-		cardDivider(c, tk)
-		w.settingRowView(c, tk, settingRow{
+		cardDivider(tk)
+		w.settingRowView(tk, settingRow{
 			title:  locales.SettingsArchiveAfterMerge(),
 			detail: locales.SettingsArchiveAfterMergeDetail(),
 			on:     w.settings.ArchiveAfterMerge,
@@ -360,9 +361,9 @@ func (w *workspace) worktreesPage(c *ui.Context, tk tokens) {
 			archivedCount++
 		}
 	}
-	sectionLabel(c, tk, locales.SettingsWorktreesMaintenance())
-	settingsCard(c, tk, func() {
-		w.settingActionView(c, tk,
+	sectionLabel(tk, locales.SettingsWorktreesMaintenance())
+	settingsCard(tk, func() {
+		w.settingActionView(tk,
 			locales.SettingsCleanupWorktrees(),
 			locales.SettingsCleanupWorktreesDetail(),
 			locales.SettingsCleanupWorktreesAction(),
@@ -373,15 +374,15 @@ func (w *workspace) worktreesPage(c *ui.Context, tk tokens) {
 			},
 		)
 		if archivedCount > 0 {
-			cardDivider(c, tk)
+			cardDivider(tk)
 			if clearing := w.archivedClear; clearing != nil && !clearing.kept {
-				w.settingProgressView(c, tk,
+				w.settingProgressView(tk,
 					locales.WorktreeClearArchived(),
 					locales.WorktreeClearArchivedDetail(strconv.Itoa(archivedCount)),
 					locales.WorktreeClearProgress(strconv.Itoa(clearing.done), strconv.Itoa(clearing.total)),
 				)
 			} else {
-				w.settingActionView(c, tk,
+				w.settingActionView(tk,
 					locales.WorktreeClearArchived(),
 					locales.WorktreeClearArchivedDetail(strconv.Itoa(archivedCount)),
 					locales.ArchiveDelete(),
@@ -390,15 +391,15 @@ func (w *workspace) worktreesPage(c *ui.Context, tk tokens) {
 			}
 		}
 		if keptCount > 0 {
-			cardDivider(c, tk)
+			cardDivider(tk)
 			if clearing := w.archivedClear; clearing != nil && clearing.kept {
-				w.settingProgressView(c, tk,
+				w.settingProgressView(tk,
 					locales.WorktreeClearKept(),
 					locales.WorktreeClearKeptDetail(strconv.Itoa(keptCount)),
 					locales.WorktreeClearProgress(strconv.Itoa(clearing.done), strconv.Itoa(clearing.total)),
 				)
 			} else {
-				w.settingActionView(c, tk,
+				w.settingActionView(tk,
 					locales.WorktreeClearKept(),
 					locales.WorktreeClearKeptDetail(strconv.Itoa(keptCount)),
 					locales.ArchiveDelete(),
@@ -407,22 +408,23 @@ func (w *workspace) worktreesPage(c *ui.Context, tk tokens) {
 			}
 		}
 	})
-	sectionLabel(c, tk, locales.SettingsWorktreesAll())
+	sectionLabel(tk, locales.SettingsWorktreesAll())
 	rows := w.worktreeRows()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(rows) == 0 {
-		settingsCard(c, tk, func() {
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
-				ui.Text(c, locales.SettingsWorktreesEmpty()).FontSize(12).
-					TextColor(tk.MutedForeground)
+		settingsCard(tk, func() {
+			ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(locales.SettingsWorktreesEmpty()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
 			})
 		})
 		return
 	}
 	for _, group := range groupWorktreeRows(rows) {
-		sectionLabel(c, tk, group.name)
-		settingsCardMotion(c, tk, group.name, func() {
+		sectionLabel(tk, group.name)
+		settingsCardMotion(tk, group.name, func() {
 			for i, row := range group.rows {
-				w.worktreeRowSlot(c, tk, row, i == 0)
+				w.worktreeRowSlot(tk, row, i == 0)
 			}
 		})
 	}
@@ -444,52 +446,51 @@ func worktreeRowKey(row worktreeRow) string {
 
 // worktreeRowSlot is one worktree row and the divider above it, keyed so the
 // card can animate the row in and out without the list jumping.
-func (w *workspace) worktreeRowSlot(c *ui.Context, tk tokens, row worktreeRow, first bool) {
-	slot := ui.Column(c.Key("worktree-row:" + worktreeRowKey(row)))
-	slot.Transition(ui.ElementTransition{
-		Duration: rowMotion,
-		Ease:     ui.EaseOut,
-		Position: true,
-		Enter:    &ui.Motion{Y: -4},
-		Exit:     &ui.Motion{Y: -4},
-	})
+func (w *workspace) worktreeRowSlot(tk tokens, row worktreeRow, first bool) {
+	slot := ui.Column().Key("worktree-row:"+worktreeRowKey(row)).Style(
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: rowMotion, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true}),
+		style.Enter(style.Opacity(0), style.Y(-4)),
+		style.Exit(style.Opacity(0), style.Y(-4)),
+	)
 	slot.Children(func() {
 		if !first {
-			cardDivider(c, tk)
+			cardDivider(tk)
 		}
-		w.worktreeRowView(c, tk, row)
+		w.worktreeRowView(tk, row)
 	})
 }
 
-func (w *workspace) worktreeRowView(c *ui.Context, tk tokens, row worktreeRow) {
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(8).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Text(c, row.branch()).FontSize(13).TextColor(tk.Foreground)
-				ui.Text(c, row.status()).FontSize(11).TextColor(tk.MutedForeground)
+func (w *workspace) worktreeRowView(tk tokens, row worktreeRow) {
+	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(8)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(row.branch()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
+				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(row.status()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
 			})
-			ui.Text(c, row.detail()).FontSize(11).
-				TextColor(tk.MutedForeground).SingleLine()
+			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(row.detail()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.SingleLine(true))
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		switch {
 		case row.archived != nil:
 			a := *row.archived
-			outlineButton(c, tk, locales.ArchiveRestore(), func() {
+			outlineButton(tk, locales.ArchiveRestore(), func() {
 				w.restoreArchivedWorktree(a)
 			})
-			outlineButton(c, tk, locales.ArchiveDelete(), func() {
+			outlineButton(tk, locales.ArchiveDelete(), func() {
 				w.confirmDeleteArchived(a)
 			})
 		case row.pane != nil:
 			p := row.pane
-			outlineButton(c, tk, locales.WorktreeShow(), func() { w.revealPane(p) })
+			outlineButton(tk, locales.WorktreeShow(), func() { w.revealPane(p) })
 		case row.entry.Broken:
 			e := row.entry
-			outlineButton(c, tk, locales.ArchiveDelete(), func() { w.confirmDeleteBroken(e) })
+			outlineButton(tk, locales.ArchiveDelete(), func() { w.confirmDeleteBroken(e) })
 		default:
 			e := row.entry
-			outlineButton(c, tk, locales.WorktreeOpen(), func() { w.openWorktreeAt(e) })
+			outlineButton(tk, locales.WorktreeOpen(), func() { w.openWorktreeAt(e) })
 		}
 	})
 }

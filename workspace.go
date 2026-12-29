@@ -125,7 +125,21 @@ func (p *project) name() string {
 // workspace mirrors gexi's model: projects, the session each holds, focus,
 // and the control server that drives it all from outside the process.
 type workspace struct {
-	InstanceID      string
+	InstanceID string
+	// installingRelease is set while the way back to a release downloads and
+	// stages it. The download runs off the UI thread and clears it itself,
+	// so it is atomic; releaseProgress is the step it is on, which only the
+	// UI thread writes.
+	installingRelease atomic.Bool
+	releaseProgress   string
+	// releaseError is why the last install failed, shown in the row it came
+	// from: the toast it also raises lives in the main window, which may be
+	// behind the Settings window the action was pressed in.
+	releaseError string
+	// ctx is the window's context, kept from the view so a change can be
+	// posted to it from anywhere.
+	ctx *ui.Context
+
 	Projects        []*project
 	SelectedSession string
 	FocusedPane     string
@@ -145,8 +159,6 @@ type workspace struct {
 	// sweetSettingsFile is set only by the real app, so the Agent page edits
 	// Sweet's own settings.json without tests touching the user's folder.
 	sweetSettingsFile string
-	// sidebarPos is how much of the sidebar shows while it slides.
-	sidebarPos sidebarSlide
 	// stageRailShown tells that the off-stage panes' rail has drawn once since
 	// the zoom began, so its cards slide in only on entry.
 	stageRailShown bool
@@ -164,13 +176,36 @@ type workspace struct {
 	// the stage's own size, so its program neither reflows nor redraws while
 	// its card moves.
 	stageFit stageFitState
+	// closeTarget is the pane whose close is being asked about.
+	closeTarget *pane
+	// quitAsked is when ⌘Q last asked to quit.
+	quitAsked time.Time
 	// sidebarListH is the sidebar list's last layout height. The list's
 	// content is at least that tall, which keeps the idle fold at the
 	// list's bottom until the list outgrows the window and scrolls.
 	sidebarListH float32
-	// sidebarList gives the project rows their identity, so one that comes,
-	// goes or is reordered glides to its place.
-	sidebarList ui.ListState
+	// rev is the change counter the views follow: every state change the
+	// window shows bumps it (see invalidate).
+	rev *ui.Signal[uint64]
+	// layout counts the changes that remake the split tree: a session
+	// chosen, a pane opened or closed, a zoom, a pane moved. The terminal
+	// views hang under it, so a title or an agent's state changing does not
+	// remake them.
+	layout *ui.Signal[uint64]
+	// hidden tells that no part of the window shows, and hiddenStale that a
+	// change came while it did not. A window that draws no frames cannot
+	// settle the styles each rebuild makes (the toolkit sweeps them between
+	// frames), so the rebuild waits for the window to show, and one build
+	// then catches up. hiddenLayout says the split tree changed too.
+	hidden       ui.Reader[bool]
+	hiddenStale  bool
+	hiddenLayout bool
+	// sideWidth and stageScale are the sidebar's slide and the stage's zoom
+	// growth, made once as the window opens; sidebarScroll keeps the list's
+	// place while its rows are made again.
+	sideWidth     *ui.Animated
+	stageScale    *ui.Animated
+	sidebarScroll *ui.ScrollState
 	// updateVersion is the version the last check for updates found, "" when
 	// there is none: the footer's update button shows while it is set.
 	updateVersion string
@@ -239,7 +274,7 @@ type workspace struct {
 	// both start from the beginning.
 	themeQuery     string
 	themeQuerySeen string
-	themeScroll    [2]ui.ScrollState
+	themeScroll    [2]*ui.ScrollState
 	// terminalFontChoice and terminalSizeChoice are the settings page's
 	// fields; the Seen pair notices a new value so it is saved and applied
 	// once, not every frame.
@@ -272,7 +307,7 @@ type workspace struct {
 	// resOpen shows the resource usage popover from the gauge button beside
 	// search; resSample is the reading drawn in it, and resRunning says its
 	// sampler goroutine is live. Main thread only, the sampler posting to it.
-	resOpen    bool
+	resOpen    *ui.Signal[bool]
 	resSample  resourceMeter
 	resRunning bool
 	// searchCursor is the hit the search's Up, Down, Home and End choose,
@@ -473,6 +508,7 @@ func newWorkspace() *workspace {
 		prHostProbed:     map[string]time.Time{},
 		remoteConns:      map[string]*remoteConn{},
 		worktreeRestores: map[string][]string{},
+		resOpen:          ui.NewSignal(false),
 	}
 	w.appActive.Store(true)
 	w.noteActivity()
@@ -665,7 +701,7 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	delete(w.collapsed, pr.ID)
 	w.FocusedPane = p.ID
 	w.focusReq = p.ID
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 	w.refreshGit()
 	return s, nil
@@ -726,7 +762,7 @@ func (w *workspace) splitPane(p *pane, ax axis, command []string, dir string) (*
 	if auto && p.Worktree != nil && !p.Worktree.Detected && dir != p.dir() {
 		w.flash(locales.WorktreeSplitProject())
 	}
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 	return np, nil
 }
@@ -765,7 +801,7 @@ func panesHaveAgent(panes []*pane) bool {
 func (w *workspace) confirmClose(title, message string, action func()) {
 	parent := w.win
 	go func() {
-		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		res, err := askNative(mygo.MessageOptions{
 			Parent:             parent,
 			Type:               mygo.MessageWarning,
 			Title:              title,
@@ -869,6 +905,12 @@ func (w *workspace) requestCloseByUser(p *pane) {
 	// The pane's close button on another Mac closes it there.
 	if p.remote != nil {
 		p.remote.conn.closePane(p.remote.id)
+		return
+	}
+	// One question at a time: a second alert for the same pane would queue
+	// behind the one showing, and then ask about a pane that is already
+	// gone.
+	if w.closeTarget == p {
 		return
 	}
 	if p.agent != nil || p.sawAgent || len(p.lastAgentRestore) > 0 {
@@ -1035,7 +1077,7 @@ func (w *workspace) closePane(p *pane) {
 	w.removePaneFromLayout(p)
 	w.stayZoomed(s, p)
 	w.fixFocusAfterRemoval(p)
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 }
 
@@ -1259,7 +1301,7 @@ func (w *workspace) selectSession(id string) {
 	if s.remote != nil {
 		w.notifyRemoteFocus(s)
 	}
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 	w.refreshGit()
 }
@@ -1367,7 +1409,7 @@ func (w *workspace) toggleZoom(p *pane) {
 		w.notifyRemoteFocus(s)
 	}
 	w.zoomSettling = true
-	w.invalidate()
+	w.invalidateLayout()
 	w.scheduleSave()
 }
 
@@ -1526,6 +1568,17 @@ func (w *workspace) invalidate() {
 	if w.win != nil {
 		w.win.Invalidate()
 	}
+	// The views follow the revision by binding to it. Bumping it here, in
+	// the middle of whatever asked for the change — a terminal's output, a
+	// view's own body — made the views that follow it run there and then,
+	// inside that frame, and the engine's stack of views came out of step.
+	// Posted, the bump runs as a handler of its own, between frames.
+	bump := func() { w.revision().Update(func(n uint64) uint64 { return n + 1 }) }
+	if w.ctx != nil {
+		w.ctx.Post(bump)
+		return
+	}
+	bump()
 }
 
 // noteUpdate reads the version the last check found and repaints when it
@@ -1570,6 +1623,42 @@ func (w *workspace) agentPaneRunning() bool {
 			return true
 		}
 	}
+	return false
+}
+
+// quitConfirmWindow is how soon ⌘Q must be pressed again to quit. A second
+// press inside it confirms; a later one asks again.
+const quitConfirmWindow = 2 * time.Second
+
+// requestQuit runs the ⌘Q menu item. The first press only asks, so a stray
+// shortcut while an agent is working does not end every session at once; a
+// second press within quitConfirmWindow quits. Main thread.
+func (w *workspace) requestQuit() {
+	if w.quitting {
+		return
+	}
+	if w.confirmQuit(time.Now()) {
+		w.quitting = true
+		mygo.App.Quit()
+		return
+	}
+	// The window hides rather than closes, so ⌘Q often arrives with nothing
+	// on screen to show the answer: bring it back to carry the hint.
+	if w.win != nil && !w.win.IsVisible() {
+		w.win.Show()
+		w.win.Focus()
+	}
+	w.flash(locales.QuitConfirm())
+}
+
+// confirmQuit reports whether a quit asked at now is the second press that
+// confirms one. The first press only records the time. Main thread.
+func (w *workspace) confirmQuit(now time.Time) bool {
+	if !w.quitAsked.IsZero() && now.Sub(w.quitAsked) <= quitConfirmWindow {
+		w.quitAsked = time.Time{}
+		return true
+	}
+	w.quitAsked = now
 	return false
 }
 

@@ -9,7 +9,7 @@ import (
 
 func TestResourcePanelRendersAgentColumn(t *testing.T) {
 	w := &workspace{
-		resOpen: true,
+		resOpen: ui.NewSignal(true),
 		resSample: resourceMeter{
 			gexi: resourceRow{title: "GEXI", memoryBytes: 86 << 20, cpu: 1.2, procs: 1},
 			panes: []resourceRow{
@@ -23,8 +23,9 @@ func TestResourcePanelRendersAgentColumn(t *testing.T) {
 			totalCPU:    7.2,
 		},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
-		w.resourcePanel(c, themeTokens(c.Theme()))
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		w.resourcePanel(themeTokens(c.Theme()))
 	}, 520, 560)
 	tester.Frame()
 	tester.Frame()

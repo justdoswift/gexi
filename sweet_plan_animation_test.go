@@ -23,7 +23,7 @@ func TestSweetAppPlanOpenCloseAnimatesSmoothly(t *testing.T) {
 		{Text: "步骤三", Status: "pending"},
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	planLabel := fmt.Sprintf("%s 0/3", locales.SweetAppPlan())
 	planBefore, ok := tester.Find(planLabel)
@@ -114,7 +114,7 @@ func TestSweetAppPlanCompletedDotAndRunningPulse(t *testing.T) {
 		{Text: "待办步骤", Status: "pending"},
 	}
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	tester.Advance(400 * time.Millisecond)
 	tester.Frame()

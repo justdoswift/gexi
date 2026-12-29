@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -178,10 +179,11 @@ func TestReplyReaderLaysOutMarkdown(t *testing.T) {
 			open: true, pane: p, agent: agentSweetBolt, msgs: p.conversation,
 		},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Row(c).Fill().Children(func() {
-			w.replyView(c, tk)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			w.replyView(tk)
 		})
 	}, 820, 760)
 	tester.Frame()

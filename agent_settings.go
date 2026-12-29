@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -743,7 +744,7 @@ func (w *workspace) loadSweetAutoCompact() {
 	w.sweetAutoCompactSeen = w.sweetAutoCompactChoice
 }
 
-func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
+func (w *workspace) sweetAutoCompactRow(tk tokens) {
 	if !w.sweetAutoCompactLoaded {
 		w.loadSweetAutoCompact()
 	}
@@ -764,77 +765,87 @@ func (w *workspace) sweetAutoCompactRow(c *ui.Context, tk tokens) {
 			options = append(options, w.sweetAutoCompactChoice)
 		}
 	}
-	w.settingActionRow(c, tk,
+	choice := ui.NewSignal(w.sweetAutoCompactChoice)
+	w.settingActionRow(tk,
 		locales.SettingsSweetAutoCompact(),
 		locales.SettingsSweetAutoCompactDetail(), func() {
-			settingSelect(c, tk, &w.sweetAutoCompactChoice, options)
+			settingSelect(tk, choice, options)
 		})
-	if w.sweetAutoCompactChoice == w.sweetAutoCompactSeen {
-		return
-	}
-	percent := 0
-	if w.sweetAutoCompactChoice != off {
-		if n, err := strconv.Atoi(strings.TrimSuffix(w.sweetAutoCompactChoice, "%")); err == nil && n >= 1 && n <= 99 {
-			percent = n
+	ui.Effect(func() {
+		v := choice.Get()
+		if v == w.sweetAutoCompactSeen {
+			return
 		}
-	}
-	if err := writeSweetAutoCompact(w.sweetSettingsFile, percent); err != nil {
-		w.loadSweetAutoCompact()
-		return
-	}
-	w.sweetAutoCompactSeen = w.sweetAutoCompactChoice
-	w.maybeAutoCompactSweetApps()
+		percent := 0
+		if v != off {
+			if n, err := strconv.Atoi(strings.TrimSuffix(v, "%")); err == nil && n >= 1 && n <= 99 {
+				percent = n
+			}
+		}
+		if err := writeSweetAutoCompact(w.sweetSettingsFile, percent); err != nil {
+			w.loadSweetAutoCompact()
+			return
+		}
+		w.sweetAutoCompactChoice = v
+		w.sweetAutoCompactSeen = v
+		w.maybeAutoCompactSweetApps()
+	})
 }
 
 // agentsPage is Settings › Agent: the agents Gexi launches and the one
 // control each needs here. Today that is Sweet, which ships from its own
 // release channel, so this page installs it and keeps it current.
-func (w *workspace) agentsPage(c *ui.Context, tk tokens) {
-	sectionLabel(c, tk, locales.SettingsAgentAgents())
-	settingsCard(c, tk, func() {
-		w.sweetAgentRow(c, tk)
+func (w *workspace) agentsPage(tk tokens) {
+	sectionLabel(tk, locales.SettingsAgentAgents())
+	settingsCard(tk, func() {
+		w.sweetAgentRow(tk)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if msg, warn := w.sweetAgentStatus(); msg != "" {
-			cardDivider(c, tk)
-			ui.Row(c).Padding(10, 16, 10, 16).Children(func() {
+			cardDivider(tk)
+			ui.Row().Style(s.Padding(10, 16, 10, 16)).Children(func() {
 				color := tk.MutedForeground
 				if warn {
 					color = tk.Waiting
 				}
-				ui.Text(c, msg).FontSize(11).TextColor(color).Selectable()
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(msg).Style(s.FontSize(11), s.TextColor(color)).Selectable()
 			})
 		}
-		cardDivider(c, tk)
-		w.sweetAutoCompactRow(c, tk)
+		cardDivider(tk)
+		w.sweetAutoCompactRow(tk)
 	})
 }
 
-func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
+func (w *workspace) sweetAgentRow(tk tokens) {
 	title := locales.SettingsSweet()
-	ui.Row(c).Padding(10, 16, 10, 16).Gap(10).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(s.Padding(10, 16, 10, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := agentLogoSource(agentSweet, tk); src != nil {
-			ui.Image(c, src).Width(16).Height(16).IgnoreInput(true)
+			imageOf(src).Style(s.Width(16), s.Height(16)).IgnoreInput(true)
 		}
-		ui.Text(c, title).FontSize(13).TextColor(tk.Foreground).SingleLine()
-		ui.Text(c, w.sweetAgentDetail()).FontSize(11).TextColor(tk.MutedForeground).SingleLine()
-		ui.Spacer(c)
+		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(s.FontSize(13), s.TextColor(tk.Foreground), s.SingleLine(true))
+		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(w.sweetAgentDetail()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
+		ui.Spacer()
 		switch {
 		case w.sweetInstalling:
 			switch w.sweetStage {
 			case sweetStageDownloading:
-				settingPercentSlot(c, tk, title, w.sweetPercent)
+				settingPercentSlot(tk, title, w.sweetPercent)
 			case sweetStageInstalling:
-				settingLoadingSlot(c, tk, title, locales.SettingsSweetInstalling())
+				settingLoadingSlot(tk, title, locales.SettingsSweetInstalling())
 			default:
-				settingLoadingSlot(c, tk, title, locales.SettingsSweetChecking())
+				settingLoadingSlot(tk, title, locales.SettingsSweetChecking())
 			}
 		case w.sweetChecking:
-			settingLoadingSlot(c, tk, title, locales.SettingsSweetChecking())
+			settingLoadingSlot(tk, title, locales.SettingsSweetChecking())
 		default:
 			label, icon, action := w.sweetAgentAction()
 			if icon != "" {
-				settingIconActionSlot(c, tk, title, icon, label, action)
+				settingIconActionSlot(tk, title, icon, label, action)
 			} else {
-				settingActionSlot(c, tk, title, label, action)
+				settingActionSlot(tk, title, label, action)
 			}
 		}
 	})
@@ -843,22 +854,22 @@ func (w *workspace) sweetAgentRow(c *ui.Context, tk tokens) {
 // settingLoadingSlot is the Agent row's indeterminate working state: a
 // loading mark where the button was, with no visible status text. label
 // names the operation for assistive technology.
-func settingLoadingSlot(c *ui.Context, tk tokens, id, label string) {
-	settingControlSlot(c, id, "progress", func() {
-		ui.Row(c).Height(24).Width(24).Shrink(0).Center().Children(func() {
-			worktreeSpinner(c, tk, label)
+func settingLoadingSlot(tk tokens, id, label string) {
+	settingControlSlot(id, "progress", func() {
+		ui.Row().Style(s.Height(24), s.Width(24), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			worktreeSpinner(tk, label)
 		})
 	})
 }
 
 // settingPercentSlot is a measured download: just the percentage, with no
 // words, so the row stays quiet while it counts up.
-func settingPercentSlot(c *ui.Context, tk tokens, id string, percent int) {
+func settingPercentSlot(tk tokens, id string, percent int) {
 	percent = max(0, min(percent, 100))
-	settingControlSlot(c, id, "progress", func() {
-		ui.Row(c).Height(24).Shrink(0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, strconv.Itoa(percent)+"%").FontSize(12).TextColor(tk.MutedForeground).
-				SingleLine().ContentTransition(ui.ContentTransition{Numeric: true})
+	settingControlSlot(id, "progress", func() {
+		ui.Row().Style(s.Height(24), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(strconv.Itoa(percent)+"%").Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.SingleLine(true)).ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})
 }

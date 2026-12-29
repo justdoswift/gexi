@@ -61,7 +61,7 @@ func TestSweetAppConclusionDividerTracksFinalAnswer(t *testing.T) {
 	}
 
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	if !tester.HasText("checking files") || !tester.HasText("the final answer") {
 		t.Fatalf("rendered reply missing process or conclusion: %v", tester.Texts())

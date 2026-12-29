@@ -91,9 +91,9 @@ func TestSidebarDragsAProjectToAnotherPlace(t *testing.T) {
 	}
 	// Let go above alpha's middle: gamma goes before it, at the top.
 	x, y := dst.X+dst.W/2, dst.Y+2
-	tester.Press(src.X+src.W/2, src.Y+src.H/2)
-	tester.Move(x, y)
-	tester.Release(x, y)
+	tester.Press(ui.Point{X: src.X + src.W/2, Y: src.Y + src.H/2}, 0)
+	tester.MoveTo(ui.Point{X: x, Y: y})
+	tester.Release(ui.Point{X: x, Y: y})
 	tester.Frame()
 
 	if len(w.Projects) != 3 {
@@ -144,9 +144,9 @@ func dragRow(t *testing.T, tester *ui.Tester, from string, x, y float32) {
 	if !ok {
 		t.Fatalf("the %q row is not there; texts = %q", from, tester.Texts())
 	}
-	tester.Press(src.X+src.W/2, src.Y+src.H/2)
-	tester.Move(x, y)
-	tester.Release(x, y)
+	tester.Press(ui.Point{X: src.X + src.W/2, Y: src.Y + src.H/2}, 0)
+	tester.MoveTo(ui.Point{X: x, Y: y})
+	tester.Release(ui.Point{X: x, Y: y})
 	tester.Frame()
 }
 

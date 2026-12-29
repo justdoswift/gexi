@@ -465,11 +465,11 @@ func (w *workspace) resourceRoots() []resourceRoot {
 // toggleResourceMeter opens or closes the resource popover and starts its
 // sampler the first time it opens. Main thread only.
 func (w *workspace) toggleResourceMeter() {
-	if w.resOpen {
-		w.resOpen = false
+	if w.resOpen.Get() {
+		w.resOpen.Set(false)
 		return
 	}
-	w.resOpen = true
+	w.resOpen.Set(true)
 	w.resSample = resourceMeter{loading: true}
 	if !w.resRunning {
 		w.resRunning = true
@@ -491,7 +491,7 @@ func (w *workspace) sampleResources() {
 		var open bool
 		var roots []resourceRoot
 		mygo.RunOnMain(func() {
-			open = w.resOpen
+			open = w.resOpen.Get()
 			if open {
 				roots = w.resourceRoots()
 			} else {
@@ -522,7 +522,7 @@ func (w *workspace) sampleResources() {
 		}
 
 		mygo.RunOnMain(func() {
-			if w.resOpen {
+			if w.resOpen.Get() {
 				w.resSample = m
 				w.invalidate()
 			}

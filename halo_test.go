@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,18 +13,24 @@ import (
 // rest, the full second after a task ends, and the shorter fade the desktop
 // asks for when it asks for less motion.
 func TestHaloEffectLastsItsDuration(t *testing.T) {
-	tk := defaultTokens(false, ui.RGB(0xac, 0x46, 0xea))
+	tk := defaultTokens(false, s.RGB(0xac, 0x46, 0xea))
 	p := &pane{}
 	var running bool
-	tt := ui.NewTester(func(c *ui.Context) {
-		running = p.haloEffect(c, tk) != nil
+	var now time.Time
+	tt := ui.NewTester(func() {
+		ui.OnFrame(func(f ui.Frame) bool {
+			now = f.Now
+			running = p.haloEffect(tk) != nil
+			return true
+		})
 	}, 20, 20)
 
+	tt.Frame()
 	if running {
 		t.Fatal("a pane that has not finished anything lit up")
 	}
 
-	p.haloStart = tt.Now()
+	p.haloStart = now
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	if !running {
@@ -35,7 +42,7 @@ func TestHaloEffectLastsItsDuration(t *testing.T) {
 	}
 
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	p.haloStart = tt.Now()
+	p.haloStart = now
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	if !running {
@@ -51,13 +58,13 @@ func TestHaloEffectLastsItsDuration(t *testing.T) {
 // it changes that card and nothing around it: the chrome beside and below a
 // pane never takes the light.
 func TestHaloStaysInsideItsPane(t *testing.T) {
-	tk := defaultTokens(false, ui.RGB(0xac, 0x46, 0xea))
+	tk := defaultTokens(false, s.RGB(0xac, 0x46, 0xea))
 	frame := func(at float32) *image.RGBA {
-		view := func(c *ui.Context) {
-			ui.Column(c).Fill().Background(ui.RGB(0x08, 0x08, 0x0a)).Padding(20).Children(func() {
-				ui.Box(c).Width(300).Height(180).Background(tk.Background).Radius(6).Clip().Children(func() {
-					ui.Column(c).Fill().Effect(haloAt(at, tk, false)).Padding(12).Children(func() {
-						ui.Text(c, "done").FontSize(13).TextColor(tk.Foreground)
+		view := func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(0x08, 0x08, 0x0a)), s.Padding(20)).Children(func() {
+				ui.Box().Style(s.Width(300), s.Height(180), s.Background(tk.Background), s.Radius(6), s.Overflow(s.Clip)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12)).Effect(haloAt(at, tk, false)).Children(func() {
+						ui.Text("done").Style(s.FontSize(13), s.TextColor(tk.Foreground))
 					})
 				})
 			})

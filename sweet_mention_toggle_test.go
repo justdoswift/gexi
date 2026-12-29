@@ -17,7 +17,7 @@ func TestSweetAppMentionButtonToggles(t *testing.T) {
 	a.started = true
 	a.draft = "hello"
 	w.FocusedPane = p.ID
-	tester := ui.NewTester(func(c *ui.Context) { w.sweetAppView(c, themeTokens(c.Theme()), p) }, 900, 760)
+	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	btn, ok := tester.Find(locales.SweetAppMention())
 	if !ok {
