@@ -5642,6 +5642,36 @@ func (msgs Messages) ResourceGexiApp() string {
 	return Catalog.Format(msgs.locale, "resourceGexiApp", nil)
 }
 
+// ResourceType says "Type"
+// in the language the app shows.
+func ResourceType() string { return In(i18n.Locale()).ResourceType() }
+
+// ResourceType says "Type"
+// in the language of msgs.
+func (msgs Messages) ResourceType() string {
+	return Catalog.Format(msgs.locale, "resourceType", nil)
+}
+
+// ResourceAppTag says "APP"
+// in the language the app shows.
+func ResourceAppTag() string { return In(i18n.Locale()).ResourceAppTag() }
+
+// ResourceAppTag says "APP"
+// in the language of msgs.
+func (msgs Messages) ResourceAppTag() string {
+	return Catalog.Format(msgs.locale, "resourceAppTag", nil)
+}
+
+// ResourceCLITag says "CLI"
+// in the language the app shows.
+func ResourceCLITag() string { return In(i18n.Locale()).ResourceCLITag() }
+
+// ResourceCLITag says "CLI"
+// in the language of msgs.
+func (msgs Messages) ResourceCLITag() string {
+	return Catalog.Format(msgs.locale, "resourceCLITag", nil)
+}
+
 // ResourceMemory says "Memory"
 // in the language the app shows.
 func ResourceMemory() string { return In(i18n.Locale()).ResourceMemory() }

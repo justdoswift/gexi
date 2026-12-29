@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -11,26 +10,20 @@ import (
 
 const (
 	// resourcePanelWidth follows the chosen "compact instrument" direction:
-	// wide enough for a monospace terminal name, its agent tag and two
+	// wide enough for a monospace terminal name, a type column and two
 	// inline ratios.
 	resourcePanelWidth float32 = 498
 	// The two metric columns are right-aligned; the name column takes what
 	// is left.
+	resourceTypeCol   float32 = 44
 	resourceMemoryCol float32 = 88
 	resourceCPUCol    float32 = 62
 	resourceColGap    float32 = 10
 	resourceInset     float32 = 15
 	resourceMonoFont          = "SF Mono, Menlo, monospace"
-
-	// The list is a ledger of the total: the app and each group subtotal are
-	// top-level rows that add up to the strip above, and a group's panes are
-	// its indented leaves. A group with a single pane only shows a caption
-	// so the same reading is not printed twice.
-	resourceRowTop   float32 = 34 // GEXI app row
-	resourceRowTotal float32 = 32 // group subtotal row (two or more panes)
-	resourceRowLeaf  float32 = 30 // one pane under its group
-	resourceCaption  float32 = 26 // group label when it carries no subtotal
-	resourceRailW    float32 = 11
+	// Every row of the ledger is one consumer: the app or one pane, all at
+	// the same level and the same height, so the rows add up to the strip.
+	resourceRowH float32 = 32
 )
 
 // resourcePopover anchors the resource usage panel under the gauge button
@@ -53,13 +46,13 @@ func (w *workspace) resourcePopover(c *ui.Context, tk tokens, anchor ui.Element)
 	})
 }
 
-// resourcePanel draws one reading of the popover: the header, an inverted
-// total strip, the ledger of what makes up that total, and the footer. The
-// figures are replaced every second while the popover stays open.
+// resourcePanel draws one reading of the popover: the header with the
+// reclaim button, an inverted total strip, and the flat ledger of who uses
+// that total. The figures are replaced every second while it stays open.
 func (w *workspace) resourcePanel(c *ui.Context, tk tokens) {
 	m := w.resSample
 	ui.Column(c).FillWidth().Children(func() {
-		resourceHeader(c, tk, m)
+		w.resourceHeader(c, tk, m)
 		if m.loading {
 			ui.Text(c, locales.ResourceSampling()).FontSize(12).TextColor(tk.MutedForeground).
 				Padding(0, resourceInset, 14, resourceInset)
@@ -74,11 +67,10 @@ func (w *workspace) resourcePanel(c *ui.Context, tk tokens) {
 		}
 		resourceTotalStrip(c, tk, m)
 		resourceProcesses(c, tk, m)
-		w.resourceFooter(c, tk)
 	})
 }
 
-func resourceHeader(c *ui.Context, tk tokens, m resourceMeter) {
+func (w *workspace) resourceHeader(c *ui.Context, tk tokens, m resourceMeter) {
 	ui.Row(c).FillWidth().Padding(15, resourceInset, 11, resourceInset).
 		AlignItems(ui.Center).Gap(9).Children(func() {
 		if src := iconSource("gauge", colorHex(tk.Background)); src != nil {
@@ -90,6 +82,7 @@ func resourceHeader(c *ui.Context, tk tokens, m resourceMeter) {
 			TextColor(tk.Foreground).SingleLine()
 		ui.Spacer(c)
 		if !m.loading && m.err == "" {
+			outlineIconButton(c, tk, "leaf", locales.ResourceReclaim(), func() { w.reclaimIdleMemory() })
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 				ui.Box(c).Width(6).Height(6).Radius(3).Background(tk.Working)
 				ui.Text(c, locales.ResourceLive()).FontSize(12).TextColor(tk.MutedForeground).SingleLine()
@@ -134,19 +127,41 @@ func splitResourceQuantity(s string) (value, unit string) {
 	return s, ""
 }
 
-// resourceProcesses draws the ledger below the total strip: the app row,
-// then the terminal group and the Sweet App group. The app and every group
-// subtotal are siblings at the same left edge and add up to the total; only
-// the panes inside a group are indented under its rail.
+// resourceProcesses draws the ledger below the total strip as one flat list:
+// the app (APP) first, then every terminal and Sweet App pane (CLI) in
+// sidebar order. Every row is a sibling and the rows add up to the total.
 func resourceProcesses(c *ui.Context, tk tokens, m resourceMeter) {
-	ui.Column(c).FillWidth().Padding(1, 0, 4, 0).Children(func() {
+	ui.Column(c).FillWidth().Padding(1, 0, 10, 0).Children(func() {
 		resourceColumnHeader(c, tk)
 		resourceAppRow(c, tk, m)
-		resourceGroup(c, tk, m, locales.ResourceTerminals(), m.panes, m.termMemory, m.termCPU)
-		if len(m.sweetPanes) > 0 {
-			resourceGroup(c, tk, m, locales.ResourceSweetApp(), m.sweetPanes, m.sweetMemory, m.sweetCPU)
+		rows := resourceLedgerRows(m)
+		if len(rows) == 0 {
+			ui.Row(c).FillWidth().Padding(0, resourceInset, 4, resourceInset).Children(func() {
+				ui.Text(c, locales.ResourceNoTerminals()).FontSize(12).
+					TextColor(tk.MutedForeground).SingleLine()
+			})
+			return
+		}
+		for _, pane := range rows {
+			resourcePaneRow(c, tk, m, pane)
 		}
 	})
+}
+
+// resourceLedgerRows returns the panes in one list. The sampler fills items
+// in sidebar order; a hand-built meter in tests may only set panes and
+// sweetPanes.
+func resourceLedgerRows(m resourceMeter) []resourceRow {
+	if len(m.items) > 0 {
+		return m.items
+	}
+	rows := make([]resourceRow, 0, len(m.panes)+len(m.sweetPanes))
+	rows = append(rows, m.panes...)
+	for _, p := range m.sweetPanes {
+		p.sweet = true
+		rows = append(rows, p)
+	}
+	return rows
 }
 
 func resourceColumnHeader(c *ui.Context, tk tokens) {
@@ -154,6 +169,8 @@ func resourceColumnHeader(c *ui.Context, tk tokens) {
 		AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
 		ui.Text(c, locales.ResourceItem()).FontSize(11.5).TextColor(tk.MutedForeground).
 			SingleLine().Shrink(1).Grow(1)
+		ui.Text(c, locales.ResourceType()).FontSize(11.5).TextColor(tk.MutedForeground).
+			SingleLine().Width(resourceTypeCol).Shrink(0)
 		ui.Text(c, locales.ResourceMemory()).FontSize(11.5).TextColor(tk.MutedForeground).
 			SingleLine().TextAlign(ui.End).Width(resourceMemoryCol).Shrink(0).
 			Tooltip(locales.ResourceMemoryTip())
@@ -163,13 +180,12 @@ func resourceColumnHeader(c *ui.Context, tk tokens) {
 }
 
 // resourceAppRow is the app's own share: GEXI and its non-terminal helpers.
-// It sits at the same level as the group subtotals because the total is the
-// sum of the three, not the app containing the terminals.
 func resourceAppRow(c *ui.Context, tk tokens, m resourceMeter) {
-	ui.Row(c).FillWidth().Height(resourceRowTop).Padding(0, resourceInset).
+	ui.Row(c).FillWidth().Height(resourceRowH).Padding(0, resourceInset).
 		AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
 		ui.Text(c, locales.ResourceGexiApp()).FontSize(12.5).FontWeight(500).TextColor(tk.Foreground).
 			SingleLine().TruncateMiddle().Shrink(1).Grow(1)
+		resourceTypeCell(c, tk, locales.ResourceAppTag())
 		resourceMetricCell(c, tk, formatResourceBytes(m.gexi.memoryBytes),
 			resourceMemoryRatio(m.gexi.memoryBytes, m.totalMemory), resourceMemoryCol,
 			12.5, 500, tk.Foreground, 0.66, 3)
@@ -179,91 +195,15 @@ func resourceAppRow(c *ui.Context, tk tokens, m resourceMeter) {
 	})
 }
 
-func resourceGroup(c *ui.Context, tk tokens, m resourceMeter, label string, rows []resourceRow, memory int64, cpu float64) {
-	n := len(rows)
-	ui.Column(c).FillWidth().Children(func() {
-		if n > 1 {
-			resourceGroupTotalRow(c, tk, m, label, n, memory, cpu)
-		} else {
-			resourceGroupCaption(c, tk, label, n)
-		}
-		if n == 0 {
-			ui.Row(c).FillWidth().Padding(0, resourceInset, 4, resourceInset+resourceRailW).Children(func() {
-				ui.Text(c, locales.ResourceNoTerminals()).FontSize(12).
-					TextColor(tk.MutedForeground).SingleLine()
-			})
-			return
-		}
-		ui.Row(c).FillWidth().Padding(0, resourceInset).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Width(resourceRailW).Height(float32(n) * resourceRowLeaf).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-				if r.W < 8 || r.H < resourceRowLeaf {
-					return
-				}
-				rail := tk.Foreground.Alpha(0.16)
-				// A trunk under the group label with one tick into each pane.
-				p.Fill(ui.Rect{X: r.X + 2, Y: r.Y, W: 1, H: r.H - resourceRowLeaf/2}, rail, 0)
-				for i := 0; i < n; i++ {
-					cy := r.Y + float32(i)*resourceRowLeaf + resourceRowLeaf/2
-					p.Fill(ui.Rect{X: r.X + 2, Y: cy, W: 6, H: 1}, rail, 0)
-				}
-			})
-			ui.Column(c).Grow(1).Shrink(1).Children(func() {
-				for _, pane := range rows {
-					resourceTerminalRow(c, tk, m, pane)
-				}
-			})
-		})
-	})
-}
-
-// resourceGroupCaption labels a group that has no subtotal to show: either
-// it is empty or its only pane already carries the group's reading.
-func resourceGroupCaption(c *ui.Context, tk tokens, label string, n int) {
-	ui.Row(c).FillWidth().Height(resourceCaption).Padding(0, resourceInset, 0, resourceInset).
-		AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, label).FontSize(12.5).FontWeight(500).
-			TextColor(tk.Foreground).SingleLine()
-		if n > 0 {
-			ui.Text(c, fmt.Sprintf("%d", n)).FontSize(12).FontWeight(500).
-				TextColor(tk.MutedForeground).SingleLine()
-		}
-	})
-}
-
-// resourceGroupTotalRow is a group's subtotal: the sum of the panes under
-// it, in the same columns as the app row and the total strip. It sits at the
-// same left edge as the app row so the two read as siblings in the total.
-func resourceGroupTotalRow(c *ui.Context, tk tokens, m resourceMeter, label string, n int, memory int64, cpu float64) {
-	ui.Row(c).FillWidth().Height(resourceRowTotal).Padding(0, resourceInset, 0, resourceInset).
+// resourcePaneRow is one terminal or Sweet App pane: its name in the
+// terminal face, its type, then its readings.
+func resourcePaneRow(c *ui.Context, tk tokens, m resourceMeter, p resourceRow) {
+	ui.Row(c).FillWidth().Height(resourceRowH).Padding(0, resourceInset).
 		AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(1).Grow(1).Children(func() {
-			ui.Text(c, label).FontSize(12.5).FontWeight(500).
-				TextColor(tk.Foreground).SingleLine()
-			ui.Text(c, fmt.Sprintf("%d", n)).FontSize(12).FontWeight(500).
-				TextColor(tk.MutedForeground).SingleLine()
-		})
-		resourceMetricCell(c, tk, formatResourceBytes(memory),
-			resourceMemoryRatio(memory, m.totalMemory), resourceMemoryCol,
-			12.5, 500, tk.Foreground, 0.66, 3)
-		resourceMetricCell(c, tk, formatResourceCPU(cpu),
-			resourceCPURatio(cpu), resourceCPUCol,
-			12.5, 500, tk.Foreground, 0.66, 3)
-	})
-}
-
-// resourceTerminalRow is one pane: its name in the terminal face, the agent
-// it runs as a quiet tag right after the name, then its two readings.
-func resourceTerminalRow(c *ui.Context, tk tokens, m resourceMeter, p resourceRow) {
-	ui.Row(c).FillWidth().Height(resourceRowLeaf).AlignItems(ui.Center).Gap(resourceColGap).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(7).Shrink(1).Grow(1).Children(func() {
-			ui.Text(c, p.title).Font(resourceMonoFont).FontSize(12).
-				TextColor(tk.Foreground.Alpha(0.84)).
-				SingleLine().TruncateMiddle().Shrink(1).Tooltip(p.title)
-			if agent := resourceAgentDisplay(p.agent, p.kernel); agent != "" {
-				ui.Text(c, agent).FontSize(11).TextColor(tk.MutedForeground).
-					SingleLine().Shrink(0)
-			}
-		})
+		ui.Text(c, p.title).Font(resourceMonoFont).FontSize(12).
+			TextColor(tk.Foreground.Alpha(0.86)).
+			SingleLine().TruncateMiddle().Shrink(1).Grow(1).Tooltip(p.title)
+		resourceTypeCell(c, tk, resourceRowType(p))
 		resourceMetricCell(c, tk, formatResourceBytes(p.memoryBytes),
 			resourceMemoryRatio(p.memoryBytes, m.totalMemory), resourceMemoryCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.36, 2)
@@ -271,6 +211,21 @@ func resourceTerminalRow(c *ui.Context, tk tokens, m resourceMeter, p resourceRo
 			resourceCPURatio(p.cpu), resourceCPUCol,
 			12, 400, tk.Foreground.Alpha(0.78), 0.36, 2)
 	})
+}
+
+// resourceRowType is the kind of consumer a row is: the GEXI app and the
+// embedded Sweet App are APP, every terminal pane is CLI.
+func resourceRowType(p resourceRow) string {
+	if p.sweet {
+		return locales.ResourceAppTag()
+	}
+	return locales.ResourceCLITag()
+}
+
+// resourceTypeCell is the quiet type column shared by every row.
+func resourceTypeCell(c *ui.Context, tk tokens, kind string) {
+	ui.Text(c, kind).FontSize(11.5).FontWeight(500).TextColor(tk.MutedForeground).
+		SingleLine().Width(resourceTypeCol).Shrink(0)
 }
 
 // resourceMetricCell stacks a right-aligned reading over its ratio bar: the
@@ -327,16 +282,4 @@ func resourceCPURatio(p float64) float32 {
 		return 1
 	}
 	return float32(ratio)
-}
-
-func (w *workspace) resourceFooter(c *ui.Context, tk tokens) {
-	ui.Column(c).FillWidth().Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(tk.Border)
-		ui.Row(c).FillWidth().Padding(10, resourceInset, 10, resourceInset).
-			AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, locales.ResourceNote()).FontSize(12).TextColor(tk.MutedForeground).
-				LineHeight(1.5).Shrink(1).Grow(1)
-			outlineButton(c, tk, locales.ResourceReclaim(), func() { w.reclaimIdleMemory() })
-		})
-	})
 }
