@@ -305,10 +305,14 @@ func (w *workspace) canvas(tk tokens) {
 			stage := ui.Column().Key(tb.ID).Style(
 				style.Width(style.Fill), style.Height(style.Fill),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: paneMotion, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-				style.Enter(style.Opacity(0), style.Scale(0.99)),
-				style.Exit(style.Opacity(0)),
 				style.Scale(func() float32 { return w.stageScale.Get() }),
 			)
+			// The stage enters once per session: layout changes remade it on every
+			// split and replaying the fade read as the window blinking.
+			if w.stageShownID != tb.ID {
+				w.stageShownID = tb.ID
+				stage = stage.Style(style.Enter(style.Opacity(0), style.Scale(0.99)))
+			}
 			stage.Children(func() {
 				if p := w.zoomedIn(tb); p != nil {
 					w.paneView(tk, p, true)
@@ -1594,7 +1598,13 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 			// A pane at full strength is the one being typed into or the one
 			// the pointer is over; the rest step back so the split reads as
 			// one work surface with depth, not as equal peers.
-			style.Opacity(func() float32 { return w.focusAmount(full()) }),
+			style.Opacity(func() float32 {
+				w.revision().Get()
+				if p.closing {
+					return 0
+				}
+				return w.focusAmount(full())
+			}),
 			style.Hover(style.Opacity(1)),
 			style.Background(func() style.Color {
 				if dragging.Get() {
@@ -1603,6 +1613,10 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 				return panelBg
 			}),
 			style.Scale(func() float32 {
+				w.revision().Get()
+				if p.closing {
+					return 0.98
+				}
 				if dragging.Get() {
 					return 1 - 0.025
 				}
@@ -1615,9 +1629,14 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 				Colors:    true,
 				Shadow:    true,
 			}),
-			style.Enter(style.Opacity(0), style.Scale(0.97)),
-			style.Exit(style.Opacity(0), style.Scale(0.98)),
 		)
+		// A pane enters only the first time it is drawn: the canvas is remade
+		// whenever the split tree moves, and an unconditional Enter would
+		// replay the arrival on every split, swap or new session.
+		if !p.shown {
+			p.shown = true
+			col = col.Style(style.Enter(style.Opacity(0), style.Scale(0.97)))
+		}
 		if card {
 			col = col.Style(style.Radius(windowRadius), style.Overflow(style.Clip))
 			if !liquid() {

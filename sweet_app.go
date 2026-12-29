@@ -308,6 +308,10 @@ type sweetApp struct {
 	listReady      bool
 	toEnd          bool
 	historyLoading bool
+	// welcomeShown and launchErrShown keep the one-time entry of the
+	// welcome and launch-error views from replaying when the view is remade.
+	welcomeShown   bool
+	launchErrShown bool
 	// composerH is the measured height of the floating composer, used to keep
 	// the transcript's end above the input card while its sides stay visible.
 	composerH float32
@@ -3172,8 +3176,11 @@ func (w *workspace) sweetAppView(tk tokens, p *pane) ui.Element {
 
 func (w *workspace) sweetAppLaunchError(tk tokens, a *sweetApp) {
 	col := ui.Column().Key("sweet-launch-error").Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-		s.Enter(s.Y(8), s.Opacity(0)))
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}))
+	if !a.launchErrShown {
+		a.launchErrShown = true
+		col = col.Style(s.Enter(s.Y(8), s.Opacity(0)))
+	}
 	col.Children(func() {
 		if src := agentLogoSource(agentSweet, tk); src != nil {
 			imageOf(src).Style(s.Width(44), s.Height(44), s.Margin(0, 0, 8, 0))
@@ -3194,8 +3201,13 @@ func (w *workspace) sweetAppLaunchError(tk tokens, a *sweetApp) {
 
 func (w *workspace) sweetAppWelcome(tk tokens, a *sweetApp) {
 	col := ui.Column().Key("sweet-welcome").Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24, 32, 24, 32),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
-		s.Enter(s.Y(8), s.Opacity(0)))
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}))
+	// The view remakes the welcome whenever the transcript or revision moves;
+	// its entry plays once so a repaint does not blink it back in.
+	if !a.welcomeShown {
+		a.welcomeShown = true
+		col = col.Style(s.Enter(s.Y(8), s.Opacity(0)))
+	}
 	col.Children(func() {
 		if src := agentLogoSource(agentSweet, tk); src != nil {
 			imageOf(src).Style(s.Width(56), s.Height(56)).IgnoreInput(true)

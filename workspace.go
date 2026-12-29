@@ -162,6 +162,10 @@ type workspace struct {
 	// stageRailShown tells that the off-stage panes' rail has drawn once since
 	// the zoom began, so its cards slide in only on entry.
 	stageRailShown bool
+	// stageShownID is the session whose stage last played its entry. The
+	// canvas is remade on every layout change, so an unconditional Enter
+	// would blink the stage each time the split tree moved.
+	stageShownID string
 	// stageW is the stage's last layout width; a narrow stage leaves the
 	// rail off rather than cover most of the terminal with it.
 	stageW float32
