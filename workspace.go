@@ -383,8 +383,10 @@ type workspace struct {
 	// slowly while it is not, and at once when it comes back: a window
 	// nobody is in has no branch pill to keep current.
 	appActive atomic.Bool
-	// lastActivity is the monotonic time of the last state change or
-	// terminal read/write; the idle heap reclaimer waits for it to age.
+	// lastActivity is the monotonic time of the last foreground activity
+	// that means the user is working: app activation and terminal writes.
+	// Repaints and program output do not refresh it, so a working agent or a
+	// running animation cannot hold the idle heap reclaimer off forever.
 	lastActivity atomic.Int64
 
 	// prHosts caches, per folder, whether its origin is a GitHub host gexi
@@ -1037,9 +1039,18 @@ func (w *workspace) hasProject(pr *project) bool {
 	return false
 }
 
-// livePanes is every pane with a running program, on stage.
+// livePanes is every pane with a running program: dormant panes keep their
+// place in the layout and their saved command, but hold no terminal and no
+// process, so they are not live.
 func (w *workspace) livePanes() []*pane {
-	return w.allPanes()
+	var out []*pane
+	for _, p := range w.allPanes() {
+		if p == nil || p.dormant {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // removePaneFromLayout drops p's leaf, and its session when that was the
@@ -1578,7 +1589,6 @@ func (w *workspace) cyclePane(delta int) {
 }
 
 func (w *workspace) invalidate() {
-	w.noteActivity()
 	if w.hidden != nil && w.hiddenNow.Load() {
 		w.hiddenStale = true
 		return

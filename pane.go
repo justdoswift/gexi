@@ -64,8 +64,9 @@ type ptyConn struct {
 	waitMu  sync.Mutex
 	waiters []chan struct{}
 
-	// activity is the workspace's last-activity clock, written on terminal
-	// reads/writes so the idle heap reclaimer waits until the pane is quiet.
+	// activity is the workspace's foreground-activity clock, written when
+	// the user writes to the terminal so the idle heap reclaimer waits for
+	// them to go quiet. Program output does not refresh it.
 	activity *atomic.Int64
 }
 
@@ -98,7 +99,8 @@ func (c *ptyConn) Read(p []byte) (int, error) {
 	c.cutMu.Unlock()
 	n, err := c.f.Read(p)
 	if n > 0 {
-		c.touch()
+		// Program output is not user activity: a hidden agent that keeps
+		// writing must not hold the idle heap reclaimer off.
 		c.cutMu.Lock()
 		c.log(p[:n])
 		c.busy = true
