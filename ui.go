@@ -64,7 +64,6 @@ func (w *workspace) trackAppearance(tk tokens) {
 			a.from = a.seen.Background
 			a.at = time.Now()
 			a.fade = true
-			a.alphaSig.Set(1)
 			go w.runAppearanceFade()
 		}
 		a.seen, a.glass = tk, glassChrome()
@@ -76,6 +75,7 @@ func (w *workspace) trackAppearance(tk tokens) {
 // on a rebuild to advance.
 func (w *workspace) runAppearanceFade() {
 	a := &w.appear
+	w.onMain(func() { a.alphaSig.Set(1) })
 	for {
 		time.Sleep(8 * time.Millisecond)
 		p := float32(time.Since(a.at)) / float32(appearanceMotion)
