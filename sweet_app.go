@@ -4271,21 +4271,17 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 							} else {
 								border := s.Transparent
 								bg := tk.Foreground.Alpha(0.06)
+								hoverBg := bg
 								switch {
 								case stopping:
 									border = tk.Border
 									bg = tk.Foreground.Alpha(0.07)
-									if false {
-										bg = tk.Foreground.Alpha(0.11)
-									}
+									hoverBg = tk.Foreground.Alpha(0.11)
 								case ready:
 									bg = accent
-									if false {
-										bg = accent.MixOklab(s.RGB(255, 255, 255), 0.14)
-									}
+									hoverBg = accent.MixOklab(s.RGB(255, 255, 255), 0.14)
 								}
-								b = b.Style(s.BorderWidth(1), s.BorderColor(border))
-								b = b.Style(s.Background(bg))
+								b = b.Style(s.BorderWidth(1), s.BorderColor(border), s.Background(bg), s.Hover(s.Background(hoverBg)))
 							}
 							if stopping || ready {
 								b = pressFeedback(b)
@@ -4901,8 +4897,8 @@ func (w *workspace) sweetAppModelPicker(tk tokens, a *sweetApp, accent s.Color, 
 								name := sweetModelDisplayName(mm.Name, mm.ID)
 								vendor := sweetModelVendor(mm.Provider, mm.ID, mm.Name)
 								row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(9), s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).Label(name)
-								if false && !current {
-									row = row.Style(s.Background(tk.Foreground.Alpha(0.055)))
+								if !current {
+									row = row.Style(s.Hover(s.Background(tk.Foreground.Alpha(0.055))))
 								}
 								if current && liquid() {
 									row = rowSkin(row, tk)
