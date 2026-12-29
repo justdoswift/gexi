@@ -1392,6 +1392,7 @@ func (w *workspace) revealPendingNotification() {
 }
 
 func (w *workspace) focusPane(p *pane) {
+	prevSession := w.SelectedSession
 	w.FocusedPane = p.ID
 	w.focusReq = p.ID
 	if p.remote != nil {
@@ -1400,7 +1401,14 @@ func (w *workspace) focusPane(p *pane) {
 	if s := w.sessionOf(p); s != nil {
 		w.setSelectedSession(s.ID)
 	}
-	w.invalidate()
+	// A different session draws a different tree, so the canvas has to be
+	// made again; focusing another pane in the same session only moves the
+	// focus ring.
+	if w.SelectedSession != prevSession {
+		w.invalidateLayout()
+	} else {
+		w.invalidate()
+	}
 	w.scheduleSave()
 	w.refreshGit()
 }
@@ -1584,8 +1592,11 @@ func (w *workspace) cyclePane(delta int) {
 	// The pane the focus lands on is the one in front, so cycling inside a
 	// zoom walks the stage through the session rather than dropping back to
 	// the whole layout.
-	w.showPane(panes[next])
+	moved := w.showPane(panes[next])
 	w.focusPane(panes[next])
+	if moved {
+		w.invalidateLayout()
+	}
 }
 
 func (w *workspace) invalidate() {

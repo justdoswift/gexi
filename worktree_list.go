@@ -686,8 +686,12 @@ func (w *workspace) revealPane(p *pane) {
 	// A pane behind the stage takes it, so the click brings the pane it names
 	// in front without the session leaving its zoom. A click on the zoomed
 	// pane keeps the stage as it was.
-	w.showPane(p)
+	prevSession := w.SelectedSession
+	moved := w.showPane(p)
 	w.focusPane(p)
+	if moved && w.SelectedSession == prevSession {
+		w.invalidateLayout()
+	}
 	w.dismissSettings()
 	if w.win != nil {
 		w.win.Show()

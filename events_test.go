@@ -298,6 +298,49 @@ func TestNotificationClickOpensItsPane(t *testing.T) {
 	}
 }
 
+// Switching session from a notification click changes the whole canvas, not
+// just the focus ring: the layout has to be made again or the window keeps
+// drawing the session it left.
+func TestFocusPaneSwitchingSessionInvalidatesLayout(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	a, b := &pane{ID: "a"}, &pane{ID: "b"}
+	first := &session{ID: "first", Root: leaf(a)}
+	second := &session{ID: "second", Root: leaf(b)}
+	w := &workspace{
+		Projects:        []*project{{ID: "p", Sessions: []*session{first, second}}},
+		SelectedSession: "first",
+		FocusedPane:     "a",
+	}
+	before := w.layoutRev().Peek()
+	w.focusPane(b)
+	if w.SelectedSession != "second" || w.FocusedPane != "b" {
+		t.Fatalf("focusPane did not switch: session %q pane %q", w.SelectedSession, w.FocusedPane)
+	}
+	if w.layoutRev().Peek() == before {
+		t.Fatal("focusPane switched session without invalidating the layout; the canvas keeps the old panel")
+	}
+}
+
+func TestNotificationClickZoomChangeInvalidatesLayout(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	a, b := &pane{ID: "a"}, &pane{ID: "b"}
+	s := &session{ID: "s", Root: leaf(a).splitting("a", axisHorizontal, b), zoomedPane: "a"}
+	w := &workspace{
+		Projects:        []*project{{ID: "p", Sessions: []*session{s}}},
+		SelectedSession: "s",
+		FocusedPane:     "a",
+	}
+	before := w.layoutRev().Peek()
+	w.openNotification("pane:b")
+	w.revealPendingNotification()
+	if s.zoomedPane != "b" || w.FocusedPane != "b" {
+		t.Fatalf("zoom %q focus %q, want b/b", s.zoomedPane, w.FocusedPane)
+	}
+	if w.layoutRev().Peek() == before {
+		t.Fatal("a notification click that moved the stage did not invalidate the layout")
+	}
+}
+
 func TestNotificationPaneID(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"pane:abc", "abc"},
