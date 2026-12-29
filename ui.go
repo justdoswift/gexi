@@ -36,6 +36,9 @@ type appearanceFade struct {
 	from  style.Color
 	at    time.Time
 	alpha float32
+	// alphaSig drives the scrim's paint: the view runs once in 1.0, so the
+	// dissolve cannot rely on a rebuild to advance.
+	alphaSig *ui.Signal[float32]
 }
 
 // trackAppearance notices a change of theme or of the glass material and
@@ -43,6 +46,9 @@ type appearanceFade struct {
 // it is going to. Main thread.
 func (w *workspace) trackAppearance(tk tokens) {
 	a := &w.appear
+	if a.alphaSig == nil {
+		a.alphaSig = ui.NewSignal(float32(0))
+	}
 	if !a.set {
 		a.seen, a.glass, a.set = tk, glassChrome(), true
 		if w.agentThemeFile != "" {
@@ -58,20 +64,32 @@ func (w *workspace) trackAppearance(tk tokens) {
 			a.from = a.seen.Background
 			a.at = time.Now()
 			a.fade = true
+			a.alphaSig.Set(1)
+			go w.runAppearanceFade()
 		}
 		a.seen, a.glass = tk, glassChrome()
 	}
-	if !a.fade {
-		return
+}
+
+// runAppearanceFade drives the dissolve from the old page colour to the new
+// one on its own timer: the view runs once in 1.0, so the fade cannot rely
+// on a rebuild to advance.
+func (w *workspace) runAppearanceFade() {
+	a := &w.appear
+	for {
+		time.Sleep(8 * time.Millisecond)
+		p := float32(time.Since(a.at)) / float32(appearanceMotion)
+		if p >= 1 {
+			w.onMain(func() {
+				a.fade = false
+				a.alphaSig.Set(0)
+			})
+			return
+		}
+		// Fast at first, so the old page lifts away rather than lingering.
+		alpha := (1 - p) * (1 - p)
+		w.onMain(func() { a.alphaSig.Set(alpha) })
 	}
-	p := float32(time.Since(a.at)) / float32(appearanceMotion)
-	if p >= 1 {
-		a.fade, a.alpha = false, 0
-		return
-	}
-	// Fast at first, so the old page lifts away rather than lingering.
-	a.alpha = (1 - p) * (1 - p)
-	w.frames(8 * time.Millisecond)
 }
 
 // appearanceScrim is the page the window was showing, laid over the one it
@@ -83,8 +101,10 @@ func (w *workspace) appearanceScrim() {
 		style.Position(style.Absolute), style.Left(0), style.Top(0),
 		style.Width(style.Percent(100)), style.Height(style.Percent(100)),
 		style.Background(func() style.Color {
-			w.revision().Get()
-			return a.from.Alpha(a.alpha)
+			if a.alphaSig == nil {
+				return style.Transparent
+			}
+			return a.from.Alpha(a.alphaSig.Get())
 		}),
 	).IgnoreInput(true)
 }
