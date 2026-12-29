@@ -368,7 +368,9 @@ func (w *workspace) newSweetAppSession(pr *project) {
 	delete(w.collapsed, pr.ID)
 	w.FocusedPane = p.ID
 	w.focusReq = p.ID
-	w.invalidate()
+	// A new session adds a pane to the split tree: only a layout change
+	// draws it.
+	w.invalidateLayout()
 	w.scheduleSave()
 	w.refreshGit()
 	if pending {

@@ -62,7 +62,10 @@ func (w *workspace) startAutoShipWorktree(p *pane, dir string) {
 			if p.sweet == nil {
 				w.wakePane(p)
 			}
-			w.invalidate()
+			// The pane view holds the spinner in place of the program until
+			// this check lands: it is built with the split tree, so only a
+			// layout change takes the spinner down and draws the pane.
+			w.invalidateLayout()
 			w.scheduleSave()
 			if p.Worktree != nil {
 				w.refreshGit()
