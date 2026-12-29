@@ -3107,6 +3107,12 @@ func (w *workspace) leaveWorktreeAfter(p *pane, confirmed bool) {
 	}
 	pStopped := p.agent != nil
 	resume := agentResumeCommand(p)
+	// Pi-Bolt sessions name their folder: resuming one in the project folder
+	// when it was recorded in the worktree makes Pi refuse to start. Leave
+	// the pane a fresh shell there instead.
+	if len(resume) > 0 && sweetResumeLeavesFolder(resume, dir) {
+		resume = nil
+	}
 	restore := p.savedCommand()
 	p.worktreeBusy = worktreeBusyLeave
 	w.invalidate()

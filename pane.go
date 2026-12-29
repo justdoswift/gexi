@@ -502,6 +502,11 @@ func buildPane(ws *workspace, id string, command []string, dir string, snapshot 
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
+	// Pi-Bolt sessions belong to the folder they were recorded in. A saved
+	// or resumed --session from another folder would make Pi ask whether to
+	// fork it and exit with "Aborted." in the TUI; start in this folder
+	// instead.
+	command = dropForeignSweetSession(command, dir)
 	resolved := resolveAgentCommand(command)
 	// A pane whose own program is an agent keeps a shell behind it: when the
 	// agent exits, the shell takes the pane over instead of the pane closing
@@ -562,6 +567,9 @@ func (p *pane) wake(launch []string, dir, snapshot string) error {
 		// it has no terminal to build and must never be woken as one.
 		return nil
 	}
+	// A pane that slept after its shell moved to another folder wakes with
+	// the resume command it saved; drop a session that belongs elsewhere.
+	launch = dropForeignSweetSession(launch, dir)
 	ws := p.ws
 	lightTheme, darkTheme := ws.terminalThemes()
 	term, err := terminal.New(terminal.Options{
@@ -1171,6 +1179,11 @@ func (w *workspace) wakePane(p *pane) {
 		command = []string{loginShell(), "-l"}
 		p.command = append([]string(nil), command...)
 	}
+	// A sleeping pane keeps the command it had before; its folder may have
+	// moved since (a shell cd, a worktree change), so drop a session that
+	// belongs to another folder before resolving the launch.
+	command = dropForeignSweetSession(command, p.initialDir)
+	p.command = append([]string(nil), command...)
 	resolved := resolveAgentCommand(command)
 	launch := resolved.launch
 	if paneRunsAgent(resolved.launch) {
