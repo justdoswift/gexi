@@ -342,12 +342,11 @@ func (w *workspace) newSweetAppSession(pr *project) {
 		return
 	}
 	dir := pr.Dir
-	wt := autoShipWorktreeFor(pr, dir)
-	if wt != nil {
-		dir = wt.Path
-	}
 	p := newSweetAppPane(w, "", dir)
-	p.Worktree = wt
+	pending := autoShipApplies(pr, dir)
+	if pending {
+		p.worktreePending.Store(true)
+	}
 	s := &session{ID: newID(), Root: leaf(p), lastActive: time.Now()}
 	pr.Sessions = append(pr.Sessions, s)
 	w.SelectedSession = s.ID
@@ -361,10 +360,16 @@ func (w *workspace) newSweetAppSession(pr *project) {
 	w.invalidate()
 	w.scheduleSave()
 	w.refreshGit()
+	if pending {
+		w.startAutoShipWorktree(p, dir)
+	}
 }
 
 func (a *sweetApp) ensureStarted() {
 	if a == nil || a.started || a.starting || a.exited || a.historyLoading {
+		return
+	}
+	if a.pane != nil && a.pane.worktreePending.Load() {
 		return
 	}
 	// A tester frame has no window: the view is drawn from state alone.
@@ -376,6 +381,9 @@ func (a *sweetApp) ensureStarted() {
 
 func (a *sweetApp) start() {
 	if a == nil || a.starting || a.started || a.historyLoading {
+		return
+	}
+	if a.pane != nil && a.pane.worktreePending.Load() {
 		return
 	}
 	if a.rpc != nil {

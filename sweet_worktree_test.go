@@ -111,6 +111,7 @@ func TestNewSweetAppSessionOpensProjectDirNotWorktree(t *testing.T) {
 		t.Fatalf("new Sweet App session panes = %+v", panes)
 	}
 	p := panes[0]
+	waitForTest(t, 5*time.Second, func() bool { return !p.worktreePending.Load() })
 	if p.Worktree != nil {
 		t.Fatal("creating Sweet App from the menu auto-entered a worktree")
 	}

@@ -321,6 +321,11 @@ type pane struct {
 	// builds the terminal and starts the program the first time the pane is
 	// drawn, and the pane is an ordinary one from then on.
 	dormant bool
+	// worktreePending says a brand-new session pane is waiting for its
+	// background GitHub worktree check: its program is held so it starts in
+	// the checkout the check picks, or in its original folder when there is
+	// none. Read from the UI and the background callback, hence atomic.
+	worktreePending atomic.Bool
 	// launchID identifies the current process launch; a waiter from an earlier
 	// launch (a pane put to sleep and woken again) must not mark it exited.
 	launchID atomic.Uint64
@@ -1161,7 +1166,7 @@ func withInteractivePath(env []string) []string {
 // user opened rather than on the launch. A pane that fails to start keeps its
 // place and says why, instead of vanishing from the layout.
 func (w *workspace) wakePane(p *pane) {
-	if p == nil || !p.dormant {
+	if p == nil || !p.dormant || p.worktreePending.Load() {
 		return
 	}
 	if p.sweet != nil {
