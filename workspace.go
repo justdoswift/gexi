@@ -681,19 +681,21 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	// Opening a project in gexi (the app or the CLI) on a GitHub repository
 	// starts its own branch and folder automatically, the way Conductor's
 	// workspaces do. Restored sessions and splits keep what they already have.
-	wt := autoShipWorktreeFor(pr, dir)
-	if wt != nil {
-		dir = wt.Path
+	// The git work runs in the background: the pane is on screen at once,
+	// holds its program, and starts it in the new checkout once it is ready.
+	pending := autoShipApplies(pr, dir)
+	var p *pane
+	var err error
+	if pending {
+		p, err = newDormantPane(w, "", command, dir)
+	} else {
+		p, err = newPane(w, "", command, dir, "")
 	}
-	p, err := newPane(w, "", command, dir, "")
 	if err != nil {
-		if wt != nil {
-			go func() { _ = removeWorktree(wt) }()
-		}
 		return nil, err
 	}
-	if wt != nil {
-		p.Worktree = wt
+	if pending {
+		p.worktreePending.Store(true)
 	}
 	s := &session{ID: newID(), Root: leaf(p), lastActive: time.Now()}
 	pr.Sessions = append(pr.Sessions, s)
@@ -709,6 +711,9 @@ func (w *workspace) newSession(pr *project, command []string, dir string) (*sess
 	w.invalidateLayout()
 	w.scheduleSave()
 	w.refreshGit()
+	if pending {
+		w.startAutoShipWorktree(p, dir)
+	}
 	return s, nil
 }
 

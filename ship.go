@@ -23,21 +23,57 @@ import (
 
 const worktreeBusyPublish = "publish"
 
-// autoShipWorktreeFor makes a fresh checkout for a new session opened at the
-// project root, when that project is a GitHub repository. Restored sessions
-// and splits never call it: they already have their checkout.
-func autoShipWorktreeFor(pr *project, dir string) *paneWorktree {
+// autoShipApplies reports whether a new session opened at dir may get its
+// own checkout: the project's own folder, not another Mac's and not a folder
+// picked elsewhere. Only this cheap local check runs on the UI thread; the
+// git inspection and the checkout happen in startAutoShipWorktree.
+func autoShipApplies(pr *project, dir string) bool {
 	if pr == nil || pr.remote != nil || dir == "" {
-		return nil
+		return false
 	}
-	if !sameDir(dir, pr.Dir) {
-		return nil
-	}
-	wt, err := createShipWorktree(dir)
-	if err != nil || wt == nil {
-		return nil
-	}
-	return wt
+	return sameDir(dir, pr.Dir)
+}
+
+// shipWorktreeCreate is createShipWorktree, swapped in tests that need to
+// hold the background git work open while they check the pane is already up.
+var shipWorktreeCreate = createShipWorktree
+
+// startAutoShipWorktree makes the GitHub checkout for a new session off the
+// UI thread. The pane is already on screen with its program held; once git
+// answers, the pane moves into the new checkout (or starts where it was when
+// the project has none). A pane closed meanwhile takes its fresh checkout
+// with it. Main thread starts it; the callback lands back on the main thread.
+func (w *workspace) startAutoShipWorktree(p *pane, dir string) {
+	go func() {
+		wt, err := shipWorktreeCreate(dir)
+		apply := func() {
+			if w.quitting || p.closing || w.paneByID(p.ID) != p || !p.worktreePending.Load() {
+				if wt != nil {
+					go func() { _ = removeWorktree(wt) }()
+				}
+				return
+			}
+			if err == nil && wt != nil {
+				p.Worktree = wt
+				p.initialDir = wt.Path
+				w.worktreesScanned = false
+			}
+			p.worktreePending.Store(false)
+			if p.sweet == nil {
+				w.wakePane(p)
+			}
+			w.invalidate()
+			w.scheduleSave()
+			if p.Worktree != nil {
+				w.refreshGit()
+			}
+		}
+		if w.win == nil {
+			apply()
+			return
+		}
+		w.onMain(apply)
+	}()
 }
 
 // createShipWorktree makes the branch and folder for a GitHub repository

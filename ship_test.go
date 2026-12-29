@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // createShipWorktree only makes a checkout for a github.com repository root.
@@ -58,12 +59,118 @@ func TestNewSweetAppSessionAutoCreatesGitHubWorktree(t *testing.T) {
 	if len(pr.Sessions) != 1 {
 		t.Fatalf("sessions = %d, want 1", len(pr.Sessions))
 	}
+	waitForTest(t, 5*time.Second, func() bool {
+		p := pr.Sessions[0].Root.panes()[0]
+		return !p.worktreePending.Load() && p.Worktree != nil
+	})
 	p := pr.Sessions[0].Root.panes()[0]
 	if p.Worktree == nil || !p.Worktree.GitHub {
 		t.Fatalf("new session has no GitHub worktree: %+v", p.Worktree)
 	}
 	if p.dir() != p.Worktree.Path {
 		t.Fatalf("pane dir = %q, want worktree %q", p.dir(), p.Worktree.Path)
+	}
+}
+
+// A new Sweet App session is on screen at once: the git check and checkout
+// run behind it, and the pane moves into the checkout when they finish.
+func TestNewSweetAppSessionReturnsBeforeWorktreeIsCreated(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	root := initRepoTest(t)
+	runGitTest(t, root, "remote", "add", "origin", "git@github.com:example/demo.git")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	prev := shipWorktreeCreate
+	shipWorktreeCreate = func(dir string) (*paneWorktree, error) {
+		close(started)
+		<-release
+		return prev(dir)
+	}
+	t.Cleanup(func() { shipWorktreeCreate = prev })
+
+	w := &workspace{
+		settings:  defaultSettings(),
+		collapsed: map[string]bool{},
+		gitBusy:   map[string]bool{},
+		gitGen:    map[string]int{},
+		gitInfo:   map[string]gitSummary{},
+	}
+	pr := &project{ID: "p", Dir: root}
+	w.Projects = []*project{pr}
+	w.newSweetAppSession(pr)
+	if len(pr.Sessions) != 1 {
+		t.Fatalf("sessions = %d, want 1", len(pr.Sessions))
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background worktree check never started")
+	}
+	p := pr.Sessions[0].Root.panes()[0]
+	if !p.worktreePending.Load() {
+		t.Fatal("pane did not hold its program while the checkout was pending")
+	}
+	if p.Worktree != nil || p.initialDir != root {
+		t.Fatalf("pending pane = worktree %+v dir %q, want project dir %q", p.Worktree, p.initialDir, root)
+	}
+	close(release)
+	waitForTest(t, 5*time.Second, func() bool {
+		return !p.worktreePending.Load() && p.Worktree != nil
+	})
+	if p.dir() != p.Worktree.Path || p.initialDir != p.Worktree.Path {
+		t.Fatalf("pane did not move into its checkout: dir %q initial %q worktree %q", p.dir(), p.initialDir, p.Worktree.Path)
+	}
+}
+
+// A new terminal session likewise appears before git runs, holds its shell,
+// and starts it in the fresh checkout once the background work finishes.
+func TestNewSessionReturnsBeforeWorktreeIsCreated(t *testing.T) {
+	t.Setenv("GEXI_HOME", t.TempDir())
+	root := initRepoTest(t)
+	runGitTest(t, root, "remote", "add", "origin", "git@github.com:example/demo.git")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	prev := shipWorktreeCreate
+	shipWorktreeCreate = func(dir string) (*paneWorktree, error) {
+		close(started)
+		<-release
+		return prev(dir)
+	}
+	t.Cleanup(func() { shipWorktreeCreate = prev })
+
+	w := &workspace{
+		settings:  defaultSettings(),
+		collapsed: map[string]bool{},
+		gitBusy:   map[string]bool{},
+		gitGen:    map[string]int{},
+		gitInfo:   map[string]gitSummary{},
+	}
+	pr := &project{ID: "p", Dir: root}
+	w.Projects = []*project{pr}
+	s, err := w.newSession(pr, []string{"/bin/sh", "-c", "true"}, root)
+	if err != nil {
+		t.Fatalf("newSession: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background worktree check never started")
+	}
+	p := s.Root.panes()[0]
+	if !p.worktreePending.Load() || p.term != nil || p.Worktree != nil {
+		t.Fatalf("pending pane = pending %v term %v worktree %+v", p.worktreePending.Load(), p.term, p.Worktree)
+	}
+	if p.initialDir != root {
+		t.Fatalf("pending pane dir = %q, want project dir %q", p.initialDir, root)
+	}
+	close(release)
+	waitForTest(t, 5*time.Second, func() bool {
+		return !p.worktreePending.Load() && p.Worktree != nil
+	})
+	if p.Worktree == nil || p.initialDir != p.Worktree.Path {
+		t.Fatalf("pane did not move into its checkout: dir %q worktree %+v", p.initialDir, p.Worktree)
 	}
 }
 

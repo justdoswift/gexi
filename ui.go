@@ -1631,14 +1631,29 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 			w.paneHeader(tk, p, leading, bar, hover, dragging, focused)
 			// A native Sweet App pane is never a dormant terminal: clear any
 			// stale flag and let sweetAppView start its Pi RPC on this frame.
-			if p.sweet != nil {
+			// Terminal panes restored as layout alone start here the first time
+			// they are drawn: the frame that wakes one draws the empty card, and
+			// the shell's first output brings the next one.
+			if p.worktreePending.Load() {
+				// A brand-new session waiting on its background worktree
+				// check: its program is held, so neither the terminal nor the
+				// Sweet App composer may start on this frame.
+			} else if p.sweet != nil {
 				p.dormant = false
 				p.wakeErr = nil
 			} else if p.dormant {
 				w.wakePane(p)
 			}
 			var el ui.Element
-			if p.sweet != nil {
+			if p.worktreePending.Load() {
+				// The pane is already on screen; a centred spinner stands in
+				// for the program until its worktree check finishes.
+				el = ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					loading.Eclipse(loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
+				})
+			} else if p.sweet != nil {
+				// A native Sweet App pane: its conversation and composer are
+				// drawn by Gexi's own views, not a terminal grid.
 				el = w.sweetAppView(tk, p)
 			} else if p.term == nil {
 				// A pane that has no terminal yet, or one whose program

@@ -269,20 +269,24 @@ type sweetApp struct {
 	focusedOnce      bool
 	wantFocus        bool
 
-	checklist      []sweetChecklistItem
-	checklistOpen  bool
-	planHeight     *ui.Animated
-	subagentCalls  []sweetSubagentCall
-	subagentsOpen  bool
-	files          []string
-	fileSet        map[string]bool
-	model          string
-	modelID        string
-	modelProvider  string
-	modelVendor    string
-	models         []sweetModel
-	modelOpenSig   *ui.Signal[bool]
-	modelLoading   bool
+	checklist     []sweetChecklistItem
+	checklistOpen bool
+	planHeight    *ui.Animated
+	subagentCalls []sweetSubagentCall
+	subagentsOpen bool
+	files         []string
+	fileSet       map[string]bool
+	model         string
+	modelID       string
+	modelProvider string
+	modelVendor   string
+	models        []sweetModel
+	modelOpenSig  *ui.Signal[bool]
+	modelLoading  bool
+	// infoOpen is the version/agent popover opened by the bottom-left i
+	// button; infoVersion caches the installed Sweet version for it.
+	infoOpenSig    *ui.Signal[bool]
+	infoVersion    string
 	modelErr       string
 	modelSeq       int
 	modelScroll    *ui.ScrollState
@@ -310,7 +314,7 @@ type sweetApp struct {
 }
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
-	a := &sweetApp{ws: ws, pane: p, draft: ui.NewSignal(""), slashOpenSig: ui.NewSignal(false), mentionOpenSig: ui.NewSignal(false), modelOpenSig: ui.NewSignal(false), slashScroll: ui.NewScrollState(), modelScroll: ui.NewScrollState()}
+	a := &sweetApp{ws: ws, pane: p, draft: ui.NewSignal(""), slashOpenSig: ui.NewSignal(false), mentionOpenSig: ui.NewSignal(false), modelOpenSig: ui.NewSignal(false), infoOpenSig: ui.NewSignal(false), slashScroll: ui.NewScrollState(), modelScroll: ui.NewScrollState()}
 	if ws != nil {
 		a.composerH = ws.sweetComposerH
 	}
@@ -349,12 +353,11 @@ func (w *workspace) newSweetAppSession(pr *project) {
 		return
 	}
 	dir := pr.Dir
-	wt := autoShipWorktreeFor(pr, dir)
-	if wt != nil {
-		dir = wt.Path
-	}
 	p := newSweetAppPane(w, "", dir)
-	p.Worktree = wt
+	pending := autoShipApplies(pr, dir)
+	if pending {
+		p.worktreePending.Store(true)
+	}
 	s := &session{ID: newID(), Root: leaf(p), lastActive: time.Now()}
 	pr.Sessions = append(pr.Sessions, s)
 	w.SelectedSession = s.ID
@@ -368,10 +371,16 @@ func (w *workspace) newSweetAppSession(pr *project) {
 	w.invalidate()
 	w.scheduleSave()
 	w.refreshGit()
+	if pending {
+		w.startAutoShipWorktree(p, dir)
+	}
 }
 
 func (a *sweetApp) ensureStarted() {
 	if a == nil || a.started || a.starting || a.exited || a.historyLoading {
+		return
+	}
+	if a.pane != nil && a.pane.worktreePending.Load() {
 		return
 	}
 	// A tester frame has no window: the view is drawn from state alone.
@@ -383,6 +392,9 @@ func (a *sweetApp) ensureStarted() {
 
 func (a *sweetApp) start() {
 	if a == nil || a.starting || a.started || a.historyLoading {
+		return
+	}
+	if a.pane != nil && a.pane.worktreePending.Load() {
 		return
 	}
 	if a.rpc != nil {
@@ -4187,6 +4199,7 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 					})
 					in = ta.Key("sweet-input:"+p.ID).Style(s.Width(s.Fill), s.MinHeight(26), s.FontSize(size), s.LineHeight(1.5), s.Padding(2, 2), s.Radius(10), s.PlaceholderColor(tk.MutedForeground), s.TextColor(tk.Foreground))
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Margin(4, 0, 0, 0)).Children(func() {
+						w.sweetAppInfoButton(tk, a, accent)
 						w.sweetAppAttachmentChips(tk, a)
 						w.sweetAppModelButton(tk, a, accent)
 						ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
