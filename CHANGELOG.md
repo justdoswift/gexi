@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.0.284
+- Sweet App 左下角新增信息图标，点击可查看 Sweet 版本号与当前 Agent 类型。
+
 ## 0.0.283
 - 修复工作树恢复会话时误用其他目录的旧会话 id，导致 Sweet 连接已断开、提示 Fork this session 后直接退出的问题。
 
