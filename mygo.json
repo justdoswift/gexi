@@ -1,7 +1,7 @@
 {
   "name": "Gexi",
   "identifier": "dev.gexi.app",
-  "version": "0.0.285",
+  "version": "0.0.286",
   "out": "build",
   "i18n": {
     "dir": "locales",

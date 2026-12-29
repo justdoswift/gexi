@@ -2183,7 +2183,7 @@ func (w *workspace) panesInWorktree(wt *paneWorktree) []*pane {
 	path := filepath.Clean(wt.Path)
 	seen := map[string]bool{}
 	var out []*pane
-	for _, p := range w.livePanes() {
+	for _, p := range w.allPanes() {
 		if p == nil || seen[p.ID] {
 			continue
 		}
@@ -2584,7 +2584,7 @@ func (w *workspace) projectPaneCount(pr *project) int {
 		return 0
 	}
 	n := 0
-	for _, p := range w.livePanes() {
+	for _, p := range w.allPanes() {
 		if dirWithin(p.dir(), pr.Dir) {
 			n++
 		}
@@ -3329,7 +3329,7 @@ func (w *workspace) keepClosedWorktree(p *pane) {
 // Worktrees page, since closing a panel keeps its checkout.
 func (w *workspace) cleanupOrphanWorktrees() {
 	referenced := map[string]bool{}
-	for _, p := range w.livePanes() {
+	for _, p := range w.allPanes() {
 		if p.Worktree != nil {
 			referenced[filepath.Clean(p.Worktree.Path)] = true
 		}
@@ -3337,7 +3337,7 @@ func (w *workspace) cleanupOrphanWorktrees() {
 	// A split pane inside a checkout has no worktree of its own; its folder
 	// still marks the checkout as used.
 	used := func(path string) bool {
-		for _, p := range w.livePanes() {
+		for _, p := range w.allPanes() {
 			for _, dir := range []string{p.dir(), p.initialDir} {
 				if dir == path || strings.HasPrefix(dir, path+string(os.PathSeparator)) {
 					return true
