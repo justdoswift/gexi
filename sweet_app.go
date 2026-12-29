@@ -1527,7 +1527,8 @@ func (w *workspace) sweetSwitchToApp(p *pane, session, sessionFile, dir string) 
 	w.syncStageMirrors()
 	w.FocusedPane = np.ID
 	w.focusReq = np.ID
-	w.invalidate()
+	// A pane was added to the split tree: only a layout change draws it.
+	w.invalidateLayout()
 	w.scheduleSave()
 	gone := p
 	if w.win == nil {

@@ -621,6 +621,9 @@ type remoteSessionLink struct {
 	// panes are the window's panes for the host's, keyed by the host's pane
 	// id: a pane that stays across polls keeps its terminal and screen.
 	panes map[string]*pane
+	// layoutSig is the host's split layout as the last poll saw it, so a
+	// poll that changed nothing leaves the pane view as it is.
+	layoutSig string
 }
 
 type remotePaneLink struct {
@@ -927,9 +930,11 @@ func (rc *remoteConn) apply() {
 		}
 	}
 	sessions := make([]*session, 0, len(rc.sessions))
+	layoutChanged := false
 	for _, rs := range rc.sessions {
 		s := existing[rs.ID]
 		if s == nil {
+			layoutChanged = true
 			s = &session{
 				ID: remoteSessionID(rc.host.Address, rs.ID),
 				remote: &remoteSessionLink{
@@ -941,6 +946,11 @@ func (rc *remoteConn) apply() {
 		}
 		s.remote.title = rs.Title
 		s.remote.project = rs.Project
+		sig := remoteLayoutSig(rs)
+		if sig != s.remote.layoutSig {
+			layoutChanged = true
+			s.remote.layoutSig = sig
+		}
 		s.Root = rc.tree(s, rs)
 		rc.prune(s, rs)
 		sessions = append(sessions, s)
@@ -948,11 +958,46 @@ func (rc *remoteConn) apply() {
 	}
 	for _, gone := range existing {
 		rc.dropSession(gone)
+		layoutChanged = true
 	}
 	pr.Sessions = sessions
 	rc.ws.syncRemoteProjects()
 	rc.ws.syncRemoteMirrors()
+	if layoutChanged {
+		// The host's split tree moved: the pane view is built with the
+		// tree, so only a layout change draws the panes in their places.
+		rc.ws.invalidateLayout()
+		return
+	}
 	rc.ws.invalidate()
+}
+
+// remoteLayoutSig is the host's layout for a session as a string, so a poll
+// can tell a layout that moved from one that only repeated itself.
+func remoteLayoutSig(rs remoteSession) string {
+	if rs.Layout == nil {
+		return strings.Join(rs.Panes, ",") + "|"
+	}
+	var b strings.Builder
+	var walk func(n *remoteLayout)
+	walk = func(n *remoteLayout) {
+		if n == nil {
+			return
+		}
+		if n.isLeaf() {
+			b.WriteString(n.Pane)
+			return
+		}
+		b.WriteString(n.Axis)
+		b.WriteString(fmt.Sprintf("%.4f", n.Ratio))
+		b.WriteByte('(')
+		walk(n.First)
+		b.WriteByte(',')
+		walk(n.Second)
+		b.WriteByte(')')
+	}
+	walk(rs.Layout)
+	return b.String()
 }
 
 // tree builds the host's split tree for a session, over the window's panes.

@@ -107,7 +107,9 @@ func (w *workspace) movePane(dragged, target *pane, place paneDropPlace) {
 	w.showPane(dragged)
 	w.FocusedPane = dragged.ID
 	w.focusReq = dragged.ID
-	w.invalidate()
+	// The split tree changed: the pane view is built with the tree, so
+	// only a layout change draws the panes in their new places.
+	w.invalidateLayout()
 	w.scheduleSave()
 }
 
@@ -177,7 +179,8 @@ func (w *workspace) swapPaneIn(p *pane, dx, dy int) bool {
 	s.Root = s.Root.swapping(p, best)
 	w.FocusedPane = p.ID
 	w.focusReq = p.ID
-	w.invalidate()
+	// The split tree changed: only a layout change redraws the panes.
+	w.invalidateLayout()
 	w.scheduleSave()
 	return true
 }

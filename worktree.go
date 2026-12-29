@@ -2980,7 +2980,9 @@ func (w *workspace) restartSweetPaneInDir(p *pane, s *session, dir string, wt *p
 	if message != "" {
 		w.flash(message)
 	}
-	w.invalidate()
+	// The pane in the tree is a new one: the view is built with the tree,
+	// so only a layout change draws the new pane instead of the old.
+	w.invalidateLayout()
 	w.scheduleSave()
 	return true
 }
@@ -3018,7 +3020,8 @@ func (w *workspace) restartPaneInDir(p *pane, dir string, wt *paneWorktree, comm
 	if message != "" {
 		w.flash(message)
 	}
-	w.invalidate()
+	// The pane in the tree is a new one: only a layout change draws it.
+	w.invalidateLayout()
 	w.scheduleSave()
 	return true
 }
