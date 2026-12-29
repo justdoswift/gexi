@@ -1956,10 +1956,11 @@ func (w *workspace) paneView(c *ui.Context, tk tokens, p *pane, leading bool) {
 			}
 			var el ui.Element
 			if p.worktreePending.Load() {
-				// The pane is already on screen; say why its program has not
-				// started yet instead of showing an empty card.
-				el = ui.Text(c, locales.WorktreeCreating()).Fill().TextAlign(ui.Center).
-					TextColor(tk.MutedForeground)
+				// The pane is already on screen; a centred spinner stands in
+				// for the program until its worktree check finishes.
+				el = ui.Box(c).Fill().Center().Children(func() {
+					loading.Eclipse(c, loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
+				})
 			} else if p.sweet != nil {
 				// A native Sweet App pane: its conversation and composer are
 				// drawn by Gexi's own views, not a terminal grid.
