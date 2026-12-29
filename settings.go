@@ -520,7 +520,10 @@ func (w *workspace) sidebarAction(tk tokens, label string, action func()) {
 func (w *workspace) settingsPage(tk tokens) {
 	switch w.settingsTab {
 	case settingsAgents:
-		w.agentsPage(tk)
+		// The Sweet row reads sweetChecking/sweetInstalling and its status
+		// in plain Go, so the page has to be made anew when a background
+		// check or install changes them; otherwise the spinner stays up.
+		w.live(func() { w.agentsPage(tk) })
 	case settingsThemes:
 		w.themesPage(tk)
 	case settingsNotifications:
