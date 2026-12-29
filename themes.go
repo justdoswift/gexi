@@ -321,8 +321,12 @@ func (w *workspace) themesPage(tk tokens) {
 	active := ui.Untrack(func() bool { return c.Theme().Dark })
 	// The carousels show the theme picked and the Mac's appearance; the
 	// search field above them stays as it is, so typing keeps the caret
-	// while the app reads its state elsewhere.
-	w.live(func() {
+	// while the app reads its state elsewhere. Keyed on the picks alone:
+	// a revision bump from anywhere else must not rebuild both carousels.
+	ui.DynamicOn(func() string {
+		w.revision().Get()
+		return w.appearanceThemeName(false) + "\x00" + w.appearanceThemeName(true)
+	}, func(string) {
 		w.themeSection(tk, query, false, !active)
 		w.themeSection(tk, query, true, active)
 	})
