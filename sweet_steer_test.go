@@ -22,8 +22,8 @@ func TestSweetAppRejectedSteerAfterCommitReturnsToComposer(t *testing.T) {
 	}
 	check := func(t *testing.T, a *sweetApp, msg paneMessage) {
 		t.Helper()
-		if a.draft != msg.Text {
-			t.Fatalf("draft after rejected steer = %q, want %q", a.draft, msg.Text)
+		if a.draft.Peek() != msg.Text {
+			t.Fatalf("draft after rejected steer = %q, want %q", a.draft.Peek(), msg.Text)
 		}
 		for _, m := range a.msgs {
 			if m.FromUser && m.At.Equal(msg.At) && m.Text == msg.Text {

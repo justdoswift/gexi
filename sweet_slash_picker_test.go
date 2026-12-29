@@ -32,8 +32,8 @@ func TestSweetSlashPickerKeyboardSelectsChip(t *testing.T) {
 	_, a, tester := newSweetSlashTester(t)
 	tester.Type("/co")
 	tester.Frame()
-	if !a.slashOpen {
-		t.Fatalf("slash picker did not open: draft=%q", a.draft)
+	if !a.slashOpenSig.Peek() {
+		t.Fatalf("slash picker did not open: draft=%q", a.draft.Peek())
 	}
 	matches := a.slashMatches("co")
 	if len(matches) < 2 || matches[0].Name != "compact" || matches[1].Name != "copy" {
@@ -61,8 +61,8 @@ func TestSweetSlashPickerKeyboardSelectsChip(t *testing.T) {
 	// Tab picks the highlighted command into a chip and clears the raw query.
 	tester.Key(0, ui.KeyTab)
 	tester.Frame()
-	if a.slashCmd != "copy" || a.draft != "" || a.slashOpen {
-		t.Fatalf("after Tab: cmd=%q draft=%q open=%v", a.slashCmd, a.draft, a.slashOpen)
+	if a.slashCmd != "copy" || a.draft.Peek() != "" || a.slashOpenSig.Peek() {
+		t.Fatalf("after Tab: cmd=%q draft=%q open=%v", a.slashCmd, a.draft, a.slashOpenSig.Peek())
 	}
 	if !tester.HasText("/copy") {
 		t.Fatalf("command chip not shown: %q", tester.Texts())
@@ -80,8 +80,8 @@ func TestSweetSlashPickerEnterSelectsCommandAndSubmitsArgs(t *testing.T) {
 	w, a, tester := newSweetSlashTester(t)
 	tester.Type("/m")
 	tester.Frame()
-	if !a.slashOpen || a.slashSel != 0 {
-		t.Fatalf("picker for /m: open=%v sel=%d", a.slashOpen, a.slashSel)
+	if !a.slashOpenSig.Peek() || a.slashSel != 0 {
+		t.Fatalf("picker for /m: open=%v sel=%d", a.slashOpenSig.Peek(), a.slashSel)
 	}
 	if got := a.slashMatches("m"); len(got) == 0 || got[0].Name != "model" {
 		t.Fatalf("/m matches = %+v, want model first", got)
@@ -90,7 +90,7 @@ func TestSweetSlashPickerEnterSelectsCommandAndSubmitsArgs(t *testing.T) {
 	// Enter picks the highlighted command without sending the draft yet.
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if a.slashCmd != "model" || a.draft != "" {
+	if a.slashCmd != "model" || a.draft.Peek() != "" {
 		t.Fatalf("after Enter: cmd=%q draft=%q", a.slashCmd, a.draft)
 	}
 	if !tester.HasText("/model") {
@@ -101,12 +101,12 @@ func TestSweetSlashPickerEnterSelectsCommandAndSubmitsArgs(t *testing.T) {
 	// composed "/model nonexistent-model" to the built-in command.
 	tester.Type("nonexistent-model")
 	tester.Frame()
-	if a.draft != "nonexistent-model" {
+	if a.draft.Peek() != "nonexistent-model" {
 		t.Fatalf("arguments draft = %q", a.draft)
 	}
 	tester.Key(0, ui.KeyEnter)
 	tester.Frame()
-	if a.slashCmd != "" || a.draft != "" {
+	if a.slashCmd != "" || a.draft.Peek() != "" {
 		t.Fatalf("after submit: cmd=%q draft=%q", a.slashCmd, a.draft)
 	}
 	if !strings.Contains(w.pendingToast, "nonexistent-model") {
@@ -118,15 +118,15 @@ func TestSweetSlashPickerClickSelectsChip(t *testing.T) {
 	_, a, tester := newSweetSlashTester(t)
 	tester.Type("/sk")
 	tester.Frame()
-	if !a.slashOpen {
-		t.Fatalf("slash picker did not open: draft=%q", a.draft)
+	if !a.slashOpenSig.Peek() {
+		t.Fatalf("slash picker did not open: draft=%q", a.draft.Peek())
 	}
 	if err := tester.Click("/skill-beta"); err != nil {
 		t.Fatalf("clicking skill row: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
-	if a.slashCmd != "skill-beta" || a.draft != "" || a.slashOpen {
-		t.Fatalf("after click: cmd=%q draft=%q open=%v", a.slashCmd, a.draft, a.slashOpen)
+	if a.slashCmd != "skill-beta" || a.draft.Peek() != "" || a.slashOpenSig.Peek() {
+		t.Fatalf("after click: cmd=%q draft=%q open=%v", a.slashCmd, a.draft, a.slashOpenSig.Peek())
 	}
 	if !tester.HasText("/skill-beta") {
 		t.Fatalf("command chip not shown after click: %q", tester.Texts())
@@ -149,8 +149,8 @@ func TestSweetSlashPickerKeepsSelectionInView(t *testing.T) {
 	tester.Frame()
 	tester.Type("/skill")
 	tester.Frame()
-	if !a.slashOpen || a.slashScroll.MaxY <= 0 {
-		t.Fatalf("long slash palette did not become scrollable: open=%v maxY=%.1f", a.slashOpen, a.slashScroll.MaxY)
+	if !a.slashOpenSig.Peek() || a.slashScroll.MaxY() <= 0 {
+		t.Fatalf("long slash palette did not become scrollable: open=%v maxY=%.1f", a.slashOpenSig.Peek(), a.slashScroll.MaxY())
 	}
 	for i := 0; i < 14; i++ {
 		tester.Key(0, ui.KeyDown)
@@ -159,14 +159,14 @@ func TestSweetSlashPickerKeepsSelectionInView(t *testing.T) {
 	if a.slashSel != 14 {
 		t.Fatalf("selection = %d, want 14", a.slashSel)
 	}
-	if a.slashScroll.Y <= 0 {
-		t.Fatalf("selected command stayed out of view: scrollY=%.1f", a.slashScroll.Y)
+	if a.slashScroll.Y() <= 0 {
+		t.Fatalf("selected command stayed out of view: scrollY=%.1f", a.slashScroll.Y())
 	}
 	for i := 0; i < 14; i++ {
 		tester.Key(0, ui.KeyUp)
 	}
 	tester.Frame()
-	if a.slashSel != 0 || a.slashScroll.Y != 0 {
-		t.Fatalf("moving back to the first command: sel=%d scrollY=%.1f", a.slashSel, a.slashScroll.Y)
+	if a.slashSel != 0 || a.slashScroll.Y() != 0 {
+		t.Fatalf("moving back to the first command: sel=%d scrollY=%.1f", a.slashSel, a.slashScroll.Y())
 	}
 }

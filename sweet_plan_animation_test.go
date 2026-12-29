@@ -36,6 +36,7 @@ func TestSweetAppPlanOpenCloseAnimatesSmoothly(t *testing.T) {
 	}
 
 	a.checklistOpen = true
+	a.touchTranscript()
 	tester.Frame()
 	planStart, _ := tester.Find(planLabel)
 	if math.Abs(float64(planStart.Y-planBefore.Y)) > 0.5 {
@@ -72,6 +73,7 @@ func TestSweetAppPlanOpenCloseAnimatesSmoothly(t *testing.T) {
 	}
 
 	a.checklistOpen = false
+	a.touchTranscript()
 	tester.Frame()
 	planCloseStart, _ := tester.Find(planLabel)
 	if math.Abs(float64(planCloseStart.Y-planOpen.Y)) > 0.5 {

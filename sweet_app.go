@@ -189,8 +189,6 @@ type sweetStreamReveal struct {
 	last  time.Time
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type sweetApp struct {
 	ws   *workspace
 	pane *pane
@@ -213,6 +211,9 @@ type sweetApp struct {
 	stream       paneMessage
 	streaming    string
 	streamReveal sweetStreamReveal
+	// transcriptRev wakes only the transcript when messages or streaming text change.
+	transcriptRev     *ui.Signal[uint64]
+	transcriptPending bool
 	// steerMsgs are user messages sent while the turn is still running. They
 	// show under the streaming answer and move into msgs before the next
 	// assistant step, so the transcript keeps the order the user spoke in.
@@ -262,7 +263,7 @@ type sweetApp struct {
 	slashDismissed   bool
 	slashSel         int
 	slashQuery       string
-	slashScroll      ui.ScrollState
+	slashScroll      *ui.ScrollState
 	mentionOpenSig   *ui.Signal[bool]
 	mentionDismissed bool
 	focusedOnce      bool
@@ -270,6 +271,7 @@ type sweetApp struct {
 
 	checklist      []sweetChecklistItem
 	checklistOpen  bool
+	planHeight     *ui.Animated
 	subagentCalls  []sweetSubagentCall
 	subagentsOpen  bool
 	files          []string
@@ -283,7 +285,7 @@ type sweetApp struct {
 	modelLoading   bool
 	modelErr       string
 	modelSeq       int
-	modelScroll    ui.ScrollState
+	modelScroll    *ui.ScrollState
 	thinkingLevel  string
 	thinkingLevels []string
 	contextTokens  int
@@ -298,7 +300,7 @@ type sweetApp struct {
 	compactionAuto    bool
 	pendingPrompt     *sweetPendingPrompt
 
-	list           *ui.ListElement[int, int]
+	list           *ui.ListElement[sweetTranscriptRow, sweetTranscriptKey]
 	listReady      bool
 	toEnd          bool
 	historyLoading bool
@@ -308,7 +310,7 @@ type sweetApp struct {
 }
 
 func newSweetApp(ws *workspace, p *pane) *sweetApp {
-	a := &sweetApp{ws: ws, pane: p, draft: ui.NewSignal(""), slashOpenSig: ui.NewSignal(false), mentionOpenSig: ui.NewSignal(false), modelOpenSig: ui.NewSignal(false)}
+	a := &sweetApp{ws: ws, pane: p, draft: ui.NewSignal(""), slashOpenSig: ui.NewSignal(false), mentionOpenSig: ui.NewSignal(false), modelOpenSig: ui.NewSignal(false), slashScroll: ui.NewScrollState(), modelScroll: ui.NewScrollState()}
 	if ws != nil {
 		a.composerH = ws.sweetComposerH
 	}
@@ -541,6 +543,25 @@ func (a *sweetApp) loadState(gen uint64, rpc *piClient) {
 	})
 }
 
+// drainSweetEvents collects the events already queued behind first, so a
+// burst of streaming deltas is applied in one main-thread turn instead of
+// rebuilding the window once per token.
+func drainSweetEvents(rpc *piClient, first piRecord) ([]piRecord, bool) {
+	batch := []piRecord{first}
+	for len(batch) < 64 {
+		select {
+		case more, ok := <-rpc.Events():
+			if !ok {
+				return batch, true
+			}
+			batch = append(batch, more)
+		default:
+			return batch, false
+		}
+	}
+	return batch, false
+}
+
 func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 	w := a.ws
 	if rpc == nil {
@@ -555,18 +576,25 @@ func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 			if w == nil || w.win == nil {
 				continue
 			}
-			w.onMain(func() {
+			batch, closed := drainSweetEvents(rpc, rec)
+			w.onMainQuiet(func() {
 				if a.gen != gen || a.rpc != rpc {
 					return
 				}
-				a.handle(rec)
+				for _, rec := range batch {
+					a.handle(rec)
+				}
+				a.touchTranscript()
 				w.invalidate()
 			})
+			if closed {
+				return
+			}
 		case <-rpc.Done():
 			if w == nil || w.win == nil {
 				return
 			}
-			w.onMain(func() {
+			w.onMainQuiet(func() {
 				if a.gen != gen || a.rpc != rpc {
 					return
 				}
@@ -585,6 +613,7 @@ func (a *sweetApp) pump(gen uint64, rpc *piClient) {
 					a.errText = strings.TrimSpace(rpc.stderrText())
 				}
 				a.saveHistory()
+				a.touchTranscript()
 				w.invalidate()
 			})
 			return
@@ -827,9 +856,9 @@ func (a *sweetApp) finishCompactionFailure(reason string, aborted bool) {
 	if p := a.pendingPrompt; p != nil {
 		a.pendingPrompt = nil
 		if strings.TrimSpace(a.draft.Get()) != "" && p.text != "" {
-			a.draft.Set(a.draft.Get() + "\n" + p.text)
+			a.setDraft(a.draft.Get() + "\n" + p.text)
 		} else if p.text != "" {
-			a.draft.Set(p.text)
+			a.setDraft(p.text)
 		}
 		if len(p.atts) > 0 {
 			a.attachments = append(append([]sweetAttachment(nil), p.atts...), a.attachments...)
@@ -1069,7 +1098,7 @@ func (a *sweetApp) toggleModelPicker() {
 	}
 	a.modelSeq++
 	seq := a.modelSeq
-	if a.modelOpenSig.Get() {
+	if a.modelOpenSig.Peek() {
 		a.modelOpenSig.Set(false)
 		a.modelLoading = false
 		a.ws.invalidate()
@@ -1169,7 +1198,7 @@ func (a *sweetApp) prefetchModels(gen uint64, rpc *piClient) {
 				return
 			}
 			a.models = data.Models
-			if a.modelOpenSig.Get() {
+			if a.modelOpenSig.Peek() {
 				a.modelLoading = false
 				w.invalidate()
 			}
@@ -1385,8 +1414,8 @@ func sweetSlashQuery(draft string) (string, bool) {
 
 func (a *sweetApp) chooseSlashCommand(cmd sweetSlashCommand) {
 	a.slashCmd = cmd.Name
-	a.draft.Set("")
-	a.slashOpenSig.Set(false)
+	a.setDraft("")
+	a.setSlashOpen(false)
 	a.slashDismissed = false
 	a.slashSel = 0
 	a.slashQuery = ""
@@ -1396,7 +1425,7 @@ func (a *sweetApp) chooseSlashCommand(cmd sweetSlashCommand) {
 
 func (a *sweetApp) clearSlashCommand() {
 	a.slashCmd = ""
-	a.slashOpenSig.Set(false)
+	a.setSlashOpen(false)
 	a.slashQuery = ""
 	a.slashSel = 0
 	a.slashScroll.ScrollTo(0, 0)
@@ -2174,7 +2203,7 @@ func (a *sweetApp) submit(text string) {
 				a.attachments = nil
 				a.mentions = nil
 				a.clearSlashCommand()
-				a.draft.Set("")
+				a.setDraft("")
 				a.ws.invalidate()
 				a.runSlashCommand(c.Name, args)
 				return
@@ -2196,7 +2225,7 @@ func (a *sweetApp) submit(text string) {
 		a.attachments = nil
 		a.mentions = nil
 		a.clearSlashCommand()
-		a.draft.Set("")
+		a.setDraft("")
 		a.modelOpenSig.Set(false)
 		a.wantFocus = true
 		if a.pendingPrompt != nil {
@@ -2224,7 +2253,7 @@ func (a *sweetApp) submit(text string) {
 	a.attachments = nil
 	a.mentions = nil
 	a.clearSlashCommand()
-	a.draft.Set("")
+	a.setDraft("")
 	display := text
 	if len(mentions) > 0 {
 		refs := make([]string, 0, len(mentions))
@@ -2374,9 +2403,9 @@ func (a *sweetApp) failSteer(msg paneMessage, text string, atts []sweetAttachmen
 	}
 	if removed {
 		if strings.TrimSpace(a.draft.Get()) != "" && text != "" {
-			a.draft.Set(a.draft.Get() + "\n" + text)
+			a.setDraft(a.draft.Get() + "\n" + text)
 		} else if text != "" {
-			a.draft.Set(text)
+			a.setDraft(text)
 		}
 		if len(atts) > 0 {
 			a.attachments = append(append([]sweetAttachment(nil), atts...), a.attachments...)
@@ -2561,8 +2590,13 @@ func (a *sweetApp) revealStreamText(src string) (string, bool) {
 	if r.shown >= target {
 		return src, false
 	}
+	if r.last.IsZero() {
+		r.last = now
+		c.After(16*time.Millisecond, func() { a.touchTranscript() })
+		return src[:r.shown], true
+	}
 	dt := now.Sub(r.last)
-	if r.last.IsZero() || dt > 100*time.Millisecond || dt < 0 {
+	if dt > 100*time.Millisecond || dt < 0 {
 		dt = 16 * time.Millisecond
 	}
 	r.last = now
@@ -2588,7 +2622,11 @@ func (a *sweetApp) revealStreamText(src string) (string, bool) {
 		}
 	}
 	r.shown = next
-	return src[:r.shown], r.shown < target
+	revealing := r.shown < target
+	if revealing {
+		c.After(16*time.Millisecond, func() { a.touchTranscript() })
+	}
+	return src[:r.shown], revealing
 }
 
 // piEventTime returns when a Pi record arrived; direct test records without an
@@ -2887,7 +2925,7 @@ func sweetToolSummary(name string, args json.RawMessage) string {
 
 func sweetAppAccent(tk tokens) s.Color {
 	c := ui.Current()
-	if a := c.Preferences().Accent; a.A != 0 {
+	if a := ui.Untrack(func() s.Color { return c.Preferences().Accent }); a.A != 0 {
 		return a
 	}
 	return tk.SystemAccent
@@ -2968,7 +3006,6 @@ func sweetAppSurface(e ui.Element, tk tokens) ui.Element {
 		// a shadow under native glass smears a grey band below it.
 		return e.Material(paneGlass(tk))
 	}
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	return lit(raised(e.Style(s.Background(tk.Background)), tk), tk)
 }
 
@@ -2978,7 +3015,6 @@ func sweetAppChip(e ui.Element, tk tokens) ui.Element {
 	if liquid() {
 		return e.Material(noticeGlass(tk))
 	}
-	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	return lit(lifted(e.Style(s.Background(tk.Background)), tk), tk)
 }
 
@@ -2991,9 +3027,39 @@ func (a *sweetApp) checklistRunning() bool {
 	return false
 }
 
+func (a *sweetApp) transcriptSignal() *ui.Signal[uint64] {
+	if a.transcriptRev == nil {
+		a.transcriptRev = ui.NewSignal(uint64(0))
+	}
+	return a.transcriptRev
+}
+
+// touchTranscript wakes the transcript without rebuilding the sidebar or
+// pane chrome. Streaming deltas and local transcript changes use this.
+func (a *sweetApp) touchTranscript() {
+	if a == nil || a.transcriptPending {
+		return
+	}
+	a.transcriptPending = true
+	bump := func() {
+		a.transcriptPending = false
+		a.transcriptSignal().Update(func(n uint64) uint64 { return n + 1 })
+	}
+	if a.ws != nil && a.ws.ctx != nil {
+		a.ws.ctx.After(16*time.Millisecond, bump)
+		return
+	}
+	bump()
+}
+
+func (a *sweetApp) setSlashOpen(v bool)   { a.slashOpenSig.Set(v) }
+func (a *sweetApp) setMentionOpen(v bool) { a.mentionOpenSig.Set(v) }
+func (a *sweetApp) setDraft(v string)     { a.draft.Set(v) }
+
 func (w *workspace) sweetAppView(tk tokens, p *pane) ui.Element {
 	c := ui.Current()
 	a := p.sweet
+	a.planHeight = nil
 	a.ensureStarted()
 	font := w.terminalTextFont()
 	size := font.Size
@@ -3002,55 +3068,107 @@ func (w *workspace) sweetAppView(tk tokens, p *pane) ui.Element {
 		// The beam animates in paint frames; the shimmering status, elapsed
 		// clock and live speed are laid-out text, so refresh them at the
 		// shimmer's 80ms cadence (which also keeps the tenths smooth).
-		// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-		c.After(80*time.Millisecond, func() { w.invalidate() })
+		c.After(80*time.Millisecond, func() { a.touchTranscript() })
 	}
 	col := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.Clip))
 	col.Children(func() {
 		if !a.started && !a.starting && a.rpc == nil && a.errText != "" {
-			w.sweetAppLaunchError(tk, a)
+			ui.Dynamic(func() {
+				a.transcriptSignal().Get()
+				w.sweetAppLaunchError(tk, a)
+			})
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.historyLoading {
-			ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				loading.Eclipse(loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
-			})
-		} else if a.isEmpty() {
-			w.sweetAppWelcome(tk, a)
-		} else {
-			w.sweetAppTranscript(tk, a, size, family)
-		}
+		ui.Dynamic(func() {
+			a.transcriptSignal().Get()
+			w.revision().Get()
+			if a.historyLoading {
+				ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					loading.Eclipse(loading.Options{Size: 18, Color: tk.MutedForeground}).IgnoreInput(true)
+				})
+			} else if a.isEmpty() {
+				w.sweetAppWelcome(tk, a)
+			} else {
+				w.sweetAppTranscript(tk, a, size, family)
+			}
+		})
 		w.sweetAppComposer(tk, a, p, w, size, family)
 	})
 	if !a.historyLoading && !a.isEmpty() {
 		a.listReady = true
 	}
+	// Derive the slash and mention popovers' open state from the draft. The
+	// writes live in the Watches' apply, never in a view body or an effect.
+	ui.Watch(func() bool {
+		w.revision().Get()
+		if a.modelOpenSig.Get() || a.slashDismissed {
+			return false
+		}
+		q, ok := sweetSlashQuery(a.draft.Get())
+		return ok && len(a.slashMatches(q)) > 0
+	}, func(open, _ bool) {
+		if a.slashOpenSig.Peek() != open {
+			a.slashOpenSig.Set(open)
+		}
+	})
+	ui.Watch(func() bool {
+		w.revision().Get()
+		if a.modelOpenSig.Get() || a.mentionDismissed || a.slashOpenSig.Get() {
+			return false
+		}
+		_, _, ok := sweetMentionQuery(a.draft.Get())
+		return ok
+	}, func(open, _ bool) {
+		if a.mentionOpenSig.Peek() != open {
+			a.mentionOpenSig.Set(open)
+		}
+	})
+	ui.Watch(func() bool { return a.slashOpenSig.Get() }, func(open, prev bool) {
+		if open || !prev || a.slashDismissed {
+			return
+		}
+		if q, ok := sweetSlashQuery(a.draft.Peek()); ok && len(a.slashMatches(q)) > 0 {
+			a.slashDismissed = true
+			a.wantFocus = true
+			w.invalidate()
+		}
+	})
+	ui.Watch(func() bool { return a.mentionOpenSig.Get() }, func(open, prev bool) {
+		if open || !prev || a.mentionDismissed {
+			return
+		}
+		_, at, ok := sweetMentionQuery(a.draft.Peek())
+		if !ok {
+			return
+		}
+		if at >= 0 && at <= len(a.draft.Peek()) {
+			cut := len([]rune(a.draft.Peek()[:at]))
+			runes := []rune(a.draft.Peek())
+			if cut <= len(runes) {
+				a.draft.Set(strings.TrimRight(string(runes[:cut]), " "))
+			}
+		}
+		a.wantFocus = true
+		a.mentionDismissed = true
+		w.invalidate()
+	})
 	return col
 }
 
 func (w *workspace) sweetAppLaunchError(tk tokens, a *sweetApp) {
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-	// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 	col := ui.Column().Key("sweet-launch-error").Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 		s.Enter(s.Y(8), s.Opacity(0)))
 	col.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := agentLogoSource(agentSweet, tk); src != nil {
 			imageOf(src).Style(s.Width(44), s.Height(44), s.Margin(0, 0, 8, 0))
 		}
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.SweetAppCannotStart()).Style(s.FontSize(16), s.FontWeight(600), s.TextColor(tk.Foreground))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.errText != "" {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(a.errText).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.MaxWidth(460), s.TextAlign(s.Center), s.LineHeight(1.55))
 		}
 		accent := sweetAppAccent(tk)
 		b := ui.ButtonBase().Label(locales.SweetAppRetry()).Style(s.Height(32), s.Padding(0, 16), s.Radius(16), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.Margin(8, 0, 0, 0)).OnClick(a.retry)
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		b = b.Style(s.Background(accent))
 		b = pressFeedback(b)
 		b.Children(func() {
@@ -3060,18 +3178,13 @@ func (w *workspace) sweetAppLaunchError(tk tokens, a *sweetApp) {
 }
 
 func (w *workspace) sweetAppWelcome(tk tokens, a *sweetApp) {
-	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-	// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 	col := ui.Column().Key("sweet-welcome").Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.Align(s.Center), s.Justify(s.Center), s.Padding(24, 32, 24, 32),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 		s.Enter(s.Y(8), s.Opacity(0)))
 	col.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := agentLogoSource(agentSweet, tk); src != nil {
 			imageOf(src).Style(s.Width(56), s.Height(56)).IgnoreInput(true)
 		}
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.SweetAppGreeting()).Style(s.FontSize(21), s.FontWeight(600), s.TextColor(tk.Foreground), s.TextAlign(s.Center), s.Margin(18, 0, 0, 0))
 	})
 }
@@ -3089,35 +3202,23 @@ func (w *workspace) sweetAppTranscript(tk tokens, a *sweetApp, size float32, fam
 	}
 	rows := a.transcriptRows()
 	lastVisible := len(rows) - 1
-	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-	// TODO(mygo 1.0): .Padding(bottomInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	indices := make([]int, len(rows))
-	for i := range indices {
-		indices[i] = i
-	}
-	list := ui.List(indices, func(i int) int { return i }, func(i int, _ ui.ListRow) {
-		r := rows[i]
-		last := i == lastVisible
+	list := ui.List(rows, sweetTranscriptKeyOf, func(r sweetTranscriptRow, _ ui.ListRow) {
+		last := len(rows) > 0 && r == rows[lastVisible]
 		recent := false
 		if r.msg != nil {
 			recent = !r.msg.At.IsZero() && time.Since(r.msg.At) < 800*time.Millisecond
 		}
 		row := ui.Column().Style(s.Width(s.Fill)).Selectable()
 		if r.kind == sweetRowAssistantFooter && !last {
-			// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
 			row = row.Style(s.Margin(0, 0, 26, 0))
 		}
 		if recent {
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-			// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 			row = row.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true, Size: true}), s.Enter(s.Y(10), s.Opacity(0), s.Scale(0.985)))
 		}
 		if r.kind == sweetRowAssistantChunk && r.streaming {
 			row = row.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true, Size: true}), s.Enter(s.Y(5), s.Opacity(0)))
 		}
 		row.Children(func() {
-			// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			switch r.kind {
 			case sweetRowMessage, sweetRowSteer:
 				w.sweetAppMessage(tk, a, r.msg, size, family, false, "", last)
@@ -3133,12 +3234,10 @@ func (w *workspace) sweetAppTranscript(tk tokens, a *sweetApp, size float32, fam
 				w.sweetAppAssistantFooterPart(tk, a, r.msg)
 			case sweetRowExited:
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(8), s.Margin(14, 0, 0, 0)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(locales.SweetAppExited()).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					retry := ui.ButtonBase().Style(s.Height(24), s.Padding(0, 10), s.Radius(12), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(locales.SweetAppRetry()).OnClick(a.retry)
 					retry = hoverWash(retry, tk)
 					retry.Children(func() {
-						// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(locales.SweetAppRetry()).Style(s.FontSize(11.5), s.TextColor(tk.Foreground), s.SingleLine(true))
 					})
 				})
@@ -3170,6 +3269,21 @@ type sweetTranscriptRow struct {
 
 // transcriptRows flattens messages and long answers' block rows for the
 // virtual List: only the rows in view are built on each scroll frame.
+type sweetTranscriptKey struct {
+	msg       *paneMessage
+	kind      sweetTranscriptRowKind
+	chunk     replyChunk
+	streaming bool
+}
+
+func sweetTranscriptKeyOf(r sweetTranscriptRow) sweetTranscriptKey {
+	k := sweetTranscriptKey{kind: r.kind, chunk: r.chunk, streaming: r.streaming}
+	if r.kind != sweetRowStream && !(r.kind == sweetRowAssistantChunk && r.streaming) {
+		k.msg = r.msg
+	}
+	return k
+}
+
 func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
 	c := ui.Current()
 	rows := make([]sweetTranscriptRow, 0, len(a.msgs)+4)
@@ -3187,12 +3301,7 @@ func (a *sweetApp) transcriptRows() []sweetTranscriptRow {
 	if a.busy {
 		shown, revealing := a.revealStreamText(a.stream.Text)
 		if revealing {
-			// TODO(mygo 1.0): c.After(d) asked for a frame later; c.After(d, fn) runs fn then (returning a cancel func): change state in fn
-			c.After(16*time.Millisecond, func() {
-				if a.ws != nil {
-					a.ws.invalidate()
-				}
-			})
+			c.After(16*time.Millisecond, func() { a.touchTranscript() })
 		}
 		streamMsg := &a.stream
 		if shown != a.stream.Text {
@@ -3304,12 +3413,10 @@ func sweetTurnBreakdown(meta *sweetTurnMetrics) string {
 func sweetAppVendorGlyph(tk tokens, vendor string) {
 	slot := ui.Box().Style(s.Width(15), s.Height(15), s.Align(s.Center), s.Justify(s.Center))
 	slot.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := sweetProviderLogo(vendor, tk); src != nil {
 			imageOf(src).Style(s.Width(15), s.Height(15)).IgnoreInput(true)
 			return
 		}
-		// TODO(mygo 1.0): .Background(tk.MutedForeground.Alpha(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(11), s.Height(1.5), s.Radius(1), s.Background(tk.MutedForeground.Alpha(0.75)))
 	})
 }
@@ -3325,7 +3432,6 @@ func (w *workspace) sweetAppIconActionSized(tk tokens, icon, label string, iconS
 	b = hoverWash(b, tk)
 	b = pressFeedback(b)
 	b.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := iconSource(icon, colorHex(tk.MutedForeground)); src != nil {
 			imageOf(src).Style(s.Width(iconSize), s.Height(iconSize)).IgnoreInput(true)
 		}
@@ -3340,29 +3446,17 @@ func (w *workspace) sweetAppUsagePanel(tk tokens, anchor ui.Element, m *paneMess
 		return
 	}
 	u := m.SweetMeta.Usage
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep m.UsageOpen in a *ui.Signal and pass it
 	ui.PopoverBase(anchor, m.usageOpen(), func(panel ui.Element) {
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.Width(420), s.Gap(0), s.Padding(13, 16), s.Radius(12), s.Overflow(s.Clip), s.Margin(6, 0, 0, 0))
 		panel.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if src := iconSource("database", colorHex(tk.Foreground)); src != nil {
 					imageOf(src).Style(s.Width(15), s.Height(15)).IgnoreInput(true)
 				}
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.SweetAppTurnUsage()).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true))
 				ui.Spacer()
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Textf("%s tok", sweetCommaInt(u.Total)).Style(s.FontSize(12.5), s.TextColor(tk.Foreground), s.SingleLine(true))
 			})
-			// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.08)), s.Margin(10, 0, 10, 0))
 			hits := 0
 			if denom := u.Input + u.CacheRead + u.CacheWrite; denom > 0 {
@@ -3380,19 +3474,15 @@ func (w *workspace) sweetAppUsagePanel(tk tokens, anchor ui.Element, m *paneMess
 				{locales.SweetAppUsageCacheWrite(), fmt.Sprintf("%s tok", sweetCommaInt(u.CacheWrite))},
 				{locales.SweetAppUsageOutput(), fmt.Sprintf("%s tok", sweetCommaInt(u.Output))},
 			}
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, row := range rows {
 				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12), s.Margin(0, 0, 7, 0)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(row.label).Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					ui.Spacer()
-					// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(row.value).Style(s.FontSize(12), s.TextColor(tk.Foreground), s.SingleLine(true))
 				})
 			}
 		})
 		panel = sweetAppSurface(panel, tk)
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.10)))
 	})
 }
@@ -3610,7 +3700,6 @@ func (w *workspace) sweetMessageImagePreview(path string) *sweetImagePreview {
 // line in the message text.
 func (w *workspace) sweetAppMessageImage(tk tokens, img sweetMessageImage) {
 	const maxW, maxH float32 = 320, 240
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if prev := w.sweetMessageImagePreview(img.Path); prev != nil {
 		scale := maxW / prev.w
 		if h := maxH / prev.h; h < scale {
@@ -3620,8 +3709,6 @@ func (w *workspace) sweetAppMessageImage(tk tokens, img sweetMessageImage) {
 			scale = 1
 		}
 		width, height := prev.w*scale, prev.h*scale
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		el := imageOf(prev.src).Fit(ui.Contain).Style(s.Width(width), s.Height(height), s.MaxWidth(s.Percent(100)), s.Radius(12), s.Overflow(s.Clip)).IgnoreInput(true)
 		if liquid() {
 			el = el.Material(noticeGlass(tk))
@@ -3634,11 +3721,9 @@ func (w *workspace) sweetAppMessageImage(tk tokens, img sweetMessageImage) {
 	chip := ui.Row().Style(s.Height(24), s.Padding(0, 7), s.Radius(7), s.Align(s.Center), s.Gap(5))
 	chip = sweetAppChip(chip, tk)
 	chip.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := iconSource("file-image", colorHex(tk.MutedForeground)); src != nil {
 			imageOf(src).Style(s.Width(12), s.Height(12)).IgnoreInput(true)
 		}
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(img.Name).Style(s.FontSize(11.5), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
 	})
 }
@@ -3652,11 +3737,9 @@ func (w *workspace) sweetAppMessageFile(tk tokens, file sweetMessageFile) {
 		chip = chip.Tooltip(file.Path)
 	}
 	chip.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := iconSource("file", colorHex(tk.MutedForeground)); src != nil {
 			imageOf(src).Style(s.Width(13), s.Height(13)).IgnoreInput(true)
 		}
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(file.Name).Style(s.FontSize(12), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
 	})
 }
@@ -3666,10 +3749,8 @@ func (w *workspace) sweetAppMessageFile(tk tokens, file sweetMessageFile) {
 // between them.
 func sweetAppReplyBody(tk tokens, m *paneMessage, style replyStyle) {
 	beforeDoc, beforeSource, afterDoc, afterSource := m.splitDocuments()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if beforeDoc != nil && afterDoc != nil {
 		replyBlocks(tk, beforeSource, beforeDoc, style, true)
-		// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.10)), s.Margin(8, 0, 12, 0))
 		replyBlocks(tk, afterSource, afterDoc, style, false)
 		return
@@ -3690,7 +3771,6 @@ func (w *workspace) sweetAppAssistantFooterPart(tk tokens, a *sweetApp, m *paneM
 		w.sweetAppIconAction(tk, "branch", locales.SweetAppFork(), func() {
 			w.sweetAppFork(a, m)
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.SweetMeta != nil && m.SweetMeta.Usage.Total > 0 {
 			label := fmt.Sprintf("%s %s tok", locales.SweetAppUsage(), sweetShortTokens(m.SweetMeta.Usage.Total))
 			ub := ui.ButtonBase().Style(s.Height(24), s.Padding(0, 6), s.Radius(6), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer)).Tooltip(label).Label(label).OnClick(func() {
@@ -3698,12 +3778,10 @@ func (w *workspace) sweetAppAssistantFooterPart(tk tokens, a *sweetApp, m *paneM
 				w.invalidate()
 			})
 			ub = hoverWash(ub, tk)
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			if m.usageOpen().Get() {
+			if m.usageOpen().Peek() {
 				if glassChrome() && liquid() {
 					ub = ub.Material(noticeGlass(tk))
 				} else {
-					// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 					ub = ub.Style(s.Background(tk.Foreground.Alpha(0.07)))
 				}
 			}
@@ -3711,14 +3789,11 @@ func (w *workspace) sweetAppAssistantFooterPart(tk tokens, a *sweetApp, m *paneM
 				if src := iconSource("database", colorHex(tk.MutedForeground)); src != nil {
 					imageOf(src).Style(s.Width(13), s.Height(13)).IgnoreInput(true)
 				}
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			})
 			w.sweetAppUsagePanel(tk, ub, m)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if label := sweetAppElapsedLabel(m.Elapsed); label != "" {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(label).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.Margin(0, 0, 0, 8), s.SingleLine(true))
 		}
 	})
@@ -3748,57 +3823,51 @@ func (w *workspace) sweetAppMessage(tk tokens, a *sweetApp, m *paneMessage, size
 	if last {
 		tail = 0
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if m.Notice {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Align(s.Center), s.Gap(8), s.Margin(8, 0, tail, 0)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(m.Text).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			if !m.At.IsZero() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(sweetMessageTime(m.At)).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			}
 		})
 		return
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if m.FromUser {
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Margin(0, 0, tail, 0)).Children(func() {
 			// The user's own message sits on the same liquid surface as the
-			// composer, with a lifted paper card where glass is off.
-			bubble := ui.Column().Style(s.MaxWidth(520), s.Padding(6, 13), s.Radius(18), s.Gap(8))
-			bubble = sweetAppSurface(bubble, tk).Style(s.Overflow(s.Clip))
-			bubble.Children(func() {
-				if len(m.Images) > 0 {
-					ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
-						for _, img := range m.Images {
-							w.sweetAppMessageImage(tk, img)
-						}
-					})
-				}
-				if len(m.Files) > 0 {
-					ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
-						for _, file := range m.Files {
-							w.sweetAppMessageFile(tk, file)
-						}
-					})
-				}
-				if strings.TrimSpace(m.Text) != "" {
-					// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.RichText(func() {
-						replyInlineText(m.Text, replyStyle{size: size, family: family, color: tk.Foreground, reading: true})
-					}).Style(s.Font(family), s.FontSize(size), s.LineHeight(1.7), s.TextColor(tk.Foreground))
-				}
+			// composer, with a lifted paper card where glass is off. The inner
+			// column caps the bubble at 520 and lets it shrink to the pane.
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(520), s.Align(s.End)).Children(func() {
+				bubble := ui.Column().Style(s.Width(s.Fit), s.MaxWidth(s.Percent(100)), s.Padding(6, 13), s.Radius(18), s.Gap(8))
+				bubble = sweetAppSurface(bubble, tk).Style(s.Overflow(s.Clip))
+				bubble.Children(func() {
+					if len(m.Images) > 0 {
+						ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+							for _, img := range m.Images {
+								w.sweetAppMessageImage(tk, img)
+							}
+						})
+					}
+					if len(m.Files) > 0 {
+						ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+							for _, file := range m.Files {
+								w.sweetAppMessageFile(tk, file)
+							}
+						})
+					}
+					if strings.TrimSpace(m.Text) != "" {
+						ui.RichText(func() {
+							replyInlineText(m.Text, replyStyle{size: size, family: family, color: tk.Foreground, reading: true})
+						}).Style(s.Font(family), s.FontSize(size), s.LineHeight(1.7), s.TextColor(tk.Foreground))
+					}
+				})
 			})
 		})
 		return
 	}
 	if streaming {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if strings.TrimSpace(m.Text) != "" {
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-				// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-				// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 				body := ui.Column().Key("sweet-stream-body").Style(s.Width(s.Fill),
 					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true}),
 					s.Enter(s.Y(6), s.Opacity(0)))
@@ -3823,7 +3892,6 @@ func (w *workspace) sweetAppMessage(tk tokens, a *sweetApp, m *paneMessage, size
 		tail = 26
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Margin(0, 0, tail, 0)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hasContent {
 			body := ui.Column().Key("sweet-msg-body").Style(s.Width(s.Fill),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true}),
@@ -3848,12 +3916,10 @@ func (w *workspace) sweetAppMessage(tk tokens, a *sweetApp, m *paneMessage, size
 							w.invalidate()
 						})
 						ub = hoverWash(ub, tk)
-						// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-						if m.usageOpen().Get() {
+						if m.usageOpen().Peek() {
 							if glassChrome() && liquid() {
 								ub = ub.Material(noticeGlass(tk))
 							} else {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 								ub = ub.Style(s.Background(tk.Foreground.Alpha(0.07)))
 							}
 						}
@@ -3861,13 +3927,11 @@ func (w *workspace) sweetAppMessage(tk tokens, a *sweetApp, m *paneMessage, size
 							if src := iconSource("database", colorHex(tk.MutedForeground)); src != nil {
 								imageOf(src).Style(s.Width(13), s.Height(13)).IgnoreInput(true)
 							}
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(label).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 						})
 						w.sweetAppUsagePanel(tk, ub, m)
 					}
 					if label := sweetAppElapsedLabel(m.Elapsed); label != "" {
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(label).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.Margin(0, 0, 0, 8), s.SingleLine(true))
 					}
 				})
@@ -3891,7 +3955,6 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 		}
 	})
 	composer.Children(func() {
-		// TODO(mygo 1.0): .MaxWidth(sweetAppMeasure()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		inner := ui.Column().Style(s.Width(s.Fill), s.MaxWidth(sweetAppMeasure()), s.Padding(8, 0, 12, 0))
 		inner = inner.Draw(func(pt *ui.Painter, r ui.Rect) {
 			if r.W <= 0 || r.H <= 0 {
@@ -3907,12 +3970,11 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 			// While the reader is scrolled up from the end, a small centered
 			// button floats just above the editor and returns to the bottom,
 			// taking no room from the conversation's layout.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if !a.historyLoading && !a.isEmpty() && a.listReady && a.list != nil && !a.list.AtEnd() {
+			ui.Dynamic(func() {
+				if a.historyLoading || a.isEmpty() || a.list == nil || a.list.AtEnd() {
+					return
+				}
 				jump := ui.Row().Key("sweet-jump-bottom").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(-38), s.Height(28), s.Justify(s.Center), s.ZIndex(1))
-				// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-				// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-				// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 				jump = jump.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true, Size: true}), s.Enter(s.Y(6), s.Opacity(0), s.Scale(0.9)), s.Exit(s.Y(6), s.Opacity(0), s.Scale(0.9)))
 				jump.Children(func() {
 					b := ui.ButtonBase().Style(s.Width(28), s.Height(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Tooltip(locales.SweetAppScrollToBottom()).
@@ -3929,7 +3991,7 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 						}
 					})
 				})
-			}
+			})
 			w.sweetAppComposerPills(tk, a, size, family, accent)
 			var in ui.Element
 			var ta *ui.TextAreaElement
@@ -3942,19 +4004,23 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 						w.sweetAppSubagentPanel(tk, a, accent)
 					}
 					w.sweetAppChecklist(tk, a, accent)
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if a.slashCmd != "" {
+					ui.DynamicOn(func() string {
+						w.revision().Get()
+						return a.slashCmd
+					}, func(cmd string) {
+						if cmd == "" {
+							return
+						}
 						row := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(6), s.Margin(0, 0, 6, 0),
 							ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true}),
 							s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)))
 						row.Children(func() {
-							chip := ui.Row().Key("sweet-slash-command:"+a.slashCmd).Style(s.Height(24), s.Padding(0, 6), s.Radius(7), s.Align(s.Center), s.Gap(5))
+							chip := ui.Row().Key("sweet-slash-command:"+cmd).Style(s.Height(24), s.Padding(0, 6), s.Radius(7), s.Align(s.Center), s.Gap(5))
 							chip = chip.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true, Size: true}), s.Enter(s.Y(4), s.Opacity(0), s.Scale(0.92)), s.Exit(s.Opacity(0), s.Scale(0.92)))
 							chip = sweetAppChip(chip, tk)
-							chip = chip.Tooltip("/" + a.slashCmd)
+							chip = chip.Tooltip("/" + cmd)
 							chip.Children(func() {
-								// TODO(mygo 1.0): .TextColor(accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text("/"+a.slashCmd).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(accent), s.SingleLine(true), s.Shrink(1))
+								ui.Text("/"+cmd).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(accent), s.SingleLine(true), s.Shrink(1))
 								rm := ui.ButtonBase().Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Tooltip(locales.Cancel()).
 									Label(locales.Cancel()).OnClick(func() {
 									a.clearSlashCommand()
@@ -3968,8 +4034,7 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 								})
 							})
 						})
-					}
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+					})
 					if len(a.mentions) > 0 {
 						row := ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(6), s.Margin(0, 0, 6, 0),
 							ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true}),
@@ -3986,7 +4051,6 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 									if src := agentLogoSource(agentSweet, tk); src != nil {
 										imageOf(src).Style(s.Width(13), s.Height(13)).IgnoreInput(true)
 									}
-									// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 									ui.Text("@"+mn.Title).Style(s.FontSize(11.5), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
 									rm := ui.ButtonBase().Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Tooltip(locales.SweetAppRemoveMention()).
 										Label(locales.SweetAppRemoveMention()).OnClick(func() {
@@ -4005,9 +4069,6 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 							}
 						})
 					}
-					// TODO(mygo 1.0): ui.TextAreaBase takes a signal in 1.0, not a pointer: keep a.draft.Get() in a *ui.Signal and pass it
-					// TODO(mygo 1.0): .PlaceholderColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PlaceholderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ta = ui.TextAreaBase(a.draft).Lines(1, 8).Placeholder(locales.SweetAppPlaceholder())
 					if p.ID == ws.FocusedPane && (!a.focusedOnce || a.wantFocus) {
 						focusNow := true
@@ -4020,8 +4081,9 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 							// focus waits for the composition to commit.
 							focusNow = !ta.Composing()
 							if focusNow {
-								// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-								ta.Focus()
+								// Focus from a handler-like callback, not the view body: focusing
+								// during a build wakes focus readers and can rebuild the canvas.
+								ui.Current().After(0, func() { ta.Focus() })
 							}
 						} else {
 							ta.AutoFocus()
@@ -4031,7 +4093,6 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 							a.wantFocus = false
 						}
 					}
-					// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 					ta = ta.OnPaste(func(text string) bool {
 						// A Finder copy or a copied screenshot pastes as
 						// attachments; plain text keeps the input's own paste.
@@ -4142,7 +4203,6 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 							badge := ui.ButtonBase().Style(s.Height(24), s.Padding(0, 2), s.Radius(6), s.Align(s.Center)).Tooltip(label).Label(label)
 							badge = hoverWash(badge, tk)
 							badge.Children(func() {
-								// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 								if src := iconSource(sweetSpeedIcon(speed, ok), colorHex(color)); src != nil {
 									imageOf(src).Key("sweet-speed-icon").Style(s.Width(19), s.Height(19)).IgnoreInput(true).
 										ContentTransition(ui.ContentTransition{Animation: sweetSpeedIconMotion})
@@ -4157,134 +4217,112 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 						w.sweetAppIconActionSized(tk, "at", locales.SweetAppMention(), 19, func() {
 							a.toggleMentionPicker()
 						})
-						ready := (strings.TrimSpace(a.draft.Get()) != "" || a.slashCmd != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
-						stopping := a.busy && !ready
-						label := locales.SweetAppSend()
-						if stopping {
-							label = locales.SweetAppStop()
-						}
-						b := ui.ButtonBase().Key("sweet-send").Style(s.Width(32), s.Height(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label).Disabled(!stopping && !ready).
-							OnClick(func() {
-								if a.exited && !a.starting {
-									a.retry()
-									return
+						ui.DynamicOn(func() string {
+							w.revision().Get()
+							ready := (strings.TrimSpace(a.draft.Get()) != "" || a.slashCmd != "" || len(a.attachments) > 0 || len(a.mentions) > 0) && a.started && a.rpc != nil
+							stopping := a.busy && !ready
+							if stopping {
+								return "stop"
+							}
+							if ready {
+								return "send"
+							}
+							return "idle"
+						}, func(state string) {
+							ready := state == "send"
+							stopping := state == "stop"
+							label := locales.SweetAppSend()
+							if stopping {
+								label = locales.SweetAppStop()
+							}
+							b := ui.ButtonBase().Key("sweet-send").Style(s.Width(32), s.Height(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(label).Disabled(!stopping && !ready).
+								OnClick(func() {
+									if a.exited && !a.starting {
+										a.retry()
+										return
+									}
+									if stopping {
+										a.abort()
+										return
+									}
+									if ready {
+										a.submit(a.draft.Get())
+									}
+								})
+							iconColor := tk.MutedForeground.Alpha(0.6)
+							icon := sweetSendIcon
+							if stopping {
+								iconColor = tk.Foreground
+								icon = sweetStopIcon
+							} else if ready {
+								iconColor = s.RGB(255, 255, 255)
+								if glassChrome() && liquid() {
+									iconColor = accent
 								}
-								if stopping {
-									a.abort()
-									return
+								if a.busy {
+									icon = sweetSteerIcon
 								}
-								if ready {
-									a.submit(a.draft.Get())
-								}
-							})
-						iconColor := tk.MutedForeground.Alpha(0.6)
-						icon := sweetSendIcon
-						if stopping {
-							iconColor = tk.Foreground
-							icon = sweetStopIcon
-						} else if ready {
-							iconColor = s.RGB(255, 255, 255)
+							}
 							if glassChrome() && liquid() {
-								iconColor = accent
+								b = b.Style(s.BorderWidth(1), s.BorderColor(s.Transparent)).Material(noticeGlass(tk))
+								if stopping || ready {
+									b = hoverWash(b, tk)
+								}
+							} else {
+								border := s.Transparent
+								bg := tk.Foreground.Alpha(0.06)
+								switch {
+								case stopping:
+									border = tk.Border
+									bg = tk.Foreground.Alpha(0.07)
+									if false {
+										bg = tk.Foreground.Alpha(0.11)
+									}
+								case ready:
+									bg = accent
+									if false {
+										bg = accent.MixOklab(s.RGB(255, 255, 255), 0.14)
+									}
+								}
+								b = b.Style(s.BorderWidth(1), s.BorderColor(border))
+								b = b.Style(s.Background(bg))
 							}
-							if a.busy {
-								icon = sweetSteerIcon
-							}
-						}
-						if glassChrome() && liquid() {
-							// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-							b = b.Style(s.BorderWidth(1), s.BorderColor(s.Transparent)).Material(noticeGlass(tk))
 							if stopping || ready {
-								b = hoverWash(b, tk)
+								b = pressFeedback(b)
 							}
-						} else {
-							border := s.Transparent
-							bg := tk.Foreground.Alpha(0.06)
-							switch {
-							case stopping:
-								border = tk.Border
-								bg = tk.Foreground.Alpha(0.07)
-								// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-								if false {
-									bg = tk.Foreground.Alpha(0.11)
-								}
-							case ready:
-								bg = accent
-								// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-								if false {
-									bg = accent.MixOklab(s.RGB(255, 255, 255), 0.14)
-								}
-							}
-							// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-							b = b.Style(s.BorderWidth(1), s.BorderColor(border))
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-							// TODO(mygo 1.0): animations keyed on an element are gone: ui.AnimateColorTo(func() style.Color { … }, a) or ui.NewAnimatedColor, made once (see docs/ui/migration.md#animation)
-							b = b.Style(s.Background(bg))
-						}
-						if stopping || ready {
-							b = pressFeedback(b)
-						}
-						b.Children(func() {
-							// TODO(mygo 1.0): .TextColor(iconColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(iconColor)).
-								ContentTransition(ui.ContentTransition{Animation: sweetSendIconMotion})
+							b.Children(func() {
+								ui.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(iconColor)).
+									ContentTransition(ui.ContentTransition{Animation: sweetSendIconMotion})
+							})
 						})
 					})
 				})
 				card = sweetAppSurface(card, tk)
-				if (in.Focused() || a.wantFocus) && !liquid() {
-					// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-					card = card.Style(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.22)))
+				if !liquid() {
+					card = card.Style(s.Dynamic(func() s.Attr {
+						w.revision().Get()
+						if in.Focused() || a.wantFocus {
+							return s.Of(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.22)))
+						}
+						return s.Of(s.BorderWidth(1), s.BorderColor(s.Transparent))
+					}))
 				}
 			})
-			// The command and mention palettes are popovers anchored to the
-			// input, so a click anywhere outside or Escape closes them.
-			if q, ok := sweetSlashQuery(a.draft.Get()); ok && !a.modelOpenSig.Get() && !a.slashDismissed {
-				if matches := a.slashMatches(q); len(matches) > 0 {
-					if !a.slashOpenSig.Get() || a.slashQuery != q {
-						a.slashQuery = q
-						a.slashSel = 0
-						a.slashScroll.ScrollTo(0, 0)
+			ui.Dynamic(func() {
+				// The command and mention palettes are popovers anchored to the
+				// input. Their open state is derived by the Watches in sweetAppView;
+				// this body only reads it and draws the popovers.
+				if a.slashOpenSig.Get() {
+					if q, ok := sweetSlashQuery(a.draft.Get()); ok {
+						w.sweetAppSlashPicker(tk, a, in, q)
 					}
-					a.slashOpenSig.Set(true)
-					w.sweetAppSlashPicker(tk, a, in, q)
-					if !a.slashOpenSig.Get() {
-						// PopoverBase closed it from an outside click or Escape.
-						a.slashDismissed = true
-						if p.ID == ws.FocusedPane {
-							a.wantFocus = true
-						}
-						w.invalidate()
-					}
-				} else {
-					a.slashOpenSig.Set(false)
 				}
-			} else {
-				a.slashOpenSig.Set(false)
-			}
-			mentionQuery, mentionAt, hasMention := sweetMentionQuery(a.draft.Get())
-			if hasMention && !a.modelOpenSig.Get() && !a.slashOpenSig.Get() && !a.mentionDismissed {
-				a.mentionOpenSig.Set(true)
-				w.sweetAppMentionPicker(tk, a, card, mentionQuery, mentionAt)
-				if !a.mentionOpenSig.Get() {
-					// PopoverBase closed it from an outside click or Escape:
-					// drop the trailing @query that opened it.
-					if mentionAt >= 0 && mentionAt <= len(a.draft.Get()) {
-						cut := len([]rune(a.draft.Get()[:mentionAt]))
-						runes := []rune(a.draft.Get())
-						if cut <= len(runes) {
-							a.draft.Set(strings.TrimRight(string(runes[:cut]), " "))
-						}
+				if a.mentionOpenSig.Get() {
+					if mq, at, ok := sweetMentionQuery(a.draft.Get()); ok {
+						w.sweetAppMentionPicker(tk, a, card, mq, at)
 					}
-					if p.ID == ws.FocusedPane {
-						a.wantFocus = true
-					}
-					a.mentionDismissed = true
-					w.invalidate()
 				}
-			} else {
-				a.mentionOpenSig.Set(false)
-			}
+			})
 		})
 	})
 }
@@ -4293,28 +4331,29 @@ func (w *workspace) sweetAppComposer(tk tokens, a *sweetApp, p *pane, ws *worksp
 // prompt on the left and the live elapsed timer, or compaction status, in the
 // center.
 func (w *workspace) sweetAppComposerPills(tk tokens, a *sweetApp, size float32, family string, accent s.Color) {
-	compacting := a.compacting
-	busy := a.busy || compacting
-	pending := a.pendingPrompt != nil
-	if !busy && !pending {
-		return
-	}
-	ui.Row().Key("sweet-composer-pills").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Margin(0, 0, 6, 2)).Children(func() {
-		ui.Row().Key("sweet-composer-left").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
-			if pending {
-				w.sweetAppPendingPrompt(tk, a, size, family)
-			}
+	ui.Dynamic(func() {
+		w.revision().Get()
+		compacting := a.compacting
+		busy := a.busy || compacting
+		pending := a.pendingPrompt != nil
+		if !busy && !pending {
+			return
+		}
+		ui.Row().Key("sweet-composer-pills").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Margin(0, 0, 6, 2)).Children(func() {
+			ui.Row().Key("sweet-composer-left").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+				if pending {
+					w.sweetAppPendingPrompt(tk, a, size, family)
+				}
+			})
+			ui.Row().Key("sweet-composer-center").Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				if compacting {
+					w.sweetAppThinkingStatus(tk, a, accent)
+				} else if elapsed, ok := sweetAppElapsed(a); ok {
+					ui.Text(elapsed).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
+				}
+			})
+			ui.Row().Key("sweet-composer-right").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Justify(s.End), s.Align(s.Center)).Children(func() {})
 		})
-		ui.Row().Key("sweet-composer-center").Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if compacting {
-				w.sweetAppThinkingStatus(tk, a, accent)
-			} else if elapsed, ok := sweetAppElapsed(a); ok {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(elapsed).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
-			}
-		})
-		ui.Row().Key("sweet-composer-right").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Justify(s.End), s.Align(s.Center)).Children(func() {})
 	})
 }
 
@@ -4332,14 +4371,10 @@ func (w *workspace) sweetAppThinkingStatus(tk tokens, a *sweetApp, accent s.Colo
 			title = strings.TrimRight(locales.SweetAppCompacting(), "…. ")
 		}
 		sweetShimmerText(tk.MutedForeground, accent, title, time.Now(), 12.5)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.compactionPct > 0 {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Textf("%d%%", a.compactionPct).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if elapsed, ok := sweetAppElapsed(a); ok {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(elapsed).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		}
 	})
@@ -4374,7 +4409,6 @@ func (w *workspace) sweetAppPlanChips(tk tokens, a *sweetApp, accent s.Color) {
 		return
 	}
 	ui.Row().Key("sweet-plan-bar").Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.checklist) > 0 {
 			done, total := a.checklistCounts()
 			pct := float32(0)
@@ -4391,28 +4425,21 @@ func (w *workspace) sweetAppPlanChips(tk tokens, a *sweetApp, accent s.Color) {
 			if a.checklistOpen {
 				rot = 180
 			}
-			// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 			bar := pct
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			chip = chip.Style(s.BorderWidth(1), s.BorderColor(s.Transparent))
 			chip = hoverWash(chip, tk)
 			chip.Children(func() {
-				// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(s.Width(30), s.Height(4), s.Radius(2), s.Background(tk.Foreground.Alpha(0.12))).Children(func() {
 					if bar > 0.001 {
-						// TODO(mygo 1.0): .Width(max(30*bar, 3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(max(30*bar, 3)), s.Height(4), s.Radius(2), s.Background(accent))
 					}
 				})
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
-					// TODO(mygo 1.0): transforms are attributes in 1.0 (s.X, s.Y, s.Scale, s.Rotate…, or s.Pose(s.Transform{…})), animated with ui.Animate(…); ui.Transforms([]s.Transform{…}) composes them in the order given, as the calls did
 					imageOf(src).Style(s.Width(10), s.Height(10), s.Rotate(rot)).IgnoreInput(true)
 				}
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(a.subagentCalls) > 0 {
 			total := sweetSubagentCount(a)
 			label := fmt.Sprintf("%s %d", locales.SweetAppSubagents(), total)
@@ -4421,7 +4448,6 @@ func (w *workspace) sweetAppPlanChips(tk tokens, a *sweetApp, accent s.Color) {
 				a.saveHistory()
 				w.invalidate()
 			})
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 			chip = chip.Style(s.BorderWidth(1), s.BorderColor(s.Transparent))
 			chip = hoverWash(chip, tk)
 			chip.Children(func() {
@@ -4429,9 +4455,7 @@ func (w *workspace) sweetAppPlanChips(tk tokens, a *sweetApp, accent s.Color) {
 				if sweetSubagentHasActive(a) {
 					dot = tk.Working
 				}
-				// TODO(mygo 1.0): .Background(dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(dot))
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(label).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 				if src := iconSource("chevron-down", colorHex(tk.MutedForeground)); src != nil {
 					imageOf(src).Style(s.Width(10), s.Height(10)).IgnoreInput(true)
@@ -4449,7 +4473,6 @@ func (w *workspace) sweetAppAttachmentChips(tk tokens, a *sweetApp) {
 	}
 	row := ui.Row().Key("sweet-attachments").Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(4))
 	row.Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i := range a.attachments {
 			at := a.attachments[i]
 			idx := i
@@ -4458,9 +4481,6 @@ func (w *workspace) sweetAppAttachmentChips(tk tokens, a *sweetApp) {
 				iconName = "file-image"
 			}
 			chip := ui.Row().Key("sweet-attachment:"+at.Path).Style(s.Height(24), s.Padding(0, 6), s.Radius(7), s.Align(s.Center), s.Gap(5), s.MaxWidth(180), s.Shrink(1), s.MinWidth(0))
-			// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-			// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-			// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
 			chip = chip.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Pose: true, Opacity: true, Position: true, Size: true}), s.Enter(s.Y(4), s.Opacity(0), s.Scale(0.92)), s.Exit(s.Opacity(0), s.Scale(0.92)))
 			chip = sweetAppChip(chip, tk)
 			chip = chip.Tooltip(at.Path)
@@ -4468,7 +4488,6 @@ func (w *workspace) sweetAppAttachmentChips(tk tokens, a *sweetApp) {
 				if src := iconSource(iconName, colorHex(tk.MutedForeground)); src != nil {
 					imageOf(src).Style(s.Width(12), s.Height(12)).IgnoreInput(true)
 				}
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(at.Name).Style(s.FontSize(11.5), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
 				rm := ui.ButtonBase().Style(s.Width(16), s.Height(16), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Tooltip(locales.SweetAppAttachRemove()).
 					Label(locales.SweetAppAttachRemove()).OnClick(func() {
@@ -4490,44 +4509,57 @@ func (w *workspace) sweetAppAttachmentChips(tk tokens, a *sweetApp) {
 // sweetAppModelButton is the model selector in the composer's bottom row,
 // right beside the attachment button and on its left.
 func (w *workspace) sweetAppModelButton(tk tokens, a *sweetApp, accent s.Color) {
-	model := a.model
-	if model == "" {
-		model = locales.NewSweetApp()
+	modelLabel := func() string {
+		w.revision().Get()
+		if a.model != "" {
+			return a.model
+		}
+		return locales.NewSweetApp()
 	}
-	mbtn := ui.ButtonBase().Style(s.Height(26), s.Padding(0, 8), s.Radius(8), s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer)).Label(model).Tooltip(locales.SweetAppModels()).
+	mbtn := ui.ButtonBase().Style(s.Height(26), s.Padding(0, 8), s.Radius(8), s.Align(s.Center), s.Gap(5), s.Cursor(s.CursorPointer)).Label(modelLabel).Tooltip(locales.SweetAppModels()).
 		OnClick(a.toggleModelPicker)
-	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	mbtn = mbtn.Style(s.BorderWidth(1), s.BorderColor(s.Transparent))
 	mbtn = hoverWash(mbtn, tk)
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if a.modelOpenSig.Get() {
-		if glassChrome() && liquid() {
-			mbtn = mbtn.Material(noticeGlass(tk))
-		} else {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			mbtn = mbtn.Style(s.Background(tk.Foreground.Alpha(0.07)))
+	mbtn = mbtn.Style(s.Dynamic(func() s.Attr {
+		if a.modelOpenSig.Get() {
+			return s.Of(s.Background(tk.Foreground.Alpha(0.07)))
 		}
+		return s.Of(s.Background(s.Transparent))
+	}))
+	if glassChrome() && liquid() {
+		mbtn = mbtn.MaterialFunc(func() ui.Material {
+			if a.modelOpenSig.Get() {
+				return noticeGlass(tk)
+			}
+			return nil
+		})
 	}
 	mbtn.Children(func() {
-		vendor := a.modelVendor
-		if vendor == "" {
-			vendor = sweetModelVendor(a.modelProvider, a.modelID, a.model)
-		}
-		sweetAppVendorGlyph(tk, vendor)
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(model).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.Shrink(1))
-		icon := "chevron-down"
-		if a.modelOpenSig.Get() {
-			icon = "chevron-up"
-		}
-		src := iconSource(icon, colorHex(tk.MutedForeground))
-		if src == nil {
-			src = iconSource("chevron-down", colorHex(tk.MutedForeground))
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if src != nil {
-			imageOf(src).Style(s.Width(10), s.Height(10)).IgnoreInput(true)
-		}
+		ui.Dynamic(func() {
+			w.revision().Get()
+			open := a.modelOpenSig.Get()
+			model := a.model
+			if model == "" {
+				model = locales.NewSweetApp()
+			}
+			vendor := a.modelVendor
+			if vendor == "" {
+				vendor = sweetModelVendor(a.modelProvider, a.modelID, a.model)
+			}
+			sweetAppVendorGlyph(tk, vendor)
+			ui.Text(model).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.Shrink(1))
+			icon := "chevron-down"
+			if open {
+				icon = "chevron-up"
+			}
+			src := iconSource(icon, colorHex(tk.MutedForeground))
+			if src == nil {
+				src = iconSource("chevron-down", colorHex(tk.MutedForeground))
+			}
+			if src != nil {
+				imageOf(src).Style(s.Width(10), s.Height(10)).IgnoreInput(true)
+			}
+		})
 	})
 	w.sweetAppModelPicker(tk, a, accent, mbtn)
 }
@@ -4574,7 +4606,6 @@ func (w *workspace) sweetAppPendingPrompt(tk tokens, a *sweetApp, size float32, 
 	}
 	ui.Row().Key("sweet-pending-prompt").Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 		bubble := ui.Column().Style(s.MaxWidth(420), s.Padding(5, 10), s.Radius(12), s.Gap(4), s.Shrink(1), s.MinWidth(0))
-		// TODO(mygo 1.0): .Border(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		bubble = sweetAppSurface(bubble, tk).Style(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.08)), s.Overflow(s.Clip))
 		bubble.Children(func() {
 			if len(images) > 0 || len(files) > 0 {
@@ -4586,7 +4617,6 @@ func (w *workspace) sweetAppPendingPrompt(tk tokens, a *sweetApp, size float32, 
 							if src := iconSource(icon, colorHex(tk.MutedForeground)); src != nil {
 								imageOf(src).Style(s.Width(10), s.Height(10)).IgnoreInput(true)
 							}
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(name).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 						})
 					}
@@ -4598,7 +4628,6 @@ func (w *workspace) sweetAppPendingPrompt(tk tokens, a *sweetApp, size float32, 
 					}
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if strings.TrimSpace(display) != "" {
 				ui.Row().Style(s.Align(s.Start), s.Gap(5)).Children(func() {
 					if src := iconSource("arrow-right", colorHex(tk.MutedForeground)); src != nil {
@@ -4606,7 +4635,6 @@ func (w *workspace) sweetAppPendingPrompt(tk tokens, a *sweetApp, size float32, 
 							imageOf(src).Style(s.Width(12), s.Height(12)).IgnoreInput(true)
 						})
 					}
-					// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(display).Style(s.FontSize(previewSize), s.LineHeight(1.45), s.TextColor(tk.Foreground), s.Shrink(1))
 				})
 			}
@@ -4619,7 +4647,6 @@ func (w *workspace) sweetAppPendingPrompt(tk tokens, a *sweetApp, size float32, 
 func (w *workspace) sweetAppSlashPicker(tk tokens, a *sweetApp, anchor ui.Element, query string) {
 	matches := a.slashMatches(query)
 	if len(matches) == 0 {
-		a.slashOpenSig.Set(false)
 		return
 	}
 	if a.slashQuery != query {
@@ -4630,35 +4657,25 @@ func (w *workspace) sweetAppSlashPicker(tk tokens, a *sweetApp, anchor ui.Elemen
 		a.slashSel = 0
 	}
 	accent := sweetAppAccent(tk)
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.slashOpenSig.Get() in a *ui.Signal and pass it
 	ui.PopoverBase(anchor, a.slashOpenSig, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .MaxWidthPercent is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.Width(540), s.MaxWidth(s.Percent(92)), s.Padding(6), s.Overflow(s.Clip), s.Radius(14))
 		panel = sweetAppSurface(panel, tk)
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.10)))
 		panel.Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.SweetAppCommands()).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.Padding(6, 8), s.SingleLine(true))
 			key := "sweet-slash"
 			if a.pane != nil {
 				key += "-" + a.pane.ID
 			}
-			scroll := ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.MaxHeight(320)).TrackScroll(&a.slashScroll)
+			scroll := ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.MaxHeight(320)).TrackScroll(a.slashScroll)
 			scroll.Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for i, cmd := range matches {
 						cmdCopy := cmd
 						selected := i == a.slashSel
 						row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(8), s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).Label("/" + cmd.Name)
 						row = hoverWash(row, tk)
 						if selected {
-							// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 							row = row.Style(s.Background(accent.Alpha(0.14)))
 						}
 						row.OnClick(func() {
@@ -4672,14 +4689,11 @@ func (w *workspace) sweetAppSlashPicker(tk tokens, a *sweetApp, anchor ui.Elemen
 								nameColor = accent
 								weight = 600
 							}
-							// TODO(mygo 1.0): .TextColor(nameColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text("/"+cmd.Name).Style(s.FontSize(12.5), s.FontWeight(s.Weight(weight)), s.TextColor(nameColor), s.SingleLine(true), s.NoShrink(true))
 							if cmd.ArgHint != "" {
-								// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(cmd.ArgHint).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.NoShrink(true))
 							}
 							if cmd.Description != "" {
-								// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(cmd.Description).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.Shrink(1))
 							}
 							ui.Spacer()
@@ -4699,12 +4713,12 @@ func (a *sweetApp) toggleMentionPicker() {
 	showing := hasMention && !a.mentionDismissed && !a.modelOpenSig.Get() && !a.slashOpenSig.Get()
 	if showing {
 		a.mentionDismissed = true
-		a.mentionOpenSig.Set(false)
+		a.setMentionOpen(false)
 		if at >= 0 && at <= len(a.draft.Get()) {
 			cut := len([]rune(a.draft.Get()[:at]))
 			runes := []rune(a.draft.Get())
 			if cut <= len(runes) {
-				a.draft.Set(strings.TrimRight(string(runes[:cut]), " "))
+				a.setDraft(strings.TrimRight(string(runes[:cut]), " "))
 			}
 		}
 		a.wantFocus = true
@@ -4715,15 +4729,15 @@ func (a *sweetApp) toggleMentionPicker() {
 	}
 	a.slashDismissed, a.mentionDismissed = false, false
 	a.modelOpenSig.Set(false)
-	a.mentionOpenSig.Set(false)
+	a.setMentionOpen(false)
 	if !hasMention {
 		if a.draft.Get() != "" {
 			runes := []rune(a.draft.Get())
 			if r := runes[len(runes)-1]; r != ' ' && r != 10 && r != 9 {
-				a.draft.Set(a.draft.Get() + " ")
+				a.setDraft(a.draft.Get() + " ")
 			}
 		}
-		a.draft.Set(a.draft.Get() + "@")
+		a.setDraft(a.draft.Get() + "@")
 	}
 	a.wantFocus = true
 	if a.ws != nil {
@@ -4741,24 +4755,14 @@ func (w *workspace) sweetAppMentionPicker(tk tokens, a *sweetApp, anchor ui.Elem
 			filtered = append(filtered, cv)
 		}
 	}
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.mentionOpenSig.Get() in a *ui.Signal and pass it
 	ui.PopoverBase(anchor, a.mentionOpenSig, func(panel ui.Element) {
 		// Float above the input box, so the list never covers the editor.
-		// TODO(mygo 1.0): .Margin is an attribute now: put s.Margin(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .AttachTo is not in 1.0: see docs/ui/migration.md
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.Width(420), s.Padding(6), s.Overflow(s.Clip), s.Radius(14), s.Margin(0, 0, 6, 0))
 		panel = sweetAppSurface(panel, tk)
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.10)))
 		panel.Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.SweetAppMention()).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.Padding(6, 8), s.SingleLine(true))
 			if len(filtered) == 0 {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.SweetAppNoConversations()).Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.Padding(8, 10), s.SingleLine(true))
 				return
 			}
@@ -4781,7 +4785,7 @@ func (w *workspace) sweetAppMentionPicker(tk tokens, a *sweetApp, anchor ui.Elem
 							if at >= 0 && at <= len(a.draft.Get()) {
 								n := len([]rune(a.draft.Get()[:at]))
 								if n >= 0 && n <= len(r) {
-									a.draft.Set(string(r[:n]))
+									a.setDraft(string(r[:n]))
 								}
 							}
 							found := false
@@ -4794,16 +4798,14 @@ func (w *workspace) sweetAppMentionPicker(tk tokens, a *sweetApp, anchor ui.Elem
 							if !found {
 								a.mentions = append(a.mentions, sweetMention{Title: cvCopy.Title})
 							}
-							a.mentionOpenSig.Set(false)
+							a.setMentionOpen(false)
 							a.wantFocus = true
 							w.invalidate()
 						})
 						row.Children(func() {
-							// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 							if src := agentLogoSource(agentSweet, tk); src != nil {
 								imageOf(src).Style(s.Width(16), s.Height(16)).IgnoreInput(true)
 							}
-							// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(cv.Title).Style(s.FontSize(12.5), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
 							ui.Spacer()
 						})
@@ -4873,109 +4875,96 @@ func (a *sweetApp) chooseThinkingLevel(level string) {
 // sweetAppModelPicker is the list of models Pi can switch to, in a popover
 // anchored to the model button in the composer.
 func (w *workspace) sweetAppModelPicker(tk tokens, a *sweetApp, accent s.Color, anchor ui.Element) {
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep a.modelOpenSig.Get() in a *ui.Signal and pass it
 	ui.PopoverBase(anchor, a.modelOpenSig, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.Width(420), s.Padding(6), s.Overflow(s.Clip), s.Radius(14))
 		panel = sweetAppSurface(panel, tk)
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.10)))
 		panel.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.modelLoading {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(locales.SweetAppModels()).Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.Padding(8, 10), s.SingleLine(true))
-			} else if a.modelErr != "" {
-				ui.Text(a.modelErr).Style(s.FontSize(12), s.TextColor(systemDanger(tk)), s.Padding(8, 10), s.LineHeight(1.5))
-			} else {
-				key := "sweet-models"
-				if a.pane != nil {
-					key += "-" + a.pane.ID
+			ui.Dynamic(func() {
+				ui.Current().Vibrancy().Get()
+				w.revision().Get()
+				if a.modelLoading {
+					ui.Text(locales.SweetAppModels()).Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.Padding(8, 10), s.SingleLine(true))
+				} else if a.modelErr != "" {
+					ui.Text(a.modelErr).Style(s.FontSize(12), s.TextColor(systemDanger(tk)), s.Padding(8, 10), s.LineHeight(1.5))
+				} else {
+					key := "sweet-models"
+					if a.pane != nil {
+						key += "-" + a.pane.ID
+					}
+					scroll := ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.MaxHeight(260)).TrackScroll(a.modelScroll)
+					scroll.Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+							for _, m := range a.models {
+								mm := m
+								current := mm.ID == a.modelID && (a.modelProvider == "" || mm.Provider == a.modelProvider)
+								name := sweetModelDisplayName(mm.Name, mm.ID)
+								vendor := sweetModelVendor(mm.Provider, mm.ID, mm.Name)
+								row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(9), s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).Label(name)
+								if false && !current {
+									row = row.Style(s.Background(tk.Foreground.Alpha(0.055)))
+								}
+								if current && liquid() {
+									row = rowSkin(row, tk)
+								}
+								row.OnClick(func() {
+									if current {
+										a.modelSeq++
+										a.modelOpenSig.Set(false)
+										w.invalidate()
+										return
+									}
+									a.chooseModel(mm)
+								})
+								row.Children(func() {
+									sweetAppVendorGlyph(tk, vendor)
+									ui.Text(name).Style(s.FontSize(12.5), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
+									if vendor != "" {
+										ui.Text(vendor).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
+									}
+									ui.Spacer()
+									if current {
+										ui.Text("✓").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(accent))
+									}
+								})
+							}
+						})
+					})
 				}
-				scroll := ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.MaxHeight(260)).TrackScroll(&a.modelScroll)
-				scroll.Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-						for _, m := range a.models {
-							mm := m
-							current := mm.ID == a.modelID && (a.modelProvider == "" || mm.Provider == a.modelProvider)
-							name := sweetModelDisplayName(mm.Name, mm.ID)
-							vendor := sweetModelVendor(mm.Provider, mm.ID, mm.Name)
-							row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(34), s.Padding(0, 10), s.Radius(9), s.Align(s.Center), s.Gap(8), s.Cursor(s.CursorPointer)).Label(name)
-							// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-							if false && !current {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								row = row.Style(s.Background(tk.Foreground.Alpha(0.055)))
+				if len(a.thinkingLevels) > 0 {
+					ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.08)), s.Margin(2, 0, 4, 0))
+					vals := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(4, 6))
+					vals.Children(func() {
+						ui.Text("思考强度").Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.Margin(0, 2, 0, 0))
+						for _, lv := range a.thinkingLevels {
+							level := lv
+							label := sweetThinkingLevelLabel(level)
+							selected := level == a.thinkingLevel
+							btn := ui.ButtonBase().Style(s.Height(26), s.Padding(0, 9), s.Radius(7), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
+							if selected {
+								if liquid() {
+									btn = rowSkin(btn, tk)
+								} else {
+									btn = btn.Style(s.Background(accent))
+								}
+							} else {
+								btn = hoverWash(btn, tk)
 							}
-							if current && liquid() {
-								row = rowSkin(row, tk)
-							}
-							row.OnClick(func() {
-								if current {
-									a.modelSeq++
-									a.modelOpenSig.Set(false)
-									w.invalidate()
-									return
+							btn.Children(func() {
+								color := tk.MutedForeground
+								if selected {
+									if liquid() {
+										color = tk.Foreground
+									} else {
+										color = s.RGB(255, 255, 255)
+									}
 								}
-								a.chooseModel(mm)
-							})
-							row.Children(func() {
-								sweetAppVendorGlyph(tk, vendor)
-								// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text(name).Style(s.FontSize(12.5), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
-								if vendor != "" {
-									// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-									ui.Text(vendor).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
-								}
-								ui.Spacer()
-								if current {
-									ui.Text("✓").Style(s.FontSize(12), s.FontWeight(600), s.TextColor(accent))
-								}
+								ui.Text(label).Style(s.FontSize(11.5), s.TextColor(color), s.SingleLine(true))
 							})
 						}
 					})
-				})
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(a.thinkingLevels) > 0 {
-				// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.08)), s.Margin(2, 0, 4, 0))
-				vals := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(4), s.Padding(4, 6))
-				vals.Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("思考强度").Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.Margin(0, 2, 0, 0))
-					for _, lv := range a.thinkingLevels {
-						level := lv
-						label := sweetThinkingLevelLabel(level)
-						selected := level == a.thinkingLevel
-						btn := ui.ButtonBase().Style(s.Height(26), s.Padding(0, 9), s.Radius(7), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(label).OnClick(func() { a.chooseThinkingLevel(level) })
-						if selected {
-							if liquid() {
-								btn = rowSkin(btn, tk)
-							} else {
-								// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-								btn = btn.Style(s.Background(accent))
-							}
-						} else {
-							btn = hoverWash(btn, tk)
-						}
-						btn.Children(func() {
-							color := tk.MutedForeground
-							if selected {
-								if liquid() {
-									color = tk.Foreground
-								} else {
-									color = s.RGB(255, 255, 255)
-								}
-							}
-							// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(label).Style(s.FontSize(11.5), s.TextColor(color), s.SingleLine(true))
-						})
-					}
-				})
-			}
+				}
+			})
 		})
 	})
 }
@@ -4997,7 +4986,6 @@ func (w *workspace) sweetAppContextGauge(tk tokens, a *sweetApp, accent s.Color)
 			sweetShortTokens(a.contextTokens), sweetShortTokens(a.contextWindow), locales.SweetAppTokens())
 	}
 	gauge := ui.ButtonBase().Key("sweet-context-gauge").Style(s.Height(24), s.Padding(0, 4), s.Radius(6), s.Align(s.Center), s.Gap(5)).Tooltip(tip).Label(tip)
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
 	animPct := float32(pct)
 	gauge = hoverWash(gauge, tk)
 	gauge.Children(func() {
@@ -5044,50 +5032,52 @@ func sweetPlanSlotTarget(n int) float32 {
 }
 
 func (w *workspace) sweetAppChecklist(tk tokens, a *sweetApp, accent s.Color) {
-	target := float32(0)
-	if a.checklistOpen && len(a.checklist) > 0 {
-		target = sweetPlanSlotTarget(len(a.checklist))
+	if a.planHeight == nil {
+		a.planHeight = ui.AnimateTo(func() float32 {
+			w.revision().Get()
+			a.transcriptSignal().Get()
+			if a.checklistOpen && len(a.checklist) > 0 {
+				return sweetPlanSlotTarget(len(a.checklist))
+			}
+			return 0
+		}, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut, Delay: 20 * time.Millisecond})
 	}
-	slot := ui.Column().Key("sweet-plan-slot").Style(s.Width(s.Fill), s.Overflow(s.Clip))
-	// TODO(mygo 1.0): animations keyed on an element are gone: make an animated value once (ui.AnimateTo, ui.Spring) or animate the element's style with ui.Animate(…)
-	h := target
-	// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-	slot = slot.Style(s.Height(h))
+	slot := ui.Column().Key("sweet-plan-slot").Style(s.Width(s.Fill), s.Overflow(s.Clip),
+		s.Height(func() s.Length { return s.Px(a.planHeight.Get()) }))
 	slot.Children(func() {
-		if h <= 0.01 || len(a.checklist) == 0 {
-			return
-		}
-		// TODO(mygo 1.0): .BorderColor(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		panel := ui.Column().Style(s.Width(s.Fill), s.Gap(sweetPlanGap), s.Padding(0, 0, 12, 0), s.BorderColor(tk.Foreground.Alpha(0.08)), s.BorderWidth(0, 0, 1, 0))
-		panel.Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for _, it := range a.checklist {
-				ui.Row().Style(s.Width(s.Fill), s.Height(sweetPlanRowHeight), s.Align(s.Center), s.Gap(8)).Children(func() {
-					switch it.Status {
-					case "completed":
-						ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(accent))
-						})
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(it.Text).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.Grow(1), s.SingleLine(true))
-					case "in_progress":
-						loading.Pulse(loading.Options{Size: 15, Color: accent}).IgnoreInput(true)
-						if spans := sweetShimmerSpans(tk.MutedForeground, accent, it.Text, time.Now(), 12.5, 0); len(spans) > 0 {
-							ui.Spans(spans).Style(s.Grow(1), s.SingleLine(true))
-						} else {
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Dynamic(func() {
+			w.revision().Get()
+			a.transcriptSignal().Get()
+			h := a.planHeight.Get()
+			if h <= 0.01 || len(a.checklist) == 0 {
+				return
+			}
+			panel := ui.Column().Style(s.Width(s.Fill), s.Gap(sweetPlanGap), s.Padding(0, 0, 12, 0), s.BorderColor(tk.Foreground.Alpha(0.08)), s.BorderWidth(0, 0, 1, 0))
+			panel.Children(func() {
+				for _, it := range a.checklist {
+					ui.Row().Style(s.Width(s.Fill), s.Height(sweetPlanRowHeight), s.Align(s.Center), s.Gap(8)).Children(func() {
+						switch it.Status {
+						case "completed":
+							ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(accent))
+							})
+							ui.Text(it.Text).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.Grow(1), s.SingleLine(true))
+						case "in_progress":
+							loading.Pulse(loading.Options{Size: 15, Color: accent}).IgnoreInput(true)
+							if spans := sweetShimmerSpans(tk.MutedForeground, accent, it.Text, time.Now(), 12.5, 0); len(spans) > 0 {
+								ui.Spans(spans).Style(s.Grow(1), s.SingleLine(true))
+							} else {
+								ui.Text(it.Text).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.Grow(1), s.SingleLine(true))
+							}
+						default:
+							ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.BorderWidth(1.5), s.BorderColor(tk.MutedForeground.Alpha(0.65)))
+							})
 							ui.Text(it.Text).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.Grow(1), s.SingleLine(true))
 						}
-					default:
-						ui.Box().Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							// TODO(mygo 1.0): .Border(tk.MutedForeground.Alpha(0.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.BorderWidth(1.5), s.BorderColor(tk.MutedForeground.Alpha(0.65)))
-						})
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(it.Text).Style(s.FontSize(12.5), s.TextColor(tk.MutedForeground), s.Grow(1), s.SingleLine(true))
-					}
-				})
-			}
+					})
+				}
+			})
 		})
 	})
 }

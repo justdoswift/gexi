@@ -2098,7 +2098,6 @@ func (w *workspace) drawerFileHeader(tk tokens, file *drawerFile, editorEl *ui.E
 					// goes into it without a second click in it.
 					if editorEl.Valid() {
 						file.focusEditor = false
-						// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 						editorEl.Focus()
 					}
 				})

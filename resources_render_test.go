@@ -41,6 +41,7 @@ func TestResourcePanelRendersFlatLedger(t *testing.T) {
 		locales.ResourceMemory(),
 		locales.ResourceCPU(),
 		locales.ResourceGexiApp(),
+		locales.ResourceHostTag(),
 		locales.ResourceAppTag(),
 		locales.ResourceCLITag(),
 	} {
@@ -89,10 +90,13 @@ func TestResourcePanelRendersFlatLedger(t *testing.T) {
 			t.Fatalf("reading %q appears %d times, want 1: %q", reading, n, texts)
 		}
 	}
-	// Type is its own column: the app and the Sweet App pane are APP, the
-	// three terminal panes are CLI.
-	if n := strings.Count(joined, locales.ResourceAppTag()); n != 2 {
-		t.Fatalf("APP appears %d times, want 2 (GEXI app + Sweet App pane): %q", n, texts)
+	// Type is its own column: the GEXI host is HOST, the Sweet App pane is
+	// APP, the three terminal panes are CLI.
+	if n := strings.Count(joined, locales.ResourceHostTag()); n != 1 {
+		t.Fatalf("HOST appears %d times, want 1 (GEXI host): %q", n, texts)
+	}
+	if n := strings.Count(joined, locales.ResourceAppTag()); n != 1 {
+		t.Fatalf("APP appears %d times, want 1 (Sweet App pane): %q", n, texts)
 	}
 	if n := strings.Count(joined, locales.ResourceCLITag()); n != 3 {
 		t.Fatalf("CLI appears %d times, want 3 terminal panes: %q", n, texts)

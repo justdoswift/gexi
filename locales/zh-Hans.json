@@ -714,5 +714,6 @@
   "statsToolCol": "工具",
   "islandPin": "置顶到静态显示",
   "islandUnpin": "取消置顶",
-  "aboutEngine": "内核 mygo {mygo}，Go {go}"
+  "aboutEngine": "内核 mygo {mygo}，Go {go}",
+  "resourceHostTag": "本体"
 }

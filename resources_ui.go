@@ -31,7 +31,9 @@ const (
 // beside search. PopoverBase closes it on a click outside or Escape and
 // hands the button back the press that closes an open popover.
 func (w *workspace) resourcePopover(tk tokens, anchor ui.Element) {
-	// TODO(mygo 1.0): ui.PopoverBase takes a signal in 1.0, not a pointer: keep w.resOpen in a *ui.Signal and pass it
+	if w.resOpen == nil {
+		w.resOpen = ui.NewSignal(false)
+	}
 	ui.PopoverBase(anchor, w.resOpen, func(panel ui.Element) {
 		// A floating surface takes the paper stepped off the page, not the
 		// page's own colour: the same recipe as the checkpoints card, so a
@@ -41,16 +43,15 @@ func (w *workspace) resourcePopover(tk tokens, anchor ui.Element) {
 		if tk.Dark {
 			shadow = alpha(style.RGB(0, 0, 0), 0.42)
 		}
-		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel = panel.Style(style.Width(resourcePanelWidth), style.Overflow(style.Clip), style.Radius(12),
 			style.BorderWidth(1), style.BorderColor(tk.Border), style.Background(floatingFill(tk)),
 			style.Shadow(style.BoxShadow{Y: 6, Blur: 20, Color: shadow}))
-		panel.Children(func() { w.resourcePanel(tk) })
+		panel.Children(func() {
+			ui.Dynamic(func() {
+				w.resSignal().Get()
+				w.resourcePanel(tk)
+			})
+		})
 	})
 }
 
@@ -61,18 +62,13 @@ func (w *workspace) resourcePanel(tk tokens) {
 	m := w.resSample
 	ui.Column().Style(style.Width(style.Fill)).Children(func() {
 		w.resourceHeader(tk, m)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.loading {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.ResourceSampling()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground), style.Padding(0, resourceInset, 14, resourceInset))
 			return
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if m.err != "" {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, resourceInset, 14, resourceInset), style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.ResourceFailed()).Style(style.FontSize(12), style.TextColor(tk.Foreground))
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(m.err).Style(style.FontSize(12), style.TextColor(tk.MutedForeground), style.Width(0), style.MinWidth(style.Percent(100)))
 			})
 			return
@@ -84,22 +80,17 @@ func (w *workspace) resourcePanel(tk tokens) {
 
 func (w *workspace) resourceHeader(tk tokens, m resourceMeter) {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(15, resourceInset, 11, resourceInset), style.Align(style.Center), style.Gap(9)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := iconSource("gauge", colorHex(tk.Background)); src != nil {
-			// TODO(mygo 1.0): .Background(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(style.Width(24), style.Height(24), style.Radius(7), style.Background(tk.Foreground), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				imageOf(src).Style(style.Width(14), style.Height(14)).IgnoreInput(true)
 			})
 		}
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.ResourceUsage()).Style(style.FontSize(14), style.FontWeight(600), style.TextColor(tk.Foreground), style.SingleLine(true))
 		ui.Spacer()
 		if !m.loading && m.err == "" {
 			outlineIconButton(tk, "leaf", locales.ResourceReclaim(), func() { w.reclaimIdleMemory() })
 			ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): .Background(tk.Working) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(tk.Working))
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.ResourceLive()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground), style.SingleLine(true))
 			})
 		}
@@ -110,9 +101,7 @@ func (w *workspace) resourceHeader(tk tokens, m resourceMeter) {
 // sit back at two thirds, so 973 MB and 45.6% CPU read first in either theme.
 func resourceTotalStrip(tk tokens, m resourceMeter) {
 	ui.Column().Style(style.Width(style.Fill), style.Padding(0, 12, 10, 12)).Children(func() {
-		// TODO(mygo 1.0): .Background(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(style.Width(style.Fill), style.Padding(9, 12), style.Radius(12), style.Background(tk.Foreground), style.Align(style.Center), style.Gap(11)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.Background.Alpha(0.68)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.ResourceTotal()).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(tk.Background.Alpha(0.68)), style.SingleLine(true))
 			memValue, memUnit := splitResourceQuantity(formatResourceBytes(m.totalMemory))
 			resourceSummaryMetric(memValue, memUnit, tk.Background)
@@ -127,7 +116,6 @@ func resourceSummaryMetric(value, unit string, color style.Color) {
 	ui.Row().Style(style.Align(style.Baseline), style.Gap(4)).Children(func() {
 		ui.Text(value).Style(style.FontSize(18), style.FontWeight(600), style.TextColor(color), style.SingleLine(true), style.FontFeatures("tnum"))
 		if unit != "" {
-			// TODO(mygo 1.0): .TextColor(color.Alpha(0.66)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(unit).Style(style.FontSize(12), style.FontWeight(500), style.TextColor(color.Alpha(0.66)), style.SingleLine(true))
 		}
 	})
@@ -150,10 +138,8 @@ func resourceProcesses(tk tokens, m resourceMeter) {
 		resourceColumnHeader(tk)
 		resourceAppRow(tk, m)
 		rows := resourceLedgerRows(m)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(rows) == 0 {
 			ui.Row().Style(style.Width(style.Fill), style.Padding(0, resourceInset, 4, resourceInset)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.ResourceNoTerminals()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground), style.SingleLine(true))
 			})
 			return
@@ -182,14 +168,10 @@ func resourceLedgerRows(m resourceMeter) []resourceRow {
 
 func resourceColumnHeader(tk tokens) {
 	ui.Row().Style(style.Width(style.Fill), style.Padding(0, resourceInset, 5, resourceInset), style.Align(style.Center), style.Gap(resourceColGap)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.ResourceItem()).Style(style.FontSize(11.5), style.TextColor(tk.MutedForeground), style.SingleLine(true), style.Shrink(1), style.Grow(1))
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.ResourceType()).Style(style.FontSize(11.5), style.TextColor(tk.MutedForeground), style.SingleLine(true), style.Width(resourceTypeCol), style.NoShrink(true))
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.ResourceMemory()).Style(style.FontSize(11.5), style.TextColor(tk.MutedForeground), style.SingleLine(true), style.TextAlign(style.End), style.Width(resourceMemoryCol), style.NoShrink(true)).
 			Tooltip(locales.ResourceMemoryTip())
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.ResourceCPU()).Style(style.FontSize(11.5), style.TextColor(tk.MutedForeground), style.SingleLine(true), style.TextAlign(style.End), style.Width(resourceCPUCol), style.NoShrink(true))
 	})
 }
@@ -197,9 +179,8 @@ func resourceColumnHeader(tk tokens) {
 // resourceAppRow is the app's own share: GEXI and its non-terminal helpers.
 func resourceAppRow(tk tokens, m resourceMeter) {
 	ui.Row().Style(style.Width(style.Fill), style.Height(resourceRowH), style.Padding(0, resourceInset), style.Align(style.Center), style.Gap(resourceColGap)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.ResourceGexiApp()).Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(tk.Foreground), style.SingleLine(true), style.Shrink(1), style.Grow(1)).TruncateMiddle()
-		resourceTypeCell(tk, locales.ResourceAppTag())
+		resourceTypeCell(tk, locales.ResourceHostTag())
 		resourceMetricCell(tk, formatResourceBytes(m.gexi.memoryBytes),
 			resourceMemoryRatio(m.gexi.memoryBytes, m.totalMemory), resourceMemoryCol,
 			12.5, 500, tk.Foreground, 0.66, 3)
@@ -213,7 +194,6 @@ func resourceAppRow(tk tokens, m resourceMeter) {
 // terminal face, its type, then its readings.
 func resourcePaneRow(tk tokens, m resourceMeter, p resourceRow) {
 	ui.Row().Style(style.Width(style.Fill), style.Height(resourceRowH), style.Padding(0, resourceInset), style.Align(style.Center), style.Gap(resourceColGap)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.Foreground.Alpha(0.86)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(p.title).Style(style.Font(resourceMonoFont), style.FontSize(12), style.TextColor(tk.Foreground.Alpha(0.86)), style.SingleLine(true), style.Shrink(1), style.Grow(1)).TruncateMiddle().Tooltip(p.title)
 		resourceTypeCell(tk, resourceRowType(p))
 		resourceMetricCell(tk, formatResourceBytes(p.memoryBytes),
@@ -225,8 +205,9 @@ func resourcePaneRow(tk tokens, m resourceMeter, p resourceRow) {
 	})
 }
 
-// resourceRowType is the kind of consumer a row is: the GEXI app and the
-// embedded Sweet App are APP, every terminal pane is CLI.
+// resourceRowType is the kind of consumer a row is: the embedded Sweet App
+// is APP, every terminal pane (sweet-bolt and shells) is CLI. The GEXI host
+// row uses ResourceHostTag separately.
 func resourceRowType(p resourceRow) string {
 	if p.sweet {
 		return locales.ResourceAppTag()
@@ -236,7 +217,6 @@ func resourceRowType(p resourceRow) string {
 
 // resourceTypeCell is the quiet type column shared by every row.
 func resourceTypeCell(tk tokens, kind string) {
-	// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(kind).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(tk.MutedForeground), style.SingleLine(true), style.Width(resourceTypeCol), style.NoShrink(true))
 }
 

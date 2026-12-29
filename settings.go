@@ -516,7 +516,6 @@ func (w *workspace) sidebarAction(tk tokens, label string, action func()) {
 func (w *workspace) settingsPage(tk tokens) {
 	switch w.settingsTab {
 	case settingsAgents:
-		// TODO(mygo 1.0): agentsPage reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		w.agentsPage(tk)
 	case settingsThemes:
 		w.themesPage(tk)
@@ -945,9 +944,7 @@ func (w *workspace) advancedPage(tk tokens) {
 		cardDivider(tk)
 		ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16), style.Align(style.Center)).Children(func() {
 			ui.Column().Style(style.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.SettingsDataFolder()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(abbreviate(supportDir())).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.SingleLine(true)).Selectable()
 			})
 			ui.Spacer()
@@ -955,10 +952,8 @@ func (w *workspace) advancedPage(tk tokens) {
 		})
 		cardDivider(tk)
 		ui.Row().Style(style.Padding(10, 16, 10, 16), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.SettingsVersion()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
 			ui.Spacer()
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(Version).Style(style.FontSize(12), style.TextColor(tk.MutedForeground)).Selectable()
 		})
 	})
@@ -1467,7 +1462,6 @@ func (w *workspace) settingRowView(tk tokens, row settingRow) {
 		r = r.Tooltip(row.detail)
 	}
 	r.Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(row.title).Style(style.FontSize(13), style.TextColor(tk.Foreground))
 		ui.Spacer()
 		w.switchFollow(tk, func() bool { return row.on }, row.toggle)
@@ -1512,7 +1506,6 @@ func settingProgressSlot(tk tokens, id, progress string) {
 	settingControlSlot(id, "progress", func() {
 		ui.Row().Style(style.Height(24), style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 			worktreeSpinner(tk, progress)
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(progress).Style(style.FontSize(12), style.TextColor(tk.MutedForeground), style.SingleLine(true)).ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})
@@ -1526,7 +1519,6 @@ func (w *workspace) settingActionRow(tk tokens, title, detail string, control fu
 		r = r.Tooltip(detail)
 	}
 	r.Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(style.FontSize(13), style.TextColor(tk.Foreground))
 		ui.Spacer()
 		control()
@@ -1669,7 +1661,6 @@ func (w *workspace) setLanguage(tag string) {
 func (w *workspace) invalidateSettings() {
 	w.revision().Update(func(n uint64) uint64 { return n + 1 })
 	if w.settingsWin != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.settingsWin.Invalidate()
 	}
 }

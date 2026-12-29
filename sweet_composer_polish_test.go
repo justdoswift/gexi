@@ -15,7 +15,7 @@ func TestSweetAppInputUsesSystemFont(t *testing.T) {
 		p := &pane{ID: "p", initialDir: t.TempDir(), ws: w}
 		p.sweet = newSweetApp(w, p)
 		p.sweet.started = true
-		p.sweet.draft = draft
+		p.sweet.setDraft(draft)
 		w.FocusedPane = p.ID
 		p.sweet.wantFocus = true
 		tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
@@ -46,7 +46,7 @@ func TestSweetAppModelPickerThinkingRowFrozenBottom(t *testing.T) {
 		a.model = "DeepSeek V4.1"
 		a.modelID = "m0"
 		a.modelProvider = "prov"
-		a.modelOpen = true
+		a.modelOpenSig.Set(true)
 		a.thinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 		a.thinkingLevel = "high"
 		for i := 0; i < 20; i++ {
@@ -77,7 +77,7 @@ func TestSweetAppModelPickerThinkingRowFrozenBottom(t *testing.T) {
 		t.Fatalf("thinking row is not at the bottom below models: title=%.1f model=%.1f..%.1f", title.Y, first.Y, first.Y+first.H)
 	}
 
-	tester.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 600)
+	tester.Scroll(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2}, 0, 600)
 	tester.Frame()
 	tester.Frame()
 	titleAfter, _ := tester.Find("思考强度")

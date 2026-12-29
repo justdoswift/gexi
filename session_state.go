@@ -327,18 +327,15 @@ func (w *workspace) idleSessionRow(tk tokens, rec storedSession) {
 // sidebar, with the two things that can happen to them.
 func (w *workspace) archiveSessionsPage(tk tokens) {
 	sectionLabel(tk, locales.SettingsArchiveSessions())
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(w.archivedSessions) == 0 {
 		settingsCard(tk, func() {
 			ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.SettingsArchiveEmpty()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
 			})
 		})
 		return
 	}
 	settingsCard(tk, func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, rec := range w.archivedSessions {
 			if i > 0 {
 				cardDivider(tk)
@@ -349,7 +346,6 @@ func (w *workspace) archiveSessionsPage(tk tokens) {
 				r = r.Tooltip(detail)
 			}
 			r.Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(storedSessionTitle(rec)).Style(style.FontSize(13), style.TextColor(tk.Foreground), style.SingleLine(true))
 				ui.Spacer()
 				outlineButton(tk, locales.SessionRestore(), func() {
@@ -359,30 +355,7 @@ func (w *workspace) archiveSessionsPage(tk tokens) {
 					w.confirmDeleteArchivedSession(rec.Session.ID)
 				})
 			})
-			return
 		}
-		settingsCard(tk, func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for i, rec := range w.archivedSessions {
-				if i > 0 {
-					cardDivider(tk)
-				}
-				rec := rec
-				ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(16)).Children(func() {
-					ui.Column().Style(style.Gap(2)).Children(func() {
-						ui.Text(storedSessionTitle(rec)).Style(style.FontSize(13), style.TextColor(tk.Foreground))
-						ui.Text(storedSessionDetail(rec)).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
-					})
-					ui.Spacer()
-					outlineButton(tk, locales.SessionRestore(), func() {
-						w.restoreArchivedSession(rec.Session.ID)
-					})
-					outlineButton(tk, locales.ArchiveDelete(), func() {
-						w.confirmDeleteArchivedSession(rec.Session.ID)
-					})
-				})
-			}
-		})
 	})
 }
 

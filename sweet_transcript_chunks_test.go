@@ -48,7 +48,7 @@ func TestSweetAppTranscriptChunksLongAssistant(t *testing.T) {
 	}
 
 	for i := 0; i < 40 && !tester.HasText("第 0 节"); i++ {
-		tester.Scroll(450, 300, 0, -600)
+		tester.Scroll(ui.Point{X: 450, Y: 300}, 0, -600)
 	}
 	tester.Frame()
 	if !tester.HasText("第 0 节") {

@@ -24,7 +24,6 @@ func (w *workspace) openStats() {
 	if w.statsWin != nil {
 		w.statsWin.Show()
 		w.statsWin.Focus()
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.statsWin.Invalidate()
 		return
 	}
@@ -106,7 +105,6 @@ func statsEmpty(st sweetStats) bool {
 func (w *workspace) statsHeader(tk tokens, st sweetStats) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(2, 26, 12, 26), s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.StatsTitle()).Style(s.FontSize(20), s.FontWeight(600), s.TextColor(tk.Foreground), s.SingleLine(true))
 			sub := ""
 			if !statsEmpty(st) {
@@ -116,7 +114,6 @@ func (w *workspace) statsHeader(tk tokens, st sweetStats) {
 				}
 			}
 			if sub != "" {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(sub).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			}
 		})
@@ -142,9 +139,7 @@ func statsBanner(tk tokens, msg string, warn bool) {
 		bg = tk.Danger.Alpha(0.10)
 		fg = tk.Danger
 	}
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12, 8, 12), s.Radius(8), s.Background(bg)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(msg).Style(s.FontSize(11.5), s.TextColor(fg)).Selectable()
 	})
 }
@@ -152,17 +147,14 @@ func statsBanner(tk tokens, msg string, warn bool) {
 // statsCard is one grouped surface on the statistics page: a soft fill with a
 // hairline edge, the same paper the settings groups use.
 func statsCard(tk tokens, build func()) {
-	// TODO(mygo 1.0): .Border(tk.Foreground.Alpha(0.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.Background(settingsCardFill(tk)), s.BorderWidth(1), s.BorderColor(tk.Foreground.Alpha(0.05)), s.Overflow(s.Clip)).Children(build)
 }
 
 func statsCardHeader(tk tokens, title, meta string) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18, 10, 18), s.Gap(8), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Foreground), s.SingleLine(true))
 		ui.Spacer()
 		if meta != "" {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(meta).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.FontFeatures("tnum"))
 		}
 	})
@@ -170,7 +162,6 @@ func statsCardHeader(tk tokens, title, meta string) {
 
 func statsDivider(tk tokens) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 0, 18)).Children(func() {
-		// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.07)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.07)))
 	})
 }
@@ -184,18 +175,15 @@ func statsMetric(tk tokens, label, value, hint string, valueColor s.Color, tip s
 		col = col.Tooltip(tip)
 	}
 	col.Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		ui.Text(value).Style(s.FontSize(23), s.FontWeight(600), s.TextColor(valueColor), s.SingleLine(true), s.FontFeatures("tnum"))
 		if hint != "" {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(hint).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		}
 	})
 }
 
 func statsMetricDivider(tk tokens) {
-	// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(1), s.Height(38), s.NoShrink(true), s.Background(tk.Foreground.Alpha(0.08)))
 }
 
@@ -290,13 +278,11 @@ func (w *workspace) statsActivityCard(tk tokens, st sweetStats) {
 	legend := func(color s.Color, label string) {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(color))
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(label).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		})
 	}
 	statsCard(tk, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(14, 18, 8, 18), s.Gap(8), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.SettingsSweetStatsChartTitle()).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(tk.Foreground), s.SingleLine(true))
 			ui.Spacer()
 			legend(okColor, locales.SettingsSweetStatsLegendSucceeded())
@@ -308,7 +294,6 @@ func (w *workspace) statsActivityCard(tk tokens, st sweetStats) {
 			}
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(4, 18, 12, 18), s.Gap(4), s.Align(s.End)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, day := range days {
 				day := day
 				index := i
@@ -327,11 +312,9 @@ func (w *workspace) statsActivityCard(tk tokens, st sweetStats) {
 				dcol.Children(func() {
 					ui.Row().Style(s.Height(14), s.Align(s.Center)).Children(func() {
 						if day.Total > 0 {
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(strconv.Itoa(day.Total)).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.FontFeatures("tnum"))
 						}
 					})
-					// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Width(20), s.Height(plotH), s.Padding(2, 2, 2, 2), s.Radius(10), s.Background(tk.Foreground.Alpha(0.05)), s.Justify(s.End), s.Align(s.Center), s.Gap(2)).Children(func() {
 						segment := func(n int, color s.Color) {
 							if n <= 0 {
@@ -357,7 +340,6 @@ func (w *workspace) statsActivityCard(tk tokens, st sweetStats) {
 							}
 						}
 						if label != "" {
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(label).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.FontFeatures("tnum"))
 						}
 					})
@@ -409,13 +391,11 @@ func statsShareBar(tk tokens, fraction float32, color s.Color) {
 	if filled > barW {
 		filled = barW
 	}
-	// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.07)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.Width(barW), s.Height(4), s.Radius(2), s.Background(tk.Foreground.Alpha(0.07))).Children(func() {
 		if filled > 0 {
 			ui.Box().Style(s.Width(filled), s.Height(4), s.Radius(2), s.Background(color))
 		}
 	})
-	// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(formatSweetRate(int(fraction*1000+0.5), 1000)).Style(s.FontSize(10.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.FontFeatures("tnum"))
 }
 
@@ -428,7 +408,6 @@ func (w *workspace) statsModelsCard(tk tokens, st sweetStats) {
 	statsCard(tk, func() {
 		statsCardHeader(tk, locales.StatsModels(), meta)
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 10, 18)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.StatsTokensLine(
 				formatSweetTokenCount(st.InputTokens), formatSweetTokenCount(st.OutputTokens),
 				formatSweetTokenCount(st.ReasoningTokens), cacheHit)).
@@ -451,10 +430,8 @@ func (w *workspace) statsModelsCard(tk tokens, st sweetStats) {
 			m := m
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 18, 8, 18), s.Gap(8), s.Align(s.Center)).Tooltip(m.Name).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(m.Name).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true))
 					if m.Provider != "" {
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(m.Provider).Style(s.FontSize(10.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					}
 				})
@@ -493,7 +470,6 @@ func (w *workspace) statsToolsCard(tk tokens, st sweetStats) {
 		for _, op := range st.Tools {
 			op := op
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 18, 8, 18), s.Gap(8), s.Align(s.Center)).Tooltip(op.Name).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(op.Name).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true), s.Grow(1))
 				ui.Row().Style(s.Width(84), s.Gap(6), s.Align(s.Center)).Children(func() {
 					statsShareBar(tk, float32(formatSweetShare(op.Count, st.ToolCalls)), tk.SystemAccent)
@@ -523,7 +499,6 @@ func max64(a, b int64) int64 {
 
 func statsNoDataRow(tk tokens) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 18, 12, 18)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(locales.StatsNoData()).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 	})
 }
@@ -595,10 +570,8 @@ func (w *workspace) statsCodemodeCard(tk tokens, st sweetStats) {
 			statsMetric(tk, locales.StatsCodemodeMax(), formatSweetDuration(maxMs), "", tk.MutedForeground, "")
 		})
 		if op != nil && len(op.FailureKinds) > 0 {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if line := sweetKindsLine(op.FailureKinds); line != "" {
 				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 12, 18)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(locales.StatsFailureKinds()+": "+line).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 				})
 			}
@@ -606,7 +579,6 @@ func (w *workspace) statsCodemodeCard(tk tokens, st sweetStats) {
 		if cm.Records > 0 {
 			statsDivider(tk)
 			ui.Row().Style(s.Width(s.Fill), s.Padding(10, 18, 2, 18)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.StatsCodemodeNote(formatSweetNumber(cm.Records))).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			})
 			w.statsCodemodeTiming(tk, cm)
@@ -620,9 +592,7 @@ func (w *workspace) statsCodemodeCard(tk tokens, st sweetStats) {
 			if len(cm.Errors) > 0 {
 				last := cm.Errors[len(cm.Errors)-1]
 				ui.Row().Style(s.Width(s.Fill), s.Padding(0, 18, 12, 18), s.Gap(8), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.Waiting) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(sweetFailureKindLabel(last.Kind)).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tk.Waiting), s.SingleLine(true))
-					// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(clipSweetText(last.Error, 90)).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true)).Selectable()
 				})
 			}
@@ -638,12 +608,10 @@ func (w *workspace) statsCodemodeTiming(tk tokens, cm sweetCodemodeStats) {
 	legend := func(color s.Color, label, value string) {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(color))
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(label+" "+value).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.FontFeatures("tnum"))
 		})
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 18, 8, 18), s.Gap(8)).Children(func() {
-		// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.Height(8), s.Radius(4), s.Overflow(s.Clip), s.Background(tk.Foreground.Alpha(0.05)), s.Gap(1)).Children(func() {
 			weight := func(ms int64) float32 {
 				if total <= 0 || ms <= 0 {
@@ -651,22 +619,13 @@ func (w *workspace) statsCodemodeTiming(tk tokens, cm sweetCodemodeStats) {
 				}
 				return float32(ms)
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if b := weight(cm.AvgBuildMs()); b > 0 {
-				// TODO(mygo 1.0): .Grow(b) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(buildCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Grow(b), s.Height(8), s.Background(buildCol))
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if r := weight(cm.AvgRunMs()); r > 0 {
-				// TODO(mygo 1.0): .Grow(r) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(runCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Grow(r), s.Height(8), s.Background(runCol))
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if w := weight(cm.AvgToolWaitMs()); w > 0 {
-				// TODO(mygo 1.0): .Grow(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Grow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Background(waitCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Grow(w), s.Height(8), s.Background(waitCol))
 			}
 		})
@@ -683,19 +642,15 @@ func (w *workspace) statsErrorsCard(tk tokens, st sweetStats) {
 		statsCardHeader(tk, locales.StatsErrorsTitle(), "")
 		if st.Failures == 0 && st.OpInterruptions == 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(10, 18, 16, 18), s.Gap(7), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .Background(tk.Working.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(s.Width(16), s.Height(16), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(tk.Working.Alpha(0.14))).Children(func() {
-					// TODO(mygo 1.0): .TextColor(tk.Working) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text("✓").Style(s.FontSize(9), s.FontWeight(600), s.TextColor(tk.Working), s.SingleLine(true))
 				})
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.SettingsSweetStatsHealthy()).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			})
 			return
 		}
 		if len(st.FailureKinds) > 0 {
 			ui.Row().Style(s.Width(s.Fill), s.Padding(2, 18, 6, 18)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.StatsFailureKinds()).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			})
 			type pair struct {
@@ -722,17 +677,14 @@ func (w *workspace) statsErrorsCard(tk tokens, st sweetStats) {
 			if len(pairs) > 8 {
 				pairs = pairs[:8]
 			}
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, p := range pairs {
 				color := tk.Danger
 				if isSweetTrialFailureKind(p.kind) {
 					color = tk.Waiting
 				}
 				ui.Row().Style(s.Width(s.Fill), s.Padding(4, 18, 4, 18), s.Gap(10), s.Align(s.Center)).Children(func() {
-					// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(color))
 					ui.Row().Style(s.Grow(1)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(sweetFailureKindLabel(p.kind)).Style(s.FontSize(12), s.TextColor(tk.Foreground), s.SingleLine(true))
 					})
 					const trackW float32 = 120
@@ -740,10 +692,7 @@ func (w *workspace) statsErrorsCard(tk tokens, st sweetStats) {
 					if filled < 3 {
 						filled = 3
 					}
-					// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.06)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Row().Style(s.Width(trackW), s.Height(4), s.Radius(2), s.Background(tk.Foreground.Alpha(0.06))).Children(func() {
-						// TODO(mygo 1.0): .Width(filled) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Background(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(filled), s.Height(4), s.Radius(2), s.Background(color))
 					})
 					statsTextCell(tk, formatSweetNumber(p.count), 52, false, true, tk.Foreground, 12, 500)
@@ -753,11 +702,9 @@ func (w *workspace) statsErrorsCard(tk tokens, st sweetStats) {
 		ops := make([]sweetOpAggregate, 0, len(st.AttentionOps)+len(st.TrialOps))
 		ops = append(ops, st.AttentionOps...)
 		ops = append(ops, st.TrialOps...)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(ops) > 0 {
 			statsDivider(tk)
 			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 18, 4, 18)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.StatsTopFailures()).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 			})
 			if len(ops) > 5 {
@@ -778,11 +725,8 @@ func (w *workspace) statsErrorsCard(tk tokens, st sweetStats) {
 				ui.Row().Style(s.Width(s.Fill), s.Padding(8, 18, 10, 18), s.Gap(12), s.Align(s.Center)).Tooltip(op.LastError).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(op.Name).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true))
-							// TODO(mygo 1.0): .Background(color.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Row().Style(s.Padding(1, 6, 1, 6), s.Radius(4), s.Background(color.Alpha(0.12))).Children(func() {
-								// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Text(group).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(color), s.SingleLine(true))
 							})
 						})
@@ -793,14 +737,11 @@ func (w *workspace) statsErrorsCard(tk tokens, st sweetStats) {
 							detail = s
 						}
 						if detail != "" {
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(detail).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 						}
 					})
 					ui.Column().Style(s.NoShrink(true), s.Align(s.End), s.Gap(2)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(formatSweetRate(op.Failures, op.Count)).Style(s.FontSize(12), s.FontWeight(600), s.TextColor(color), s.SingleLine(true), s.FontFeatures("tnum"))
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Textf("%d / %d", op.Failures, op.Count).Style(s.FontSize(10.5), s.TextColor(tk.MutedForeground), s.SingleLine(true), s.FontFeatures("tnum"))
 					})
 				})
@@ -855,12 +796,9 @@ func (w *workspace) statsPerformanceCard(tk tokens, st sweetStats) {
 				badgeColor = tk.SystemAccent
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Padding(7, 18, 7, 18), s.Gap(8), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): .Background(badgeColor.Alpha(0.12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Row().Style(s.Padding(1, 5, 1, 5), s.Radius(4), s.Background(badgeColor.Alpha(0.12))).Children(func() {
-					// TODO(mygo 1.0): .TextColor(badgeColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(badge).Style(s.FontSize(9.5), s.FontWeight(500), s.TextColor(badgeColor), s.SingleLine(true))
 				})
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(op.Name).Style(s.FontSize(12), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true), s.Grow(1))
 				statsTextCell(tk, formatSweetNumber(op.Count), 56, false, true, tk.MutedForeground, 11.5, 400)
 				statsTextCell(tk, formatSweetDuration(op.AvgMs()), 62, false, true, tk.Foreground, 11.5, 400)
@@ -877,13 +815,10 @@ func (w *workspace) statsPerformanceCard(tk tokens, st sweetStats) {
 func (w *workspace) statsEmpty(tk tokens) {
 	statsCard(tk, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(36, 24, 36, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if src := iconSource("chart", colorHex(tk.MutedForeground)); src != nil {
 				imageOf(src).Style(s.Width(26), s.Height(26)).IgnoreInput(true)
 			}
-			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.StatsEmptyTitle()).Style(s.FontSize(15), s.FontWeight(600), s.TextColor(tk.Foreground), s.SingleLine(true))
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(locales.StatsEmptyBody()).Style(s.FontSize(12), s.TextColor(tk.MutedForeground))
 		})
 	})
@@ -893,13 +828,11 @@ func (w *workspace) statsLogsFooter(tk tokens, st sweetStats) {
 	statsCard(tk, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(10, 18, 10, 18), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.StatsLogs()).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true))
 				path := "—"
 				if st.TraceDir != "" {
 					path = abbreviate(st.TraceDir)
 				}
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(path).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true)).Selectable()
 			})
 			if st.TraceDir != "" {

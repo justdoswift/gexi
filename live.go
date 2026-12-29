@@ -124,20 +124,33 @@ func (w *workspace) catchUp() {
 
 // sidebarWidth is how much of the sidebar shows: its target from the
 // settings, animated so the panes follow it rather than jump.
+// ensureSideWidth creates the sidebar's animated width in the view body, not
+// inside a style binding: a Watch made inside a binding is disposed when that
+// binding runs again, leaving the animation stuck at its first target.
+func (w *workspace) newSideWidth() {
+	c := ui.Current()
+	a := ui.Animation{Duration: sidebarMotion, Ease: ui.EaseInOut}
+	if ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
+		a = ui.Animation{}
+	}
+	w.sideWidth = ui.AnimateTo(func() float32 {
+		w.revision().Get()
+		if w.settings.SidebarCollapsed {
+			return 0
+		}
+		return sidebarWidth
+	}, a)
+}
+
+func (w *workspace) ensureSideWidth() {
+	if w.sideWidth == nil {
+		w.newSideWidth()
+	}
+}
+
 func (w *workspace) sidebarWidth() float32 {
 	if w.sideWidth == nil {
-		c := ui.Current()
-		a := ui.Animation{Duration: sidebarMotion, Ease: ui.EaseInOut}
-		if c.Preferences().ReduceMotion {
-			a = ui.Animation{}
-		}
-		w.sideWidth = ui.AnimateTo(func() float32 {
-			w.revision().Get()
-			if w.settings.SidebarCollapsed {
-				return 0
-			}
-			return sidebarWidth
-		}, a)
+		w.newSideWidth()
 	}
 	return w.sideWidth.Get()
 }

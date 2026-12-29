@@ -77,21 +77,23 @@ func TestSweetAppSendStopButtonSwitches(t *testing.T) {
 	a := p.sweet
 	a.started = true
 	a.rpc = &piClient{}
-	a.draft = "hello"
+	a.setDraft("hello")
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	if _, ok := tester.Find(locales.SweetAppSend()); !ok {
 		t.Fatal("send button not shown with a draft")
 	}
-	a.draft = ""
+	a.setDraft("")
 	a.busy = true
+	w.invalidate()
 	tester.Frame()
 	if _, ok := tester.Find(locales.SweetAppStop()); !ok {
 		t.Fatal("stop button not shown while busy")
 	}
 	a.busy = false
-	a.draft = "hi"
+	a.setDraft("hi")
+	w.invalidate()
 	tester.Frame()
 	if _, ok := tester.Find(locales.SweetAppSend()); !ok {
 		t.Fatal("send button did not come back")
@@ -110,6 +112,7 @@ func TestSweetAppChecklistInProgressShimmers(t *testing.T) {
 	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
 	p.sweet.checklistOpen = true
+	p.sweet.touchTranscript()
 	tester.Frame()
 	tester.Advance(100 * time.Millisecond)
 	tester.Frame()
@@ -117,6 +120,7 @@ func TestSweetAppChecklistInProgressShimmers(t *testing.T) {
 		t.Fatalf("in-progress plan text missing: %q", all)
 	}
 	p.sweet.checklistOpen = false
+	p.sweet.touchTranscript()
 	tester.Frame()
 	tester.Advance(300 * time.Millisecond)
 	tester.Frame()

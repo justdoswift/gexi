@@ -45,7 +45,7 @@ func TestSweetAppMovesBetweenWorktreesWithoutTurningIntoTerminal(t *testing.T) {
 		{FromUser: true, Agent: agentSweet, Text: "保留在 worktree 里的问题"},
 		{Agent: agentSweet, Text: "保留的回答"},
 	}
-	a.draft = "迁移后保留的草稿"
+	a.setDraft("迁移后保留的草稿")
 	a.checklist = []sweetChecklistItem{{Text: "保留计划", Status: "in_progress"}}
 	a.started = true
 	pr := &project{ID: "pr", Dir: dir}
@@ -68,7 +68,7 @@ func TestSweetAppMovesBetweenWorktreesWithoutTurningIntoTerminal(t *testing.T) {
 	if np.initialDir != wtDir || np.dir() != wtDir || np.Worktree != wt {
 		t.Fatalf("worktree pane state = dir %q, worktree %v", np.dir(), np.Worktree)
 	}
-	if got := np.sweet.draft; got != "迁移后保留的草稿" {
+	if got := np.sweet.draft.Peek(); got != "迁移后保留的草稿" {
 		t.Fatalf("draft lost across worktree move: %q", got)
 	}
 	if len(np.sweet.msgs) != 2 || np.sweet.msgs[0].Text != "保留在 worktree 里的问题" || np.sweet.msgs[1].Text != "保留的回答" {
@@ -91,8 +91,8 @@ func TestSweetAppMovesBetweenWorktreesWithoutTurningIntoTerminal(t *testing.T) {
 	if bp.initialDir != dir || bp.Worktree != nil {
 		t.Fatalf("pane after leaving = dir %q worktree %v", bp.dir(), bp.Worktree)
 	}
-	if bp.sweet.draft != "迁移后保留的草稿" || len(bp.sweet.msgs) != 2 {
-		t.Fatalf("state lost leaving worktree: draft=%q msgs=%d", bp.sweet.draft, len(bp.sweet.msgs))
+	if bp.sweet.draft.Peek() != "迁移后保留的草稿" || len(bp.sweet.msgs) != 2 {
+		t.Fatalf("state lost leaving worktree: draft=%q msgs=%d", bp.sweet.draft.Peek(), len(bp.sweet.msgs))
 	}
 }
 

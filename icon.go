@@ -279,7 +279,6 @@ func hoverInk(tk tokens) style.Color {
 // in place of mygo's default button chrome. A hint, when given, is the
 // tooltip the pointer shows over it.
 func iconButton(tk tokens, name string, action func(), hint ...string) {
-	// TODO(mygo 1.0): iconButtonSized reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	iconButtonSized(tk, name, iconSize, 17, iconOnMaterial, action, hint...)
 }
 
@@ -297,21 +296,18 @@ const (
 
 // iconButtonOnCard is iconButton over a pane card.
 func iconButtonOnCard(tk tokens, name string, action func(), hint ...string) {
-	// TODO(mygo 1.0): iconButtonSized reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	iconButtonSized(tk, name, iconSize, 17, iconOnCard, action, hint...)
 }
 
 // iconButtonInFrame is iconButton over a surface the frame paints, as the
 // drawer's.
 func iconButtonInFrame(tk tokens, name string, action func(), hint ...string) {
-	// TODO(mygo 1.0): iconButtonSized reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	iconButtonSized(tk, name, iconSize, 17, iconInFrame, action, hint...)
 }
 
 // iconButtonSmall is the list-row size: it sits quieter beside 12pt text.
 // A hint, when given, is the tooltip the pointer shows over it.
 func iconButtonSmall(tk tokens, name string, action func(), hint ...string) {
-	// TODO(mygo 1.0): iconButtonSized reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	iconButtonSized(tk, name, iconSmallSize, 15, iconOnMaterial, action, hint...)
 }
 

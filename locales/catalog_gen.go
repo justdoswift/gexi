@@ -8617,3 +8617,15 @@ func AboutEngine(mygo string, go_ string) string {
 func (msgs Messages) AboutEngine(mygo string, go_ string) string {
 	return Catalog.Format(msgs.locale, "aboutEngine", map[string]any{"mygo": mygo, "go": go_})
 }
+
+// ResourceHostTag says "HOST"
+// in the language the app shows.
+func ResourceHostTag() string {
+	return Catalog.Say("resourceHostTag", nil)
+}
+
+// ResourceHostTag says "HOST"
+// in the language of msgs.
+func (msgs Messages) ResourceHostTag() string {
+	return Catalog.Format(msgs.locale, "resourceHostTag", nil)
+}

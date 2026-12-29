@@ -60,6 +60,7 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	tail := "流式末尾段落标记，用来确认最后一段贴近输入框。"
 	a.stream = paneMessage{Agent: agentSweet, Text: strings.Repeat("这是流式回答的正文段落。", 8) + "\n\n" + tail}
 	for i := 0; i < 120 && !tester.HasText(tail); i++ {
+		a.touchTranscript()
 		tester.Advance(20 * time.Millisecond)
 		tester.Frame()
 	}
@@ -85,6 +86,7 @@ func TestSweetAppReplyTrailingGapIsCompact(t *testing.T) {
 	// compact gap holds above the composer.
 	tester, a = sweetGapTestFixture(t, false)
 	a.msgs[len(a.msgs)-1].Elapsed = 2500 * time.Millisecond
+	a.touchTranscript()
 	tester.Frame()
 	tester.Frame()
 	footerLabel := sweetAppElapsedLabel(2500 * time.Millisecond)

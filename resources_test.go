@@ -192,13 +192,14 @@ func TestResourceButtonSitsLeftOfSearchAndShowsMeter(t *testing.T) {
 		totalMemory: 287 << 20,
 		totalCPU:    16.2,
 	}
+	w.touchResource()
 	tester.Frame()
 	for _, want := range []string{
 		locales.ResourceUsage(),
 		locales.ResourceLive(),
 		locales.ResourceTotal(), "287", "MB", "16.2%",
 		locales.ResourceItem(), locales.ResourceType(), locales.ResourceMemory(), locales.ResourceCPU(),
-		locales.ResourceGexiApp(), locales.ResourceAppTag(),
+		locales.ResourceGexiApp(), locales.ResourceHostTag(),
 		"GEXI", "86.0 MB", "1.2%",
 		locales.ResourceCLITag(), "201 MB", "15.0%",
 		"claude",
@@ -243,11 +244,13 @@ func TestResourcePopoverEmptyAndFailedStates(t *testing.T) {
 	w.resOpen.Set(true)
 	w.resRunning = true
 	w.resSample = resourceMeter{gexi: resourceRow{title: "GEXI", memoryBytes: 86 << 20}}
+	w.touchResource()
 	tester.Frame()
 	if !tester.HasText(locales.ResourceNoTerminals()) {
 		t.Errorf("a meter with no terminals does not say %q; texts = %q", locales.ResourceNoTerminals(), tester.Texts())
 	}
 	w.resSample = resourceMeter{err: "ps: broken"}
+	w.touchResource()
 	tester.Frame()
 	if !tester.HasText(locales.ResourceFailed()) || !tester.HasText("ps: broken") {
 		t.Errorf("a failed sample shows %q; texts = %q", tester.Texts(), tester.Texts())

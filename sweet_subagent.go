@@ -472,7 +472,6 @@ func sweetSubagentHasActive(a *sweetApp) bool {
 }
 
 func (w *workspace) sweetAppSubagentPanel(tk tokens, a *sweetApp, accent s.Color) {
-	// TODO(mygo 1.0): .BorderColor(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	panel := ui.Column().Key("sweet-subagent-panel").Style(s.Width(s.Fill), s.Gap(8), s.Padding(0, 0, 12, 0), s.Margin(0, 0, 4, 0), s.BorderColor(tk.Foreground.Alpha(0.08)), s.BorderWidth(0, 0, 1, 0))
 	panel = panel.Style(
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}, Position: true, Size: true}),
@@ -480,7 +479,6 @@ func (w *workspace) sweetAppSubagentPanel(tk tokens, a *sweetApp, accent s.Color
 		s.Exit(s.Collapse(true)),
 	)
 	panel.Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for ci := range a.subagentCalls {
 			call := &a.subagentCalls[ci]
 			for i := range call.Children {
@@ -488,27 +486,21 @@ func (w *workspace) sweetAppSubagentPanel(tk tokens, a *sweetApp, accent s.Color
 				status := sweetSubagentStatusKey(child, call)
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(sweetSubagentName(child)).Style(s.FontSize(12.5), s.FontWeight(500), s.TextColor(tk.Foreground), s.SingleLine(true), s.Shrink(1))
-						// TODO(mygo 1.0): .TextColor(sweetSubagentStatusColor(status, tk)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(sweetSubagentStatusLabel(status)).Style(s.FontSize(11), s.TextColor(sweetSubagentStatusColor(status, tk)), s.SingleLine(true))
 						ui.Spacer()
 						if meta := sweetSubagentMeta(child, call); meta != "" {
-							// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Text(meta).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 						}
 					})
 					if task := sweetClipText(child.Task, 180); task != "" {
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(task).Style(s.FontSize(11.5), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					}
 					if len(child.RecentTools) > 0 {
-						// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(locales.SweetAppSubagentRecentTools()+": "+strings.Join(child.RecentTools, " · ")).
 							Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 					}
 					if label, text := sweetSubagentDetail(child); text != "" {
-						// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(label+": "+sweetClipText(text, 280)).Style(s.FontSize(11.5), s.TextColor(tk.Foreground), s.LineHeight(1.35))
 					}
 				})

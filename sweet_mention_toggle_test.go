@@ -15,7 +15,7 @@ func TestSweetAppMentionButtonToggles(t *testing.T) {
 	p.sweet = newSweetApp(w, p)
 	a := p.sweet
 	a.started = true
-	a.draft = "hello"
+	a.setDraft("hello")
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
@@ -25,27 +25,27 @@ func TestSweetAppMentionButtonToggles(t *testing.T) {
 	}
 	x, y := btn.X+btn.W/2, btn.Y+btn.H/2
 
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	tester.Frame()
-	if a.draft != "hello @" || !a.mentionOpen {
-		t.Fatalf("after first click: draft=%q open=%v", a.draft, a.mentionOpen)
+	if a.draft.Peek() != "hello @" || !a.mentionOpenSig.Peek() {
+		t.Fatalf("after first click: draft=%q open=%v", a.draft.Peek(), a.mentionOpenSig.Peek())
 	}
 	if !tester.HasText(locales.SweetAppNoConversations()) {
 		t.Fatalf("mention picker did not open: %q", tester.Texts())
 	}
 
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	tester.Frame()
-	if a.draft != "hello" || a.mentionOpen {
-		t.Fatalf("after second click: draft=%q open=%v", a.draft, a.mentionOpen)
+	if a.draft.Peek() != "hello" || a.mentionOpenSig.Peek() {
+		t.Fatalf("after second click: draft=%q open=%v", a.draft.Peek(), a.mentionOpenSig.Peek())
 	}
 	if tester.HasText(locales.SweetAppNoConversations()) {
 		t.Fatalf("mention picker stayed open: %q", tester.Texts())
 	}
 
-	tester.ClickAt(x, y)
+	tester.ClickAt(ui.Point{X: x, Y: y})
 	tester.Frame()
-	if a.draft != "hello @" || !a.mentionOpen {
-		t.Fatalf("after third click: draft=%q open=%v", a.draft, a.mentionOpen)
+	if a.draft.Peek() != "hello @" || !a.mentionOpenSig.Peek() {
+		t.Fatalf("after third click: draft=%q open=%v", a.draft.Peek(), a.mentionOpenSig.Peek())
 	}
 }

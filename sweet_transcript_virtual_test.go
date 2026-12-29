@@ -33,9 +33,9 @@ func TestSweetAppTranscriptVirtualizesLongHistory(t *testing.T) {
 	}
 	// Scroll up far enough to leave the end, then check that the button
 	// returns to the latest message.
-	tester.Move(450, 300)
+	tester.MoveTo(ui.Point{X: 450, Y: 300})
 	for range 6 {
-		tester.Wheel(450, 300, 0, -200)
+		tester.Wheel(ui.Point{X: 450, Y: 300}, 0, -200, false, 0)
 		tester.Advance(time.Second)
 	}
 	tester.Frame()

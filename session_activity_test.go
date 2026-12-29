@@ -18,8 +18,7 @@ func TestPublishChipShowsTheWait(t *testing.T) {
 		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		w := &workspace{}
-		// TODO(mygo 1.0): .Background(tk.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row(c).Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Background(tk.Background)).Children(func() {
 			w.paneWorktreeButton(tk, &pane{Worktree: &paneWorktree{
 				Path: dir, Branch: "b", Base: "main", GitHub: true,
 				PR: 7, State: "open", shipHead: "a",
@@ -94,7 +93,7 @@ func TestFinishedSessionShowsUnreadDotUntilSelected(t *testing.T) {
 		c := ui.Current()
 		tk := themeTokens(c.Theme())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
-			w.sessionRow(tk, pr, finished, 0)
+			w.live(func() { w.sessionRow(tk, pr, finished, 0) })
 		})
 	}
 	tester := ui.NewTester(view, 320, 120)
@@ -112,6 +111,7 @@ func TestFinishedSessionShowsUnreadDotUntilSelected(t *testing.T) {
 	if !finished.unread {
 		t.Fatal("a turn ending in another session did not mark it unread")
 	}
+	w.invalidate()
 	tester.Frame()
 	if _, ok := tester.AccessByRole(ui.RoleStatus, locales.SessionUnread()); !ok {
 		t.Fatal("a finished unread session shows no dot")

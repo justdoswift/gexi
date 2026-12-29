@@ -410,11 +410,9 @@ func (w *workspace) worktreesPage(tk tokens) {
 	})
 	sectionLabel(tk, locales.SettingsWorktreesAll())
 	rows := w.worktreeRows()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(rows) == 0 {
 		settingsCard(tk, func() {
 			ui.Row().Style(style.Padding(10, 16, 10, 16)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(locales.SettingsWorktreesEmpty()).Style(style.FontSize(12), style.TextColor(tk.MutedForeground))
 			})
 		})
@@ -464,12 +462,9 @@ func (w *workspace) worktreeRowView(tk tokens, row worktreeRow) {
 	ui.Row().Style(style.Padding(10, 16, 10, 16), style.Gap(8)).Children(func() {
 		ui.Column().Style(style.Gap(2)).Children(func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(row.branch()).Style(style.FontSize(13), style.TextColor(tk.Foreground))
-				// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(row.status()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground))
 			})
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(row.detail()).Style(style.FontSize(11), style.TextColor(tk.MutedForeground), style.SingleLine(true))
 		})
 		ui.Spacer()

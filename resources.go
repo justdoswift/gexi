@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
 )
@@ -471,15 +472,30 @@ func (w *workspace) resourceRoots() []resourceRoot {
 	return roots
 }
 
+func (w *workspace) resSignal() *ui.Signal[uint64] {
+	if w.resRev == nil {
+		w.resRev = ui.NewSignal(uint64(0))
+	}
+	return w.resRev
+}
+
+func (w *workspace) touchResource() {
+	w.resSignal().Update(func(n uint64) uint64 { return n + 1 })
+}
+
 // toggleResourceMeter opens or closes the resource popover and starts its
 // sampler the first time it opens. Main thread only.
 func (w *workspace) toggleResourceMeter() {
+	if w.resOpen == nil {
+		w.resOpen = ui.NewSignal(false)
+	}
 	if w.resOpen.Get() {
 		w.resOpen.Set(false)
 		return
 	}
 	w.resOpen.Set(true)
 	w.resSample = resourceMeter{loading: true}
+	w.touchResource()
 	if !w.resRunning {
 		w.resRunning = true
 		go w.sampleResources()
@@ -533,7 +549,7 @@ func (w *workspace) sampleResources() {
 		mygo.RunOnMain(func() {
 			if w.resOpen.Get() {
 				w.resSample = m
-				w.invalidate()
+				w.touchResource()
 			}
 		})
 

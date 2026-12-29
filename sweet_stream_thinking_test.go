@@ -26,11 +26,11 @@ func TestSweetAppStreamRevealAnimation(t *testing.T) {
 	a.stream.Text = full
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
-	tester.Frame()
 	if tester.HasText(full) {
 		t.Fatal("streamed text appeared all at once on the first frame")
 	}
 	for i := 0; i < 80 && !tester.HasText(full); i++ {
+		a.touchTranscript()
 		tester.Advance(20 * time.Millisecond)
 		tester.Frame()
 	}
@@ -121,7 +121,7 @@ func TestSweetAppModelPickerShowsThinkingLevels(t *testing.T) {
 	a.model = "DeepSeek V4.1"
 	a.thinkingLevels = []string{"off", "low", "high"}
 	a.thinkingLevel = "low"
-	a.modelOpen = true
+	a.modelOpenSig.Set(true)
 	w.FocusedPane = p.ID
 	tester := ui.NewTester(func() { c := ui.Current(); w.sweetAppView(themeTokens(c.Theme()), p) }, 900, 760)
 	tester.Frame()
@@ -178,6 +178,7 @@ func TestSweetAppCompactionStatusTopLeftLikeThinking(t *testing.T) {
 	a.busy = true
 	a.status = "正在思考"
 	a.turnStart = time.Now()
+	w.invalidate()
 	tester.Frame()
 	if tester.HasText("正在思考") {
 		t.Fatalf("thinking label should no longer be shown: %q", tester.Texts())
@@ -274,6 +275,7 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	a.status = "正在思考"
 	a.turnStart = time.Now()
 	a.checklist = []sweetChecklistItem{{Text: "step one", Status: "in_progress"}}
+	w.invalidate()
 	tester.Frame()
 	active, ok := tester.Find(locales.SweetAppStop())
 	if !ok {
@@ -297,6 +299,7 @@ func TestSweetAppTopBarStatusKeepsComposerFixed(t *testing.T) {
 	a.status = ""
 	a.turnStart = time.Time{}
 	a.checklist = nil
+	w.invalidate()
 	tester.Frame()
 	idleAgain, ok := tester.Find(locales.SweetAppSend())
 	if !ok {

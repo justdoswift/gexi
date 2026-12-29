@@ -799,7 +799,6 @@ func (w *workspace) agentsPage(tk tokens) {
 	sectionLabel(tk, locales.SettingsAgentAgents())
 	settingsCard(tk, func() {
 		w.sweetAgentRow(tk)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if msg, warn := w.sweetAgentStatus(); msg != "" {
 			cardDivider(tk)
 			ui.Row().Style(s.Padding(10, 16, 10, 16)).Children(func() {
@@ -807,7 +806,6 @@ func (w *workspace) agentsPage(tk tokens) {
 				if warn {
 					color = tk.Waiting
 				}
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(msg).Style(s.FontSize(11), s.TextColor(color)).Selectable()
 			})
 		}
@@ -819,13 +817,10 @@ func (w *workspace) agentsPage(tk tokens) {
 func (w *workspace) sweetAgentRow(tk tokens) {
 	title := locales.SettingsSweet()
 	ui.Row().Style(s.Padding(10, 16, 10, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if src := agentLogoSource(agentSweet, tk); src != nil {
 			imageOf(src).Style(s.Width(16), s.Height(16)).IgnoreInput(true)
 		}
-		// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(title).Style(s.FontSize(13), s.TextColor(tk.Foreground), s.SingleLine(true))
-		// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(w.sweetAgentDetail()).Style(s.FontSize(11), s.TextColor(tk.MutedForeground), s.SingleLine(true))
 		ui.Spacer()
 		switch {
@@ -868,7 +863,6 @@ func settingPercentSlot(tk tokens, id string, percent int) {
 	percent = max(0, min(percent, 100))
 	settingControlSlot(id, "progress", func() {
 		ui.Row().Style(s.Height(24), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(strconv.Itoa(percent)+"%").Style(s.FontSize(12), s.TextColor(tk.MutedForeground), s.SingleLine(true)).ContentTransition(ui.ContentTransition{Numeric: true})
 		})
 	})

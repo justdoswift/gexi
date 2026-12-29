@@ -279,8 +279,8 @@ func TestPaneHeaderMenuRenamesThePane(t *testing.T) {
 	view := func() {
 		c := ui.Current()
 		tk := themeTokens(c.Theme())
-		ui.Column(c).Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
-			title := ui.Text(c, "sweet-bolt")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12)).Children(func() {
+			title := ui.Text("sweet-bolt")
 			title.ContextMenu(func(m *ui.Menu) { w.paneHeaderMenu(m, p) })
 			w.paneRenameDialog(tk)
 		})

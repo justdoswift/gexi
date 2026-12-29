@@ -96,7 +96,9 @@ func (w *workspace) view() {
 	// one go: the theme's own rebuild of this view keeps the watch it made.
 	if w.hidden == nil {
 		w.hidden = c.WindowHidden()
+		w.hiddenNow.Store(w.hidden.Peek())
 		ui.Watch(w.hidden.Get, func(hidden, _ bool) {
+			w.hiddenNow.Store(hidden)
 			if !hidden {
 				w.catchUp()
 			}
@@ -122,7 +124,7 @@ func (w *workspace) view() {
 	if liquid() {
 		c.Root().Style(style.Background(style.Transparent))
 	}
-	bar := c.TitleBar().Peek()
+	bar := c.TitleBar()
 	root := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill))
 	if !liquid() {
 		root = root.Style(style.Background(w.backdrop(tk)))
@@ -164,7 +166,7 @@ func (w *workspace) view() {
 		// The toggle sits beside the traffic lights and never moves, so
 		// collapsing or showing the sidebar leaves it where the hand expects
 		// it.
-		ui.Row().Style(style.Width(iconSize), style.Height(iconSize), style.Position(style.Absolute), style.Left(bar.Left+6), style.Top(16)).Children(func() {
+		ui.Row().Style(style.Width(iconSize), style.Height(iconSize), style.Position(style.Absolute), style.Dynamic(func() style.Attr { return style.Left(bar.Get().Left + 6) }), style.Top(16)).Children(func() {
 			w.sidebarToggle(tk)
 		})
 		// The drawer sits above the panes and below nothing: it is the last
@@ -360,7 +362,8 @@ func (w *workspace) sidebar(tk tokens) {
 		side = side.Style(ui.GradientFill(darkSideGradient(tk)))
 	}
 	side.Children(func() {
-		w.sidebarHeader(tk)
+		usage := w.sidebarHeader(tk)
+		w.resourcePopover(tk, usage)
 		// MinHeight(0) lets the body give way under the header: its own
 		// content never has to fit without the scroll, which is what the
 		// scroll is for.
@@ -396,7 +399,7 @@ func (w *workspace) sidebar(tk tokens) {
 						return style.Px(list.Size().Get().Height)
 					})).FocusGroup(ui.Vertical)
 				col.Children(func() {
-					w.live(func() { w.sidebarRows(tk) })
+					ui.DynamicOn(w.sidebarStructureKey, func(string) { w.sidebarRows(tk) })
 				})
 			})
 			// The footer holds the sidebar's menus: remote Macs on the left,
@@ -404,7 +407,7 @@ func (w *workspace) sidebar(tk tokens) {
 			// header's own controls. Its right padding takes back what the
 			// body no longer has, so the gear keeps its distance from the
 			// window's edge.
-			w.live(func() { w.sidebarFooter(tk) })
+			ui.DynamicOn(func() string { w.revision().Get(); return w.updateVersion }, func(string) { w.sidebarFooter(tk) })
 		})
 	})
 }
@@ -415,6 +418,36 @@ func (w *workspace) sidebarScrollState() *ui.ScrollState {
 		w.sidebarScroll = ui.NewScrollState()
 	}
 	return w.sidebarScroll
+}
+
+// sidebarStructureKey changes only when the sidebar's list structure changes:
+// projects, sessions, remote projects, search filter or idle sessions. Activity,
+// titles and selection update through the row bindings without remaking the list.
+func (w *workspace) sidebarStructureKey() string {
+	w.revision().Get()
+	var b strings.Builder
+	b.WriteString(w.searchQuery)
+	for _, pr := range w.Projects {
+		b.WriteString("|p:")
+		b.WriteString(pr.ID)
+		for _, s := range pr.Sessions {
+			b.WriteByte(':')
+			b.WriteString(s.ID)
+		}
+	}
+	for _, pr := range w.remoteProjects {
+		b.WriteString("|r:")
+		b.WriteString(pr.ID)
+		for _, s := range pr.Sessions {
+			b.WriteByte(':')
+			b.WriteString(s.ID)
+		}
+	}
+	for _, s := range w.idleSessions {
+		b.WriteString("|i:")
+		b.WriteString(s.Session.ID)
+	}
+	return b.String()
 }
 
 // sidebarRows is the scrolling part of the sidebar: the projects with their
@@ -500,25 +533,26 @@ func (w *workspace) sidebarFooter(tk tokens) {
 // toggle at its far left is the only control there: search and new project
 // sit at its right end, against the panes, where they are out of the hand's
 // way while it reads the list.
-func (w *workspace) sidebarHeader(tk tokens) {
+func (w *workspace) sidebarHeader(tk tokens) ui.Element {
 	c := ui.Current()
-	bar := c.TitleBar().Peek()
+	var usage ui.Element
+	bar := c.TitleBar()
 	// Six points taller than a pane's header: the sidebar starts at the
 	// window's top, and its row shares the pane title's line, which a pane
 	// card reaches through its own inset.
-	ui.Row().Style(style.Height(headerHeight+6), style.Padding(16, 8, 0, bar.Left+6+iconSize+8)).
+	ui.Row().Style(style.Height(headerHeight+6), style.Dynamic(func() style.Attr { return style.Padding(16, 8, 0, bar.Get().Left+6+iconSize+8) })).
 		DragWindow().Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(iconSize), style.Align(style.Center), style.Gap(6)).Children(func() {
 			w.dragArea(tk)
-			usage := iconButtonSized(tk, "gauge", iconSize, 16, iconOnMaterial, w.toggleResourceMeter,
+			usage = iconButtonSized(tk, "gauge", iconSize, 16, iconOnMaterial, w.toggleResourceMeter,
 				locales.ResourceUsage())
-			w.resourcePopover(tk, usage)
 			iconButtonSized(tk, "search", iconSize, 16, iconOnMaterial, w.toggleSearch,
 				locales.SearchProjects())
 			iconButtonSized(tk, "plus", iconSize, 16, iconOnMaterial, func() { w.pickProject() },
 				locales.ShortcutNewProject()+" (⌘⇧N)")
 		})
 	})
+	return usage
 }
 
 // toggleSearch opens the search over the window's middle, as a palette
@@ -1487,7 +1521,7 @@ func (p *pane) headerWidth(measured float32) float32 {
 
 func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 	c := ui.Current()
-	bar := c.TitleBar().Peek()
+	bar := c.TitleBar()
 	underChrome := leading && w.settings.SidebarCollapsed
 	card := w.settings.PaneStyle == paneComfortable
 
@@ -1701,17 +1735,19 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 // take a button away in the middle of a press — mygo clicks what it pressed
 // only while that element is still there — so a click on the way out of a
 // pane was sometimes lost to a title change or a poll.
-func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.TitleBar, hover, dragging *ui.Signal[bool], focused func() bool) {
-	left := panePadX
-	if underChrome {
-		left = bar.Left + 6 + iconSize + 8
+func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Reader[ui.TitleBar], hover, dragging *ui.Signal[bool], focused func() bool) {
+	left := func() float32 {
+		if underChrome {
+			return bar.Get().Left + 6 + iconSize + 8
+		}
+		return panePadX
 	}
 	headerH := w.paneHeaderHeight()
 	headerBg := tk.Background
 	if liquid() {
 		headerBg = style.Transparent
 	}
-	header := lit(ui.Row().Style(style.Height(headerH), style.Padding(headerH-headerHeight, 6, 0, left), style.Background(headerBg), style.Overflow(style.ClipY)).DragWindow(), tk)
+	header := lit(ui.Row().Style(style.Height(headerH), style.Dynamic(func() style.Attr { return style.Padding(headerH-headerHeight, 6, 0, left()) }), style.Background(headerBg), style.Overflow(style.ClipY)).DragWindow(), tk)
 	// The pane's name is renamed from anywhere on its header bar, not only
 	// the few points the title itself covers.
 	if p.remote == nil {
@@ -1719,11 +1755,11 @@ func (w *workspace) paneHeader(tk tokens, p *pane, underChrome bool, bar ui.Titl
 	}
 	showActions := func() bool { return focused() || hover.Get() }
 	header.Children(func() {
-		line := ui.Row().Style(style.Width(style.Fill), style.Height(chromeLine(bar)), style.Align(style.Center), style.Gap(4))
+		line := ui.Row().Style(style.Width(style.Fill), style.Height(chromeLine(ui.Untrack(bar.Get))), style.Align(style.Center), style.Gap(4))
 		line.Children(func() {
 			w.paneHeaderName(tk, p, line, dragging, focused)
 			w.dragArea(tk)
-			w.paneActions(tk, p, bar, showActions)
+			w.paneActions(tk, p, ui.Untrack(bar.Get), showActions)
 		})
 	})
 }
@@ -2057,6 +2093,7 @@ func (w *workspace) paneHeaderHeight() float32 {
 // on either side: on a narrow sidebar or a menu that reads as a thick bar.
 func (w *workspace) chromeView() {
 	c := ui.Current()
+	w.newSideWidth()
 	// The chrome's look is read once as the window opens. A change of the
 	// theme, of its terminal palette, of the glass or of the language makes
 	// the whole page again, which is what the old per-frame view did for
@@ -2083,7 +2120,6 @@ func (w *workspace) chromeView() {
 		if accent := ui.Untrack(func() style.Color { return c.Preferences().Accent }); accent.A != 0 {
 			t.Accent = accent
 		}
-		// TODO(mygo 1.0): ui.Themed takes a signal in 1.0, not a pointer: keep t in a *ui.Signal and pass it
 		ui.Themed(&t).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			w.view()
 		})

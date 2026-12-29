@@ -430,11 +430,9 @@ func sweetReplyChunks(m *paneMessage) []replyChunk {
 // sweetAppReplyBody, with the answer's rules on the first row of each part.
 func sweetAppReplyChunk(tk tokens, m *paneMessage, style replyStyle, ch replyChunk) {
 	if ch.mainRule {
-		// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.08)), s.Margin(9, 0, 13, 0))
 	}
 	if ch.progressRule {
-		// TODO(mygo 1.0): .Background(tk.Foreground.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(tk.Foreground.Alpha(0.10)), s.Margin(8, 0, 12, 0))
 	}
 	doc, source := replyPartDocument(m, ch.part)
@@ -1242,7 +1240,6 @@ func replyList(tk tokens, source []byte, n *ast.List, base replyStyle) {
 				})
 				content := ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(4))
 				content.Children(func() {
-					// TODO(mygo 1.0): replyBlocks reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 					replyBlocks(tk, source, li, base, false)
 				})
 			})
@@ -1330,7 +1327,6 @@ func replyListChunk(tk tokens, source []byte, n *ast.List, base replyStyle, from
 			li := items[i]
 			row := ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(8))
 			row.Children(func() {
-				// TODO(mygo 1.0): .Width(markerW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				marker := ui.Column().Style(s.Width(markerW), s.NoShrink(true), s.Align(s.End))
 				marker.Children(func() {
 					if checked, task := listTask(li); task {
@@ -1412,7 +1408,6 @@ func replyCode(tk tokens, source []byte, n ast.Node, language string, base reply
 				replyCodeHighlighted(tk, value, language, mono)
 				return
 			}
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, line := range strings.Split(value, "\n") {
 				if line == "" {
 					// An empty Text measures nothing; a space keeps the
@@ -1570,7 +1565,6 @@ func replyCodeDrawLines(tk tokens, lines [][]replyCodeSpan, mono float32) {
 	for _, line := range lines {
 		if len(line) == 0 {
 			// An empty row measures nothing; a space keeps its height.
-			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(" ").Style(s.Font(replyMonoFont), s.FontSize(mono), s.TextColor(tk.Foreground), s.FixedLineHeight(lineH))
 			continue
 		}
@@ -1652,13 +1646,9 @@ func replyCodeChunk(tk tokens, source []byte, n ast.Node, base replyStyle, ch re
 	if last {
 		bottomMargin = 8
 	}
-	// TODO(mygo 1.0): .Background(tk.Muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(tk.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	col := ui.Column().Style(s.Width(s.Fill), s.Background(tk.Muted), s.BorderColor(tk.Border), s.Padding(topPad, 11, bottomPad, 11), s.Margin(topMargin, 0, bottomMargin, 0), s.BorderWidth(topBorder, 1, bottomBorder, 1), s.Radius(tl, tr, br, bl))
 	col.Children(func() {
 		if first && strings.TrimSpace(language) != "" {
-			// TODO(mygo 1.0): .FontSize(mono - 1) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(tk.MutedForeground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(language).Style(s.Font(replyMonoFont), s.FontSize(mono-1), s.TextColor(tk.MutedForeground), s.Margin(0, 0, 6, 0))
 		}
 		if base.syntax {
@@ -1688,9 +1678,6 @@ func replyCodeChunk(tk tokens, source []byte, n ast.Node, base replyStyle, ch re
 			if line == "" {
 				line = " "
 			}
-			// TODO(mygo 1.0): .FontSize(mono) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(tk.Foreground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .FixedLineHeight(mono * 1.5) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(line).Style(s.Font(replyMonoFont), s.FontSize(mono), s.TextColor(tk.Foreground), s.FixedLineHeight(mono*1.5))
 		}
 	})
@@ -1958,7 +1945,6 @@ func replyInline(tk tokens, source []byte, n ast.Node, style replyStyle) {
 		if style.syntax {
 			code.color = replyInlineCodeColor(tk, string(n.Text(source)))
 		}
-		// TODO(mygo 1.0): replyInlineText reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		replyInlineText(string(n.Text(source)), code)
 	case *ast.Emphasis:
 		next := style

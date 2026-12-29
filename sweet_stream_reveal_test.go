@@ -26,8 +26,11 @@ func TestSweetAppStreamRevealCatchup(t *testing.T) {
 		src := strings.Repeat("字", tc.runes)
 		var shown int
 		tester := ui.NewTester(func() {
-			s, _ := a.revealStreamText(src)
-			shown = len(s)
+			ui.Dynamic(func() {
+				a.transcriptSignal().Get()
+				s, _ := a.revealStreamText(src)
+				shown = len(s)
+			})
 		}, 500, 200)
 		tester.Frame()
 		frames := 0

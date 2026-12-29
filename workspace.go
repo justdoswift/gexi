@@ -187,6 +187,8 @@ type workspace struct {
 	// rev is the change counter the views follow: every state change the
 	// window shows bumps it (see invalidate).
 	rev *ui.Signal[uint64]
+	// revPending coalesces invalidations that arrive before the posted bump runs.
+	revPending atomic.Bool
 	// layout counts the changes that remake the split tree: a session
 	// chosen, a pane opened or closed, a zoom, a pane moved. The terminal
 	// views hang under it, so a title or an agent's state changing does not
@@ -197,8 +199,10 @@ type workspace struct {
 	// settle the styles each rebuild makes (the toolkit sweeps them between
 	// frames), so the rebuild waits for the window to show, and one build
 	// then catches up. hiddenLayout says the split tree changed too.
-	hidden       ui.Reader[bool]
-	hiddenStale  bool
+	hidden      ui.Reader[bool]
+	hiddenStale bool
+	// hiddenNow mirrors hidden for goroutines that cannot read a signal.
+	hiddenNow    atomic.Bool
 	hiddenLayout bool
 	// sideWidth and stageScale are the sidebar's slide and the stage's zoom
 	// growth, made once as the window opens; sidebarScroll keeps the list's
@@ -308,6 +312,7 @@ type workspace struct {
 	// search; resSample is the reading drawn in it, and resRunning says its
 	// sampler goroutine is live. Main thread only, the sampler posting to it.
 	resOpen    *ui.Signal[bool]
+	resRev     *ui.Signal[uint64]
 	resSample  resourceMeter
 	resRunning bool
 	// searchCursor is the hit the search's Up, Down, Home and End choose,
@@ -1565,6 +1570,10 @@ func (w *workspace) cyclePane(delta int) {
 
 func (w *workspace) invalidate() {
 	w.noteActivity()
+	if w.hidden != nil && w.hiddenNow.Load() {
+		w.hiddenStale = true
+		return
+	}
 	if w.win != nil {
 		w.win.Invalidate()
 	}
@@ -1572,8 +1581,15 @@ func (w *workspace) invalidate() {
 	// the middle of whatever asked for the change — a terminal's output, a
 	// view's own body — made the views that follow it run there and then,
 	// inside that frame, and the engine's stack of views came out of step.
-	// Posted, the bump runs as a handler of its own, between frames.
-	bump := func() { w.revision().Update(func(n uint64) uint64 { return n + 1 }) }
+	// Posted, the bump runs as a handler of its own, between frames. Several
+	// changes before that handler runs share one bump.
+	if !w.revPending.CompareAndSwap(false, true) {
+		return
+	}
+	bump := func() {
+		w.revPending.Store(false)
+		w.revision().Update(func(n uint64) uint64 { return n + 1 })
+	}
 	if w.ctx != nil {
 		w.ctx.Post(bump)
 		return

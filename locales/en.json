@@ -723,5 +723,6 @@
   "statsToolCol": "Tool",
   "islandPin": "Pin to the resting island",
   "islandUnpin": "Unpin",
-  "aboutEngine": "Built on mygo {mygo}, with Go {go}"
+  "aboutEngine": "Built on mygo {mygo}, with Go {go}",
+  "resourceHostTag": "HOST"
 }

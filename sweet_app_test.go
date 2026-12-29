@@ -36,7 +36,7 @@ func TestRenderSweetAppPane(t *testing.T) {
 	a.model = "DeepSeek V4.1"
 	a.contextTokens = 68000
 	a.contextWindow = 200000
-	a.draft = "帮我把测试也补上"
+	a.setDraft("帮我把测试也补上")
 
 	view := func() {
 		c := ui.Current()
