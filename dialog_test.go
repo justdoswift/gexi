@@ -108,8 +108,6 @@ func TestDialogFooterCarriesOneFilledAction(t *testing.T) {
 	}
 }
 
-
-
 // TestDialogPanelIsTheSystemMaterial checks the panel is made of the system's
 // own glass rather than a painted fill. A dialog is the largest small surface
 // the app draws, and an opaque paper with a hairline round it was what made it

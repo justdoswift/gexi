@@ -263,19 +263,23 @@ type sweetApp struct {
 	focusedOnce                   bool
 	wantFocus                     bool
 
-	checklist      []sweetChecklistItem
-	checklistOpen  bool
-	subagentCalls  []sweetSubagentCall
-	subagentsOpen  bool
-	files          []string
-	fileSet        map[string]bool
-	model          string
-	modelID        string
-	modelProvider  string
-	modelVendor    string
-	models         []sweetModel
-	modelOpen      bool
-	modelLoading   bool
+	checklist     []sweetChecklistItem
+	checklistOpen bool
+	subagentCalls []sweetSubagentCall
+	subagentsOpen bool
+	files         []string
+	fileSet       map[string]bool
+	model         string
+	modelID       string
+	modelProvider string
+	modelVendor   string
+	models        []sweetModel
+	modelOpen     bool
+	modelLoading  bool
+	// infoOpen is the version/agent popover opened by the bottom-left i
+	// button; infoVersion caches the installed Sweet version for it.
+	infoOpen       bool
+	infoVersion    string
 	modelErr       string
 	modelSeq       int
 	modelScroll    ui.ScrollState
@@ -4079,6 +4083,7 @@ func (w *workspace) sweetAppComposer(c *ui.Context, tk tokens, a *sweetApp, p *p
 						return true
 					})
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Margin(4, 0, 0, 0).Children(func() {
+						w.sweetAppInfoButton(c, tk, a, accent)
 						w.sweetAppAttachmentChips(c, tk, a)
 						w.sweetAppModelButton(c, tk, a, accent)
 						ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
