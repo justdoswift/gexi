@@ -783,8 +783,9 @@ func (w *workspace) splitPane(p *pane, ax axis, command []string, dir string) (*
 	return np, nil
 }
 
-// closeSession closes every pane under the session, asking first when one of
-// them has an agent in it.
+// closeSession closes every pane under the session. Closing a session is
+// always confirmed, whether or not an agent is still in it: every pane it
+// holds goes with it.
 func (w *workspace) closeSession(s *session) {
 	if s == nil || s.Root == nil {
 		return
@@ -794,11 +795,11 @@ func (w *workspace) closeSession(s *session) {
 		s.remote.conn.closeSession(s.remote.id)
 		return
 	}
+	body := locales.PaneCloseSessionBodyPlain()
 	if panesHaveAgent(s.Root.panes()) {
-		w.confirmClose(locales.PaneCloseSessionTitle(), locales.PaneCloseSessionBody(), func() { w.closeSessionNow(s) })
-		return
+		body = locales.PaneCloseSessionBody()
 	}
-	w.closeSessionNow(s)
+	w.confirmClose(locales.PaneCloseSessionTitle(), body, func() { w.closeSessionNow(s) })
 }
 
 // panesHaveAgent reports whether any of the panes has an agent running or
@@ -911,9 +912,11 @@ func (w *workspace) requestClose(p *pane) {
 	})
 }
 
-// requestCloseByUser closes p from the window. A pane where an agent has run
-// asks first: a mistyped ⌘W should not end a session. Closing ends the pane's
-// process; the session's resume command brings the conversation back later.
+// requestCloseByUser closes p from the window. Closing a pane is always
+// confirmed, agent or not: a mistyped ⌘W or a stray click on the close button
+// must not end a pane (and the work it runs) without a question first.
+// Closing ends the pane's process; the session's resume command brings the
+// conversation back later.
 func (w *workspace) requestCloseByUser(p *pane) {
 	if p == nil || p.closing {
 		return
@@ -929,15 +932,14 @@ func (w *workspace) requestCloseByUser(p *pane) {
 	if w.closeTarget == p {
 		return
 	}
+	msg := locales.PaneCloseBody()
 	if p.agent != nil || p.sawAgent || len(p.lastAgentRestore) > 0 {
-		msg := locales.PaneCloseAgentOpened(p.title())
+		msg = locales.PaneCloseAgentOpened(p.title())
 		if p.agent != nil {
 			msg = locales.PaneCloseAgentRunning(p.title())
 		}
-		w.askClosePane(p, msg)
-		return
 	}
-	w.requestClose(p)
+	w.askClosePane(p, msg)
 }
 
 // askClosePane asks whether to close a pane with an agent in it, in the
@@ -1571,8 +1573,65 @@ func (w *workspace) paneExited(p *pane) {
 			w.scheduleSave()
 			return
 		}
+		// A pane that carried an agent keeps its place when its program ends,
+		// whether it crashed, was killed, or exited on its own. Ending the
+		// process is not the user closing the pane: the session stays in the
+		// sidebar with its resume command, the pane says why it stopped, and
+		// Restart brings the same conversation back in place. Only an explicit
+		// close (with its confirmation) removes a pane or its session.
+		if keepExitedPane(p) {
+			p.exited = true
+			p.activity = nil
+			p.subagents = nil
+			w.invalidate()
+			w.scheduleSave()
+			return
+		}
 		w.requestClose(p)
 	})
+}
+
+// keepExitedPane reports whether a pane whose program ended must keep its
+// place and its session instead of closing. A pane that ever carried an
+// agent always does: its program ending is not the user closing the pane.
+func keepExitedPane(p *pane) bool {
+	return p != nil && panesHaveAgent([]*pane{p})
+}
+
+// restartExitedPane relaunches a pane whose program ended, resuming the
+// conversation it last ran, without closing the pane or dropping its session.
+// The pane keeps its slot, id, focus and name. Main thread.
+func (w *workspace) restartExitedPane(p *pane) {
+	if p == nil || p.remote != nil || p.sweet != nil || !p.exited || p.closing {
+		return
+	}
+	command := p.savedCommand()
+	if len(command) == 0 {
+		command = p.command
+	}
+	if len(command) == 0 {
+		command = []string{loginShell(), "-l"}
+	}
+	// Tear the dead terminal down the same way sleep does, then let wake
+	// build a fresh one and start the saved resume command in the same slot.
+	p.dormant = true
+	p.launchID.Add(1)
+	p.close()
+	p.term = nil
+	p.ptmx = nil
+	p.cmd = nil
+	p.conn = newPTYConn()
+	p.conn.activity = &w.lastActivity
+	p.exited = false
+	p.exitCode = 0
+	p.exitSignal = ""
+	p.wakeErr = nil
+	p.activity = nil
+	p.subagents = nil
+	p.command = append([]string(nil), command...)
+	w.wakePane(p)
+	w.invalidate()
+	w.scheduleSave()
 }
 
 // cyclePane moves focus through the selected session's panes.

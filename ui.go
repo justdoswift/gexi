@@ -1663,6 +1663,42 @@ func (w *workspace) paneView(tk tokens, p *pane, leading bool) {
 			} else if p.dormant {
 				w.wakePane(p)
 			}
+			// A pane whose program ended keeps its place and says why. The
+			// banner sits above the terminal, which keeps its last screen,
+			// and Restart resumes the same conversation in this slot.
+			ui.Show(func() bool {
+				w.revision().Get()
+				return p.exited && !p.dormant && p.remote == nil && p.sweet == nil && keepExitedPane(p)
+			}, func() {
+				dot := tk.MutedForeground
+				if p.exitAbnormal() {
+					dot = tk.Danger
+				}
+				ui.Row().Style(
+					style.Width(style.Fill), style.Height(32), style.Padding(0, panePadX),
+					style.Gap(8), style.Align(style.Center),
+					style.Background(tk.Foreground.Alpha(0.035)),
+					style.BorderWidth(0, 0, 1, 0), style.BorderColor(tk.Border),
+				).Tooltip(locales.PaneExitedNote(p.exitReason())).Children(func() {
+					ui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(dot))
+					ui.Text(locales.PaneExitedLabel()).Style(style.FontSize(12), style.FontWeight(500), style.SingleLine(true), style.TextColor(tk.Foreground))
+					ui.Text(func() string {
+						w.revision().Get()
+						return p.exitReason()
+					}).Style(style.FontSize(11.5), style.SingleLine(true), style.Shrink(1), style.TextColor(tk.MutedForeground))
+					ui.Spacer()
+					restart := func() { w.restartExitedPane(p) }
+					ui.Row().Style(
+						style.Height(chipHeight), style.NoShrink(true), style.Padding(0, chipPadX), style.Radius(chipRadius),
+						style.BorderWidth(1), style.BorderColor(tk.Foreground.Alpha(0.10)),
+						style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(floatingFill(tk))),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverMotion, Ease: ui.EaseOut}, Colors: true}),
+					).Tooltip(locales.PaneRestartHint()).OnClick(restart).Children(func() {
+						ui.Text(locales.PaneRestart()).Style(style.FontSize(11.5), style.FontWeight(500), style.SingleLine(true), style.TextColor(tk.Foreground)).OnClick(restart)
+					})
+				})
+			})
 			var el ui.Element
 			if p.worktreePending.Load() {
 				// The pane is already on screen; a centred spinner stands in
@@ -1860,9 +1896,6 @@ func (w *workspace) paneHeaderName(tk tokens, p *pane, line ui.Element, dragging
 		} else if agent != nil && p.Label == "" {
 			title = agent.Kind.name()
 		}
-		if p.exited {
-			title += " · exited"
-		}
 		showMark := width == 0 || width >= 160
 		markW := float32(0)
 		if showMark {
@@ -1968,9 +2001,6 @@ func (w *workspace) paneHeaderName(tk tokens, p *pane, line ui.Element, dragging
 						}
 					} else if p.agent != nil && p.Label == "" {
 						t = p.agent.Kind.name()
-					}
-					if p.exited {
-						t += " · exited"
 					}
 					return t
 				}).Style(style.FontSize(12), style.SingleLine(true), style.Shrink(titleShrink), style.TextColor(func() style.Color {

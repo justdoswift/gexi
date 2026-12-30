@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -389,6 +390,11 @@ type pane struct {
 	closing             bool
 	closingAt           time.Time
 	exited              bool
+	// exitCode and exitSignal record how the pane's program ended, so an
+	// unexpected exit can be told apart from a normal one and shown to the
+	// user instead of silently closing the session.
+	exitCode   int
+	exitSignal string
 	// haloStart is when the completion sweep over the terminal began; zero
 	// when none runs.
 	haloStart time.Time
@@ -678,9 +684,20 @@ func (p *pane) start(argv []string, dir string) error {
 	p.conn.attach(f)
 
 	go func(cmd *exec.Cmd, launchID uint64) {
-		_ = cmd.Wait()
+		waitErr := cmd.Wait()
 		if p.launchID.Load() != launchID {
 			return
+		}
+		p.exitCode = 0
+		p.exitSignal = ""
+		if state := cmd.ProcessState; state != nil {
+			p.exitCode = state.ExitCode()
+			if ws, ok := state.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+				p.exitSignal = ws.Signal().String()
+			}
+		}
+		if waitErr != nil && p.exitCode == 0 && p.exitSignal == "" {
+			p.exitCode = 1
 		}
 		p.exited = true
 		p.ws.paneExited(p)
@@ -957,6 +974,23 @@ func (p *pane) savedCommand() []string {
 	return p.restoreCommand
 }
 
+// exitAbnormal reports whether the pane's program ended with a non-zero exit
+// code or a signal, rather than exiting normally.
+func (p *pane) exitAbnormal() bool {
+	return p.exitSignal != "" || p.exitCode != 0
+}
+
+// exitReason describes how the pane's program ended, for the exited banner.
+func (p *pane) exitReason() string {
+	if p.exitSignal != "" {
+		return locales.PaneExitSignal(p.exitSignal)
+	}
+	if p.exitCode != 0 {
+		return locales.PaneExitCode(strconv.Itoa(p.exitCode))
+	}
+	return locales.PaneExitNormal()
+}
+
 // A dormant pane has no terminal to type into yet: the text waits for the
 // frame that wakes it, so a command sent to a session nobody has opened is
 // not lost to a nil terminal.
@@ -1218,6 +1252,8 @@ func (w *workspace) wakePane(p *pane) {
 	}
 	p.dormant = false
 	p.exited = false
+	p.exitCode = 0
+	p.exitSignal = ""
 	p.wakeErr = nil
 	snapshot := ""
 	if w.settings.RestoreScreen {

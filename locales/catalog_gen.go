@@ -8677,3 +8677,111 @@ func ResourceHostTag() string {
 func (msgs Messages) ResourceHostTag() string {
 	return Catalog.Format(msgs.locale, "resourceHostTag", nil)
 }
+
+// PaneCloseBody says "Close this pane? Its program will be ended."
+// in the language the app shows.
+func PaneCloseBody() string {
+	return Catalog.Say("paneCloseBody", nil)
+}
+
+// PaneCloseBody says "Close this pane? Its program will be ended."
+// in the language of msgs.
+func (msgs Messages) PaneCloseBody() string {
+	return Catalog.Format(msgs.locale, "paneCloseBody", nil)
+}
+
+// PaneCloseSessionBodyPlain says "Close this session? Its panes will be closed."
+// in the language the app shows.
+func PaneCloseSessionBodyPlain() string {
+	return Catalog.Say("paneCloseSessionBodyPlain", nil)
+}
+
+// PaneCloseSessionBodyPlain says "Close this session? Its panes will be closed."
+// in the language of msgs.
+func (msgs Messages) PaneCloseSessionBodyPlain() string {
+	return Catalog.Format(msgs.locale, "paneCloseSessionBodyPlain", nil)
+}
+
+// PaneExitedNote says "Program exited ({reason}). The session is kept — restart to resume."
+// in the language the app shows.
+func PaneExitedNote(reason string) string {
+	return Catalog.Say("paneExitedNote", map[string]any{"reason": reason})
+}
+
+// PaneExitedNote says "Program exited ({reason}). The session is kept — restart to resume."
+// in the language of msgs.
+func (msgs Messages) PaneExitedNote(reason string) string {
+	return Catalog.Format(msgs.locale, "paneExitedNote", map[string]any{"reason": reason})
+}
+
+// PaneRestart says "Restart"
+// in the language the app shows.
+func PaneRestart() string {
+	return Catalog.Say("paneRestart", nil)
+}
+
+// PaneRestart says "Restart"
+// in the language of msgs.
+func (msgs Messages) PaneRestart() string {
+	return Catalog.Format(msgs.locale, "paneRestart", nil)
+}
+
+// PaneExitCode says "exit code {code}"
+// in the language the app shows.
+func PaneExitCode(code string) string {
+	return Catalog.Say("paneExitCode", map[string]any{"code": code})
+}
+
+// PaneExitCode says "exit code {code}"
+// in the language of msgs.
+func (msgs Messages) PaneExitCode(code string) string {
+	return Catalog.Format(msgs.locale, "paneExitCode", map[string]any{"code": code})
+}
+
+// PaneExitSignal says "signal {signal}"
+// in the language the app shows.
+func PaneExitSignal(signal string) string {
+	return Catalog.Say("paneExitSignal", map[string]any{"signal": signal})
+}
+
+// PaneExitSignal says "signal {signal}"
+// in the language of msgs.
+func (msgs Messages) PaneExitSignal(signal string) string {
+	return Catalog.Format(msgs.locale, "paneExitSignal", map[string]any{"signal": signal})
+}
+
+// PaneExitNormal says "exited normally"
+// in the language the app shows.
+func PaneExitNormal() string {
+	return Catalog.Say("paneExitNormal", nil)
+}
+
+// PaneExitNormal says "exited normally"
+// in the language of msgs.
+func (msgs Messages) PaneExitNormal() string {
+	return Catalog.Format(msgs.locale, "paneExitNormal", nil)
+}
+
+// PaneExitedLabel says "Exited"
+// in the language the app shows.
+func PaneExitedLabel() string {
+	return Catalog.Say("paneExitedLabel", nil)
+}
+
+// PaneExitedLabel says "Exited"
+// in the language of msgs.
+func (msgs Messages) PaneExitedLabel() string {
+	return Catalog.Format(msgs.locale, "paneExitedLabel", nil)
+}
+
+// PaneRestartHint says "Resume the same conversation"
+// in the language the app shows.
+func PaneRestartHint() string {
+	return Catalog.Say("paneRestartHint", nil)
+}
+
+// PaneRestartHint says "Resume the same conversation"
+// in the language of msgs.
+func (msgs Messages) PaneRestartHint() string {
+	return Catalog.Format(msgs.locale, "paneRestartHint", nil)
+}

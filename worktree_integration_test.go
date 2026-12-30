@@ -939,9 +939,8 @@ func TestCoreGitRefusesMissingCheckout(t *testing.T) {
 	}
 }
 
-// TestRequestCloseByUserAsks checks a pane where an agent ran asks the
-// system's alert instead of closing at once, and a plain shell still closes
-// straight away.
+// TestRequestCloseByUserAsks checks every pane asks the system's alert
+// instead of closing at once, whether an agent ran in it or not.
 //
 // The alert is the native one, so the test answers it through askNative: the
 // real message box needs a running app and blocks until a person clicks.
@@ -993,8 +992,16 @@ func TestRequestCloseByUserAsks(t *testing.T) {
 	w = &workspace{}
 	plain := &pane{ID: "plain"}
 	w.requestCloseByUser(plain)
-	if !plain.closing {
-		t.Fatal("a plain shell did not close at once")
+	o = <-asked
+	if plain.closing {
+		t.Fatal("a plain shell started closing while the alert is up")
+	}
+	if o.Message != locales.PaneCloseBody() {
+		t.Fatalf("plain shell alert says %q, want %q", o.Message, locales.PaneCloseBody())
+	}
+	answered <- 0 // Cancel
+	if plain.closing {
+		t.Fatal("Cancel closed a plain shell")
 	}
 }
 

@@ -2,7 +2,9 @@ package main
 
 import (
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/justdoswift/gexi/locales"
@@ -64,6 +66,13 @@ func TestHeaderWidthHoldsWhileAResizeSettles(t *testing.T) {
 // a pane was sometimes lost. The press now survives a change of the app.
 func TestCloseButtonKeepsAPressAcrossARebuild(t *testing.T) {
 	t.Setenv("GEXI_HOME", t.TempDir())
+	asked := make(chan mygo.MessageOptions, 1)
+	prev := askNative
+	askNative = func(o mygo.MessageOptions) (mygo.MessageResult, error) {
+		asked <- o
+		return mygo.MessageResult{Button: 0}, nil
+	}
+	defer func() { askNative = prev }()
 	w := &workspace{settings: defaultSettings()}
 	w.gitBusy = map[string]bool{}
 	w.gitGen = map[string]int{}
@@ -93,7 +102,12 @@ func TestCloseButtonKeepsAPressAcrossARebuild(t *testing.T) {
 	w.invalidate()
 	tester.Frame()
 	tester.ReleaseButton(r.Center(), 0)
-	if !p.closing {
+	select {
+	case <-asked:
+	case <-time.After(time.Second):
 		t.Fatalf("the press was lost to a rebuild")
+	}
+	if p.closing {
+		t.Fatal("Cancel closed the pane")
 	}
 }
