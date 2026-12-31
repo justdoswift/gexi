@@ -56,11 +56,52 @@ func TestSweetBoltKind(t *testing.T) {
 	}
 }
 
-func TestAgentKindsOnlyPiBolt(t *testing.T) {
+func TestAgentKindsPiBoltAndSweetest(t *testing.T) {
 	got := agentKinds()
-	want := []agentKind{agentSweetBolt}
+	want := []agentKind{agentSweetBolt, agentSweetest}
 	if !slices.Equal(got, want) {
 		t.Fatalf("agentKinds() = %v, want %v", got, want)
+	}
+}
+
+func TestSweetestKind(t *testing.T) {
+	home := isolateSweet(t)
+	if k := agentNamed("sweetest"); k != agentSweetest {
+		t.Errorf("agentNamed(sweetest) = %q", k)
+	}
+	if agentSweetest.name() != "Sweetest" {
+		t.Errorf("name = %q", agentSweetest.name())
+	}
+	bin := filepath.Join(home, ".local", "bin", "sweetest")
+	writeExecutable(t, bin)
+	launch := agentSweetest.launch()
+	if len(launch) < 3 || !strings.Contains(launch[2], "sweetest") || !strings.Contains(launch[2], " tui") {
+		t.Errorf("launch = %v, want sweetest tui", launch)
+	}
+	if !paneRunsAgent(launch) {
+		t.Error("a sweetest pane is not treated as an agent")
+	}
+	if got := kindOf(processSnapshot{path: bin, args: []string{"sweetest", "tui"}}); got != agentSweetest {
+		t.Errorf("kindOf(sweetest tui) = %q, want sweetest", got)
+	}
+	if got := kindOf(processSnapshot{path: "/usr/local/bin/sweetest"}); got != agentSweetest {
+		t.Errorf("kindOf(sweetest) = %q, want sweetest", got)
+	}
+	det := detectAgentInCandidates([]processSnapshot{
+		{pid: 1, path: "/bin/zsh", args: []string{"zsh", "-lc", "sweetest tui"}},
+		{pid: 2, path: bin, args: []string{"sweetest", "tui"}},
+	}, "/tmp")
+	if det == nil || det.Kind != agentSweetest {
+		t.Fatalf("detection = %+v, want sweetest", det)
+	}
+	if got := strings.Join(agentSweetest.resume("abc"), "\x00"); !strings.Contains(got, "--session") || !strings.Contains(got, "abc") {
+		t.Errorf("resume = %q, want --session abc", got)
+	}
+	if agentMenuIcon(agentSweetest) == nil {
+		t.Fatal("the new-session menu has no mark for sweetest")
+	}
+	if src := agentLogoSource(agentSweetest, themeTokens(&ui.Theme{})); src == nil {
+		t.Fatal("sweetest has no logo for the pane header")
 	}
 }
 

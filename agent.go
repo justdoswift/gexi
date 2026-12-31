@@ -22,6 +22,7 @@ type agentKind string
 const (
 	agentSweet     agentKind = "sweet"
 	agentSweetBolt agentKind = "sweet-bolt"
+	agentSweetest  agentKind = "sweetest"
 )
 
 type agentDetection struct {
@@ -31,9 +32,9 @@ type agentDetection struct {
 }
 
 // agentKinds is the agents the new-session menu offers. Sweet App is a native
-// pane added separately; Pi-Bolt is the only terminal agent.
+// pane added separately; Pi-Bolt and Sweetest are the terminal agents.
 func agentKinds() []agentKind {
-	return []agentKind{agentSweetBolt}
+	return []agentKind{agentSweetBolt, agentSweetest}
 }
 
 // name is the agent's product name. Chrome shows it instead of the terminal
@@ -44,6 +45,8 @@ func (k agentKind) name() string {
 		return "Sweet"
 	case agentSweetBolt:
 		return "Sweet CLI"
+	case agentSweetest:
+		return "Sweetest"
 	}
 	return string(k)
 }
@@ -53,6 +56,9 @@ func (k agentKind) name() string {
 func (k agentKind) launch() []string {
 	if k == agentSweetBolt {
 		return shellCommand(sweetBoltLaunchRaw())
+	}
+	if k == agentSweetest {
+		return shellCommand(sweetestLaunchRaw())
 	}
 	return nil
 }
@@ -65,6 +71,9 @@ func (k agentKind) resume(session string) []string {
 	}
 	if k == agentSweetBolt {
 		return shellCommand(sweetBoltLaunchRaw() + " --session " + shellQuote(session))
+	}
+	if k == agentSweetest {
+		return shellCommand(sweetestLaunchRaw() + " --session " + shellQuote(session))
 	}
 	return nil
 }
@@ -83,6 +92,10 @@ func resolveAgentCommand(command []string) resolvedCommand {
 	}
 	if agentCommandName(raw) == "sweet-bolt" {
 		return resolveSweetBolt(raw, command)
+	}
+	if agentCommandName(raw) == "sweetest" {
+		resolved := sweetestRestoreCommand(raw)
+		return resolvedCommand{replaceRaw(resolved, command), replaceRaw(resolved, command)}
 	}
 	return resolvedCommand{command, command}
 }
@@ -147,6 +160,43 @@ func sweetBoltExecutable() string {
 		}
 	}
 	return "sweet-bolt"
+}
+
+// sweetestExecutable finds the Sweetest binary: SWEETEST_BIN when set, then
+// ~/.local/bin/sweetest, then the sweetest on PATH.
+func sweetestExecutable() string {
+	if path := strings.TrimSpace(os.Getenv("SWEETEST_BIN")); path != "" {
+		return path
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if path := sweetAt(filepath.Join(home, ".local", "bin", "sweetest")); path != "" {
+			return path
+		}
+	}
+	return "sweetest"
+}
+
+// sweetestLaunchRaw is the command that opens Sweetest's own TUI.
+func sweetestLaunchRaw() string {
+	if path := sweetestExecutable(); path != "sweetest" {
+		return shellQuote(path) + " tui"
+	}
+	return "sweetest tui"
+}
+
+func sweetestRestoreCommand(raw string) string {
+	install := sweetestExecutable()
+	if install == "sweetest" {
+		return raw
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "sweetest" {
+		return shellQuote(install)
+	}
+	if strings.HasPrefix(trimmed, "sweetest ") || strings.HasPrefix(trimmed, "sweetest	") {
+		return shellQuote(install) + trimmed[len("sweetest"):]
+	}
+	return raw
 }
 
 func sweetBoltLaunchRaw() string {
@@ -238,7 +288,12 @@ func agentFromResume(command []string) *agentDetection {
 		return nil
 	}
 	fields := strings.Fields(raw)
-	if agentCommandName(raw) != "sweet-bolt" && !isSweetBoltArgs(fields) {
+	kind := agentKind("")
+	if agentCommandName(raw) == "sweet-bolt" || isSweetBoltArgs(fields) {
+		kind = agentSweetBolt
+	} else if agentCommandName(raw) == "sweetest" {
+		kind = agentSweetest
+	} else {
 		return nil
 	}
 	for i, field := range fields {
@@ -250,7 +305,7 @@ func agentFromResume(command []string) *agentDetection {
 			id = strings.Trim(strings.TrimPrefix(field, "--session="), `'"`)
 		}
 		if id != "" {
-			return &agentDetection{Kind: agentSweetBolt, SessionID: id, Resume: command}
+			return &agentDetection{Kind: kind, SessionID: id, Resume: command}
 		}
 	}
 	return nil
@@ -449,8 +504,11 @@ func detectAgent(pgid int, fallbackCWD string) *agentDetection {
 func detectAgentInCandidates(candidates []processSnapshot, fallbackCWD string) *agentDetection {
 	_ = fallbackCWD
 	for _, proc := range candidates {
-		if kindOf(proc) == agentSweetBolt {
+		switch kindOf(proc) {
+		case agentSweetBolt:
 			return &agentDetection{Kind: agentSweetBolt, Resume: shellCommand(sweetBoltLaunchRaw() + " --continue")}
+		case agentSweetest:
+			return &agentDetection{Kind: agentSweetest, Resume: shellCommand(sweetestLaunchRaw())}
 		}
 	}
 	return nil
@@ -460,11 +518,13 @@ func kindOf(proc processSnapshot) agentKind {
 	if isSweetBoltArgs(proc.args) || strings.Contains(filepath.ToSlash(proc.path), "/sweet-bolt/") {
 		return agentSweetBolt
 	}
-	if agentNamed(filepath.Base(proc.path)) == agentSweetBolt {
-		return agentSweetBolt
+	if k := agentNamed(filepath.Base(proc.path)); k != "" {
+		return k
 	}
-	if len(proc.args) > 0 && agentNamed(filepath.Base(proc.args[0])) == agentSweetBolt {
-		return agentSweetBolt
+	if len(proc.args) > 0 {
+		if k := agentNamed(filepath.Base(proc.args[0])); k != "" {
+			return k
+		}
 	}
 	return ""
 }
@@ -482,8 +542,11 @@ func isSweetBoltArgs(args []string) bool {
 }
 
 func agentNamed(name string) agentKind {
-	if strings.ToLower(name) == "sweet-bolt" {
+	switch strings.ToLower(name) {
+	case "sweet-bolt":
 		return agentSweetBolt
+	case "sweetest":
+		return agentSweetest
 	}
 	return ""
 }

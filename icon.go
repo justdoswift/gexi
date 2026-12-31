@@ -73,7 +73,7 @@ func logoSource(name, color string) ui.ImageSource {
 // full-bleed square and a thin glyph then read as the same size in a row.
 func agentLogoSource(kind agentKind, tk tokens) ui.ImageSource {
 	_ = tk
-	if kind != agentSweet && kind != agentSweetBolt {
+	if kind != agentSweet && kind != agentSweetBolt && kind != agentSweetest {
 		return nil
 	}
 	if v, ok := iconCache.Load("brand:sweet"); ok {
@@ -99,7 +99,7 @@ var menuIconCache sync.Map // "agent:claude", "terminal" -> *mygo.MenuIcon
 // vendors' marks keep their own colours; a monochrome mark is a template, so
 // it follows the menu's text colour in a light or dark menu.
 func agentMenuIcon(kind agentKind) *mygo.MenuIcon {
-	if kind != agentSweet && kind != agentSweetBolt {
+	if kind != agentSweet && kind != agentSweetBolt && kind != agentSweetest {
 		return nil
 	}
 	key := "agent:sweet"
